@@ -17,6 +17,7 @@ on:
       - 'sabeq-legal-pro/**'
       - '!sabeq-legal-pro/demo/index.html'
       - '!sabeq-legal-pro/demo/demo.js'
+      - 'abdulaziz-arti/**'
       - 'hessa-alobaid/**'
       - 'shalayhna/**'
       - 'zad-restaurants/**'
@@ -335,6 +336,12 @@ jobs:
         run: python arabic-security-lab/deployment/publish.py --add-to-build
       - name: Keep Mirsad Web in every Pages release
         run: python mirsad-web/deployment/publish.py --add-to-build
+      - name: Keep Abdulaziz Arti memorial in every Pages release
+        shell: bash
+        run: |
+          mkdir -p _site/abdulaziz-arti
+          cp abdulaziz-arti/index.html _site/abdulaziz-arti/index.html
+          test -s _site/abdulaziz-arti/index.html
       - name: Archive GitHub Pages artifact
         shell: bash
         run: |
