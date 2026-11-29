@@ -15,7 +15,7 @@ const strongGrounds=(prefix='')=>`${prefix}\n1- الدفع الاختباري ف
 ويطبق النص الاصطناعي المرتبط بالمصدر على المسألة في حدود الاختبار البرمجي وحده، من غير اعتباره قانوناً حقيقياً أو نقله إلى قضية فعلية، وتبقى أي نتيجة قانونية مرهونة بمصدر رسمي تمت مراجعته فعلاً 【م1】`;
 const original={facts:input.facts,grounds:strongGrounds(),requests:input.requests,factualNotes:[],legalResearchNotes:'',fields:Object.fromEntries(Object.keys(pleading.pleadingFields).map(k=>[k,'']))};
 function pipeline(review,runtime={}){
- const events=[],saved=[];let completed=0,primaryInput='';
+ const events=[],stages=[],saved=[];let completed=0,primaryInput='';
  class MetaError extends Error{constructor(code){super(code);this.code=code;}}
  const security=load('../lib/request-security.ts',{'@/db':{}});
  const reasoning={caseReasoningInstructions:'تعليمات اختبار',caseResearchQueries:()=>[],approvedCaseFacts:()=>input.facts,buildCheckedCasePlan:async()=>({issues:[],missingFacts:[],researchGaps:[]}),applyCheckedJudgmentMatches:e=>e,CasePlanValidationError:class extends Error{},caseAuditRequestForContent:()=>({schema:{}}),parseGroundedCaseAudit:()=>({ok:true,complete:true}),reviewCaseContent:()=>({ok:true}),caseQualitySummary:()=>({status:'review_required'})};
@@ -34,14 +34,23 @@ function pipeline(review,runtime={}){
   '@/lib/request-security':{...security,enforceRateLimit:async()=>{}},
   '@/lib/memo-requests':{startMemoRequest:async()=> 'synthetic-route-request',finishMemoRequest:async(...args)=>saved.push(args)},
   '@/lib/sadad-payments':{reserveMemoPayment:async()=>({}),releaseMemoPayment:async()=>{},completeMemoPayment:async()=>completed++},
-  '@/lib/openai':{deriveLegalResearchPlan:async(_i,_s,provider)=>{assert.equal(provider,'openai');return{searchQueries:[],legalIssues:[]};},generateText:async options=>{events.push('openai');assert.equal(options.primaryProvider,'openai');primaryInput ||= options.input;return JSON.stringify(original);},openAIErrorResponse:()=>null},
-  '@/lib/meta-memo-review':{MetaMemoReviewError:MetaError,sequentialMemoRevision:'test-sequential',reviewMetaMemo:async data=>{events.push('meta');assert.equal(data.primaryInput,primaryInput);assert.equal(data.openaiDraft.facts,original.facts);return {content:await review(data,MetaError),model:'synthetic-meta'};}},
+  '@/lib/openai':{deriveLegalResearchPlan:async(_i,_s,provider)=>{assert.equal(provider,'openai');return{searchQueries:[],legalIssues:[]};},generateText:async options=>{events.push('openai');stages.push(options.instructions.includes('أنت مراجع مستقل لا الكاتب')?'audit':options.instructions.includes('أصلح المذكرة كاملة')?'revise':'write');assert.equal(options.primaryProvider,'openai');primaryInput ||= options.input;return JSON.stringify(original);},openAIErrorResponse:()=>null},
+  '@/lib/meta-memo-review':{MetaMemoReviewError:MetaError,sequentialMemoRevision:'test-sequential',reviewMetaMemo:async data=>{events.push('meta');stages.push('meta');assert.equal(data.primaryInput,primaryInput);assert.equal(data.openaiDraft.facts,original.facts);return {content:await review(data,MetaError),model:'synthetic-meta'};}},
  });
- return {events,saved,get completed(){return completed;},async run(){const response=await api.POST(new Request('https://sabeq.example/api/legal/memo',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://sabeq.example'},body:JSON.stringify(input)}));return {status:response.status,body:await response.json()};}};
+ return {events,stages,saved,get completed(){return completed;},async run(){const response=await api.POST(new Request('https://sabeq.example/api/legal/memo',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://sabeq.example'},body:JSON.stringify(input)}));return {status:response.status,body:await response.json()};}};
 }
 test('the real memo route sends OpenAI input and draft to Meta and uses the reviewed content',async()=>{
  const p=pipeline(async data=>({...data.openaiDraft,grounds:strongGrounds('META-CORRECTED — مراجعة اصطناعية للمسودة')}));
  const result=await p.run();assert.equal(result.status,200);assert.match(result.body.memo,/META-CORRECTED/);assert.equal(result.body.modelReview.primary,'openai');assert.equal(result.body.modelReview.secondary.status,'completed');assert.deepEqual(p.events,['openai','meta','openai']);assert.equal(p.completed,1);
+});
+test('a structurally weak memo is repaired before the only semantic audit',async()=>{
+ let reviews=0;
+ const p=pipeline(async data=>++reviews===1?{...data.openaiDraft,grounds:'1- الدفع الاصطناعي\nتحليل قصير للغاية 【م1】'}:data.openaiDraft);
+ const result=await p.run();
+ assert.equal(result.status,200,JSON.stringify(result.body));
+ assert.deepEqual(p.stages,['write','meta','revise','meta','audit']);
+ assert.equal(p.completed,1);
+ assert.match(result.body.memo,/فصل أصل الالتزام/);
 });
 test('a Meta edit containing an invented article cannot pass source review or consume payment',async()=>{
  const p=pipeline(async data=>({...data.openaiDraft,grounds:'المادة 99 من القانون رقم 98765 لسنة 2000 【م1】'}));

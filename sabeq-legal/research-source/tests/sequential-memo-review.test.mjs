@@ -15,6 +15,7 @@ test('Meta receives the full exact OpenAI input and draft and returns its correc
   return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(corrected)}}]});
  }});
  const body=JSON.parse(sent.init.body),input=JSON.parse(body.messages[1].content);
+ assert.ok(body.messages[0].content.includes(load('../lib/legal-language.ts').formalCriminalDefenseInstructions));
  assert.equal(sent.url,'https://openrouter.ai/api/v1/chat/completions');
  assert.equal(input.primaryInput,reviewInput.primaryInput);
  assert.deepEqual(input.openaiDraft,draft);
@@ -31,5 +32,16 @@ test('a missing or rejected Meta credential cannot become a completed review',as
 });
 test('incomplete Meta JSON is rejected rather than accepted as a successful review',async()=>{
  await assert.rejects(reviewer().reviewMetaMemo(reviewInput,undefined,{runtime,resolve:async v=>v,transport:async()=>Response.json({choices:[{finish_reason:'stop',message:{content:'{}'}}]})}),e=>e.code==='incomplete');
+});
+
+test('the permanent criminal standard is included in case planning, writing and independent review',()=>{
+ const {formalCriminalDefenseInstructions:standard}=load('../lib/legal-language.ts');
+ assert.ok(standard);
+ assert.match(standard,/لا تسقط تهمة مستقلة/);
+ assert.match(standard,/الركن المادي.*القصد الجنائي.*رابطة السببية/s);
+ assert.match(standard,/التحريض.*الاتفاق.*المساعدة/s);
+ assert.match(standard,/تحريات.*الإجراءات.*الإنكار.*الإكراه/s);
+ assert.match(standard,/الإكراه على الأقوال.*الإكراه على الفعل/s);
+ assert.ok(load('../lib/case-reasoning.ts').caseReasoningInstructions.includes(standard));
 });
 
