@@ -340,8 +340,11 @@ jobs:
         shell: bash
         run: |
           mkdir -p _site/abdulaziz-arti
-          cp abdulaziz-arti/index.html _site/abdulaziz-arti/index.html
+          python abdulaziz-arti/generate-icons.py
+          cp abdulaziz-arti/{index.html,manifest.webmanifest,sw.js,icon.svg,icon-192.png,icon-512.png} _site/abdulaziz-arti/
           test -s _site/abdulaziz-arti/index.html
+          test -s _site/abdulaziz-arti/icon-512.png
+          node --check _site/abdulaziz-arti/sw.js
       - name: Archive GitHub Pages artifact
         shell: bash
         run: |
