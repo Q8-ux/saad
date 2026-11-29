@@ -1,0 +1,4 @@
+plugins { id 'com.android.application' version '8.7.3' }
+android { namespace 'com.q8ux.artimemorial'; compileSdk 35
+ defaultConfig { applicationId 'com.q8ux.artimemorial'; minSdk 23; targetSdk 34; versionCode 1; versionName '1.0.0' }
+}
