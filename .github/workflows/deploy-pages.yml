@@ -343,6 +343,12 @@ jobs:
           python abdulaziz-arti/generate-icons.py
           cp abdulaziz-arti/{index.html,manifest.webmanifest,sw.js,icon.svg,icon-192.png,icon-512.png} _site/abdulaziz-arti/
           test -s _site/abdulaziz-arti/index.html
+          mkdir -p _site/abdulaziz-arti/fonts
+          curl --fail --location --retry 3 https://raw.githubusercontent.com/google/fonts/main/ofl/amiri/Amiri-Regular.ttf -o _site/abdulaziz-arti/fonts/Amiri-Regular.ttf
+          curl --fail --location --retry 3 https://raw.githubusercontent.com/google/fonts/main/ofl/amiri/Amiri-Bold.ttf -o _site/abdulaziz-arti/fonts/Amiri-Bold.ttf
+          curl --fail --location --retry 3 https://raw.githubusercontent.com/google/fonts/main/ofl/amiri/OFL.txt -o _site/abdulaziz-arti/fonts/OFL.txt
+          test -s _site/abdulaziz-arti/fonts/Amiri-Regular.ttf
+          test -s _site/abdulaziz-arti/fonts/Amiri-Bold.ttf
           test -s _site/abdulaziz-arti/icon-512.png
           node --check _site/abdulaziz-arti/sw.js
       - name: Archive GitHub Pages artifact
