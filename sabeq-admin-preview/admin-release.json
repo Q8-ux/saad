@@ -1,13 +1,13 @@
 {
-  "revision": "document-request-classification-20261130",
-  "backendSource": "be03c9fde5131784a00385f4196967c497bdf709",
+  "revision": "document-intent-receipt-fix-20261130",
+  "backendSource": "740666e50bb6897fc7f2e357f55a5fcb5b53427e",
   "sourceRepository": "https://github.com/Q8-ux/saad",
   "paymentVisibility": "admin-only-by-default",
   "paymentsLink": "#payments",
   "programmerLink": "#programmer",
   "programmerScope": "advice-and-explicit-follow-up",
   "fccGateway": "requires-independent-configured-service",
-  "backendVersion": 264,
+  "backendVersion": 265,
   "projectProviderConfigured": true,
   "liveInferenceVerified": false,
   "localChecksPassed": 270,
@@ -119,5 +119,6 @@
     "ownerAuthenticatedBrowserTested": false
   },
   "documentClassification": "document-request-classification-1",
-  "documentClassificationValidation": "Admin synthetic fixture and syntax check"
+  "documentClassificationValidation": "Admin synthetic fixture and syntax check",
+  "metaFailureDiagnostics": "configuration-and-review-errors"
 }
