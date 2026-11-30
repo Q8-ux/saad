@@ -1,13 +1,13 @@
 {
-  "revision": "independent-admin-account-entry-20261125",
-  "backendSource": "b29baa1f872eb8e20d5324926bee10571abc018f",
+  "revision": "document-request-classification-20261130",
+  "backendSource": "be03c9fde5131784a00385f4196967c497bdf709",
   "sourceRepository": "https://github.com/Q8-ux/saad",
   "paymentVisibility": "admin-only-by-default",
   "paymentsLink": "#payments",
   "programmerLink": "#programmer",
   "programmerScope": "advice-and-explicit-follow-up",
   "fccGateway": "requires-independent-configured-service",
-  "backendVersion": 228,
+  "backendVersion": 264,
   "projectProviderConfigured": true,
   "liveInferenceVerified": false,
   "localChecksPassed": 270,
@@ -117,5 +117,7 @@
     "newAnonymousAccess": false,
     "clientTestsPassed": 6,
     "ownerAuthenticatedBrowserTested": false
-  }
+  },
+  "documentClassification": "document-request-classification-1",
+  "documentClassificationValidation": "Admin synthetic fixture and syntax check"
 }
