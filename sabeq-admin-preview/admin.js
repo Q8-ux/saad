@@ -30,7 +30,13 @@
   }
   const badge = (value, type) => `<span class="badge ${esc(type || (/failed|blocked|cancelled|disconnected/.test(value)?'error':/needs_|pending|unconfigured|untested/.test(value)?'warning':''))}">${esc(states[value] || value)}</span>`;
   function memoFailureReason(memo) {
+    const hasOutput=memo.has_output===1||memo.has_output===true||Boolean(String(memo.output_text||'').trim());
+    if(memo.status==='needs_review'&&!hasOutput){
+      if(memo.error_code==='source_review')return {title:'الأسانيد غير مكتملة — لا توجد مسودة',explanation:'الطلب محفوظ ولم تُسلّم مذكرة. لم تجتز الأسانيد مرحلة التحقق.',action:'راجع نتيجة البحث في المصدر المعتمد قبل إعادة التوليد.'};
+      if(memo.error_code==='defense_review'||memo.error_code==='document_review'||memo.error_code==='legal_route_review')return {title:'التحقق من المذكرة غير مكتمل — لا توجد مسودة',explanation:'الطلب محفوظ، لكن المسودة لم تجتز مراجعة الدفوع أو اكتمال المستند أو نوع القضية.',action:'راجع الوقائع والطلبات ومسار القضية قبل إعادة التوليد.'};
+    }
     if(memo.status!=='failed')return null;
+    if(memo.error_code==='pipeline_timeout')return {title:'انتهت مهلة المعالجة',explanation:'لم تكتمل معالجة الطلب ضمن المهلة؛ لا يثبت ذلك خللاً في محتوى القضية.',action:'راجع زمن المرحلة في سجل التشغيل قبل إعادة التوليد.'};
     if(memo.error_code==='openai_billing')return {title:'رصيد OpenAI أو حد الإنفاق',explanation:'رفض OpenAI الطلب بسبب رصيد API أو حصة الاستخدام أو حد الإنفاق للحساب أو المشروع المرتبط بالمفتاح.',action:'لن تفيد إعادة المحاولة قبل معالجة الرصيد أو الحد في حساب OpenAI الصحيح. بعد تفعيله، راجع بيانات الطلب ثم أعد التوليد.',billing:true};
     if(memo.error_code==='openai_rate_limit')return {title:'كثرة الطلبات مؤقتاً',explanation:'بلغت طلبات OpenAI حد السرعة المؤقت. هذا يختلف عن نفاد الرصيد.',action:'انتظر قليلاً ثم أعد المحاولة دون إرسال طلبات متزامنة.'};
     return {title:'تعذر التوليد — يلزم فحص فني',explanation:'لم يكتمل تنفيذ الطلب. لا يحدد الرمز المحفوظ وحده سبباً مؤكداً يمكن عرضه هنا.',action:'راجع سجل التشغيل ومرحلة التوقف قبل تكرار التوليد.'};
