@@ -29,7 +29,8 @@ test('billing failures show the saved cause in the list and actionable detail wi
 test('temporary throttling and unknown failures do not claim billing; review records retain their normal state',async()=>{
  const throttle=await fixture({...base,status:'failed',error_code:'openai_rate_limit'},200,'administrator').open();assert.match(throttle,/كثرة الطلبات/);assert.doesNotMatch(throttle,/رصيد OpenAI|organization\/billing/);
  const unknown=await fixture({...base,status:'failed',error_code:'<script>private-provider-body</script>'},200,'administrator').open();assert.match(unknown,/يلزم فحص فني/);assert.doesNotMatch(unknown,/<script>|private-provider-body|organization\/billing/);
- const review=await fixture({...base,error_code:'source_review'},200,'administrator').open();assert.doesNotMatch(review,/سبب تعذر التنفيذ|organization\/billing/);
+ const review=await fixture({...base,error_code:'source_review',has_output:true,output_text:'مسودة اصطناعية محفوظة'},200,'administrator').open();assert.doesNotMatch(review,/سبب تعذر التنفيذ|organization\/billing/);
+ const missingSource=await fixture({...base,error_code:'source_review',has_output:false,output_text:''},200,'administrator').open();assert.match(missingSource,/الأسانيد غير مكتملة — لا توجد مسودة/);assert.match(missingSource,/بانتظار المراجعة/);assert.doesNotMatch(missingSource,/organization\/billing/);
 });
 test('request fields use Arabic labels, omit empty/technical values and keep long identifiers',async()=>{
   const f=fixture({...base,input_json:JSON.stringify({clientName:'اسم اصطناعي',civilId:'123456789012',clientAddress:'',court:'محكمة اختبار',requests:'رفض المطالبة الاصطناعية',draftMode:'internal-marker',paymentToken:'synthetic-secret-must-not-display'}),output_text:'نص محفوظ اصطناعي'});
@@ -67,4 +68,12 @@ test('the memo customer-contact list links the submitted reply details and omits
  const invalid=await fixture({...base,input_json:JSON.stringify({contactEmail:'<script>@example.test',contactPhone:'javascript:bad'})}).open();
  assert.doesNotMatch(invalid,/record-contact-title|href="tel:|href="mailto:/);
  const old=await fixture({...base,input_json:'{}'}).open();assert.doesNotMatch(old,/record-contact-title/);
+});
+
+test('memo list and detail show the classified form and flag ambiguity without altering the saved record',async()=>{
+ const record={...base,documentClassification:{label:'مذكرة دفاع',needsReview:true}};
+ const f=fixture(record,200,'administrator');
+ assert.match(f.list(),/صيغة المستند/);assert.match(f.list(),/مذكرة دفاع/);
+ const html=await f.open();assert.match(html,/صيغة المستند/);assert.match(html,/تعارض مع الصيغة المطلوبة — يحتاج مراجعة/);
+ assert.equal(record.case_type,'مدني');assert.ok(f.calls.every(call=>!call.init?.method||call.init.method==='GET'));
 });
