@@ -1,7 +1,7 @@
 {
-  "release": "2026-11-25-phone-required-email-optional",
-  "clientSource": "6134370db708a45698c0e583043d508b477b6d46",
-  "backendSource": "49836b819da5d489dba97aec6a8c8e71b00e1fd4",
+  "release": "2026-11-30-document-request-classification",
+  "clientSource": "be03c9fde5131784a00385f4196967c497bdf709",
+  "backendSource": "be03c9fde5131784a00385f4196967c497bdf709",
   "assistant": "indirect-intake-completeness-1",
   "voice": "gulf-male-voice-4",
   "tools": "legal-tools-1",
@@ -21,14 +21,14 @@
   "finalMemo": "clean-no-review-notes-1",
   "memoResultTools": "bottom-vector-actions-1",
   "memoPreview": "document-derived-clean-text-1",
-  "githubPagesAsset": "index-DYiUSeiG.js",
+  "githubPagesAsset": "index-BZqDcJ4L.js",
   "memoLanguage": "ar-KW",
   "memoDirection": "rtl",
   "memoAlignment": "right",
   "interfaceLocalization": "ar-en-ur-tools-guidance-1",
   "memoProseLanguage": "arabic-with-protected-names-and-identifiers-1",
-  "builtAt": "2026-11-25",
-  "backendVersion": 253,
+  "builtAt": "2026-11-30",
+  "backendVersion": 264,
   "pleadingLayout": "first-page-only-sidebar-and-frame-full-width-right-aligned-continuations",
   "citationCorrection": "one-bounded-server-retry-before-archive",
   "legalSourceDirectory": "6-catalogues-3-fetched-0-new-citable-pdfs",
@@ -367,5 +367,7 @@
     "focusedSourceChecksPassed": 26,
     "originalBaselineHashesPreserved": true,
     "liveSearchVerified": true
-  }
+  },
+  "documentClassification": "document-request-classification-1",
+  "documentClassificationValidation": "539 automated native release checks; GitHub Pages client build; private corpus exclusion"
 }
