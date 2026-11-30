@@ -1,0 +1,23 @@
+{
+  "nativeBase": "be03c9fde5131784a00385f4196967c497bdf709",
+  "nativeSource": "740666e50bb6897fc7f2e357f55a5fcb5b53427e",
+  "scope": [
+    "requested document intent",
+    "literal compact receipt references",
+    "safe admin failure reasons"
+  ],
+  "validation": {
+    "focusedChecks": 52,
+    "nativeBuild": true,
+    "privateCorpusExcluded": true,
+    "publicAdminContractChecks": 39,
+    "paidInferenceTested": false,
+    "metaConfigured": false
+  },
+  "limitations": [
+    "Meta activation still requires protected administrator configuration.",
+    "Full production model generation was not run.",
+    "No private case inputs or identifiers are included."
+  ],
+  "publicPayload": "compiled-public-client-and-admin-diagnostics-only"
+}

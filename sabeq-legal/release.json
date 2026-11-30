@@ -1,7 +1,7 @@
 {
-  "release": "2026-11-30-document-request-classification",
-  "clientSource": "be03c9fde5131784a00385f4196967c497bdf709",
-  "backendSource": "be03c9fde5131784a00385f4196967c497bdf709",
+  "release": "2026-11-30-document-intent-receipt-fix",
+  "clientSource": "740666e50bb6897fc7f2e357f55a5fcb5b53427e",
+  "backendSource": "740666e50bb6897fc7f2e357f55a5fcb5b53427e",
   "assistant": "indirect-intake-completeness-1",
   "voice": "gulf-male-voice-4",
   "tools": "legal-tools-1",
@@ -21,14 +21,14 @@
   "finalMemo": "clean-no-review-notes-1",
   "memoResultTools": "bottom-vector-actions-1",
   "memoPreview": "document-derived-clean-text-1",
-  "githubPagesAsset": "index-BZqDcJ4L.js",
+  "githubPagesAsset": "index-Pv9B4gj_.js",
   "memoLanguage": "ar-KW",
   "memoDirection": "rtl",
   "memoAlignment": "right",
   "interfaceLocalization": "ar-en-ur-tools-guidance-1",
   "memoProseLanguage": "arabic-with-protected-names-and-identifiers-1",
   "builtAt": "2026-11-30",
-  "backendVersion": 264,
+  "backendVersion": 265,
   "pleadingLayout": "first-page-only-sidebar-and-frame-full-width-right-aligned-continuations",
   "citationCorrection": "one-bounded-server-retry-before-archive",
   "legalSourceDirectory": "6-catalogues-3-fetched-0-new-citable-pdfs",
@@ -369,5 +369,12 @@
     "liveSearchVerified": true
   },
   "documentClassification": "document-request-classification-1",
-  "documentClassificationValidation": "539 automated native release checks; GitHub Pages client build; private corpus exclusion"
+  "documentClassificationValidation": "539 automated native release checks; GitHub Pages client build; private corpus exclusion",
+  "documentIntentReceiptFix": {
+    "revision": "document-intent-receipt-1",
+    "validation": "52 focused checks; native build; public bundle privacy checks",
+    "metaLiveConfigured": false,
+    "paidInferenceTested": false,
+    "publicPayload": "compiled-public-client-and-admin-diagnostics-only"
+  }
 }
