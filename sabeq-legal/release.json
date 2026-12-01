@@ -1,7 +1,7 @@
 {
-  "release": "2026-12-01-optional-case-routing",
-  "clientSource": "7839dc8f7a44c5360395f7849beaa62a82e2a3d2",
-  "backendSource": "7839dc8f7a44c5360395f7849beaa62a82e2a3d2",
+  "release": "2026-12-01-assistant-launcher-label",
+  "clientSource": "bcac14d1fe60e406d983fb8fdc2a2ba0e79aff6e",
+  "backendSource": "bcac14d1fe60e406d983fb8fdc2a2ba0e79aff6e",
   "assistant": "indirect-intake-completeness-1",
   "voice": "gulf-male-voice-4",
   "tools": "legal-tools-1",
@@ -21,14 +21,14 @@
   "finalMemo": "clean-no-review-notes-1",
   "memoResultTools": "bottom-vector-actions-1",
   "memoPreview": "document-derived-clean-text-1",
-  "githubPagesAsset": "index-3KRsSnhR.js",
+  "githubPagesAsset": "index-DpzBqPu6.js",
   "memoLanguage": "ar-KW",
   "memoDirection": "rtl",
   "memoAlignment": "right",
   "interfaceLocalization": "ar-en-ur-tools-guidance-1",
   "memoProseLanguage": "arabic-with-protected-names-and-identifiers-1",
   "builtAt": "2026-12-01",
-  "backendVersion": 267,
+  "backendVersion": 268,
   "pleadingLayout": "first-page-only-sidebar-and-frame-full-width-right-aligned-continuations",
   "citationCorrection": "one-bounded-server-retry-before-archive",
   "legalSourceDirectory": "6-catalogues-3-fetched-0-new-citable-pdfs",
@@ -378,5 +378,7 @@
     "metaLiveConfigured": false,
     "paidInferenceTested": false,
     "publicPayload": "compiled-public-client-and-admin-diagnostics-only"
-  }
+  },
+  "assistantLauncherLabel": "المساعد القانوني",
+  "assistantLauncherValidation": "focused-tests-passed-and-local-browser-opened-separate-assistant-dialog"
 }
