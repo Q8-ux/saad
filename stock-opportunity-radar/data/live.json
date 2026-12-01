@@ -1,8 +1,24 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-01T06:40:59.975742Z",
+  "generated_at": "2026-12-01T08:33:20.956522Z",
   "refresh_interval_minutes": 30,
   "records": [
+    {
+      "id": "6f1142d349428993f73d",
+      "country": "om",
+      "kind": "investment_project",
+      "title": "Souq Al Jumma Development in Wadi Al Kabir",
+      "agency": "Invest Oman",
+      "posted_at": null,
+      "closes_at": null,
+      "value": "2,500,000 OMR",
+      "source_id": "om-invest",
+      "source_name": "Invest Oman",
+      "source_url": "https://investoman.om/investment-opportunities/1978",
+      "link_scope": "detail",
+      "basis": "Official individual investment project page; availability and capital require re-verification",
+      "observed_at": "2026-12-01T08:33:20.956522Z"
+    },
     {
       "id": "afe35ccd11bc2f407ec9",
       "country": "om",
@@ -17,7 +33,23 @@
       "source_url": "https://investoman.om/investment-opportunities/1850",
       "link_scope": "detail",
       "basis": "Official individual investment project page; availability and capital require re-verification",
-      "observed_at": "2026-12-01T06:40:59.975742Z"
+      "observed_at": "2026-12-01T08:33:20.956522Z"
+    },
+    {
+      "id": "e263f01ca4f3ac73dc8d",
+      "country": "om",
+      "kind": "investment_project",
+      "title": "Riyam Park Redevelopment – A Leisure Destination Between Sea and Mountains",
+      "agency": "Invest Oman",
+      "posted_at": null,
+      "closes_at": null,
+      "value": "26,000,000 OMR",
+      "source_id": "om-invest",
+      "source_name": "Invest Oman",
+      "source_url": "https://investoman.om/investment-opportunities/2064",
+      "link_scope": "detail",
+      "basis": "Official individual investment project page; availability and capital require re-verification",
+      "observed_at": "2026-12-01T08:33:20.956522Z"
     },
     {
       "id": "be4ddb2ec4c9c469f4fe",
@@ -33,23 +65,7 @@
       "source_url": "https://investoman.om/investment-opportunities/1849",
       "link_scope": "detail",
       "basis": "Official individual investment project page; availability and capital require re-verification",
-      "observed_at": "2026-12-01T06:40:59.975742Z"
-    },
-    {
-      "id": "f1b7d7d06c8e0a367194",
-      "country": "om",
-      "kind": "investment_project",
-      "title": "Luxury Yacht Marina Development – Quriyat",
-      "agency": "Invest Oman",
-      "posted_at": null,
-      "closes_at": null,
-      "value": "37,000,000 OMR",
-      "source_id": "om-invest",
-      "source_name": "Invest Oman",
-      "source_url": "https://investoman.om/investment-opportunities/1842",
-      "link_scope": "detail",
-      "basis": "Official individual investment project page; availability and capital require re-verification",
-      "observed_at": "2026-12-01T06:40:59.975742Z"
+      "observed_at": "2026-12-01T08:33:20.956522Z"
     },
     {
       "id": "dc7d597802a2d2f13aaf",
@@ -65,23 +81,7 @@
       "source_url": "https://investoman.om/investment-opportunities/1862",
       "link_scope": "detail",
       "basis": "Official individual investment project page; availability and capital require re-verification",
-      "observed_at": "2026-12-01T06:40:59.975742Z"
-    },
-    {
-      "id": "862d3feb44cb2807c054",
-      "country": "om",
-      "kind": "investment_project",
-      "title": "Integrated Mobility and Logistics Center- Al Suwaiq",
-      "agency": "Invest Oman",
-      "posted_at": null,
-      "closes_at": null,
-      "value": "5,000,000 OMR",
-      "source_id": "om-invest",
-      "source_name": "Invest Oman",
-      "source_url": "https://investoman.om/investment-opportunities/1841",
-      "link_scope": "detail",
-      "basis": "Official individual investment project page; availability and capital require re-verification",
-      "observed_at": "2026-12-01T06:40:59.975742Z"
+      "observed_at": "2026-12-01T08:33:20.956522Z"
     },
     {
       "id": "111f723392b84b959da9",
@@ -97,7 +97,7 @@
       "source_url": "https://investoman.om/investment-opportunities/1881",
       "link_scope": "detail",
       "basis": "Official individual investment project page; availability and capital require re-verification",
-      "observed_at": "2026-12-01T06:40:59.975742Z"
+      "observed_at": "2026-12-01T08:33:20.956522Z"
     }
   ],
   "sources": [
@@ -109,7 +109,7 @@
       "status": "unavailable",
       "records": 0,
       "last_success_at": null,
-      "last_checked_at": "2026-12-01T06:40:59.975742Z",
+      "last_checked_at": "2026-12-01T08:33:20.956522Z",
       "details": "No verified current records; source may require JavaScript, authorized API or a markup update",
       "attempts": [
         {
@@ -131,8 +131,8 @@
       "url": "https://investoman.om/investment-opportunities",
       "status": "ok",
       "records": 6,
-      "last_success_at": "2026-12-01T06:40:59.975742Z",
-      "last_checked_at": "2026-12-01T06:40:59.975742Z",
+      "last_success_at": "2026-12-01T08:33:20.956522Z",
+      "last_checked_at": "2026-12-01T08:33:20.956522Z",
       "details": "Verified from rendered official public webpage"
     },
     {
