@@ -1,0 +1,15 @@
+{
+  "name": "تواصل — لكل طفل صوت واضح",
+  "short_name": "تواصل",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./?mode=child",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5faf9",
+  "theme_color": "#176b87",
+  "description": "تواصل بصري وصوتي للطفل مع لوحة متابعة للأسرة",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
