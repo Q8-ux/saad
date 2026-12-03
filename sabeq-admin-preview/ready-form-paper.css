@@ -1,0 +1,2 @@
+.ready-form-paper{box-sizing:border-box;width:min(100%,48rem);margin:1.5rem auto;padding:2.5rem 2rem;background:#fff;color:#182b34;border:1px solid #d4dfe2;border-radius:2px;white-space:pre-wrap;overflow-wrap:anywhere;text-align:right;direction:rtl;font-family:inherit;font-size:1.25rem;line-height:2.15}
+@media(max-width:600px){.ready-form-paper{padding:1.25rem 1rem;font-size:1.125rem}}
