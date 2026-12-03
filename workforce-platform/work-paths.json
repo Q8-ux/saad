@@ -9,6 +9,14 @@
   "runtime_changed": false,
   "cli_installed_by_this_change": false,
   "live_integrations_verified_by_this_change": false,
+  "build_repair": {
+    "path": "apps/api/src/transfers/transfers.controller.ts",
+    "type_only": true,
+    "original_ci_error_count": 8,
+    "normalized_runtime_equivalence_verified": true,
+    "local_api_build": "passed",
+    "local_web_build": "passed"
+  },
   "selection_policy": "Select by task; read current skill instructions; never activate every route for every edit.",
   "paths_relative_to": "project_root",
   "routes": [
