@@ -1,0 +1,148 @@
+{
+  "schema_version": 1,
+  "project": "نطاق العمل",
+  "project_root": "workforce-platform",
+  "source_repository": "https://github.com/Q8-ux/saad",
+  "review_date": "2026-12-03",
+  "reviewed_base_commit": "5668e7442b550e542db65ecc3261cb835020a1a4",
+  "status": "routing_registered",
+  "runtime_changed": false,
+  "cli_installed_by_this_change": false,
+  "live_integrations_verified_by_this_change": false,
+  "selection_policy": "Select by task; read current skill instructions; never activate every route for every edit.",
+  "paths_relative_to": "project_root",
+  "routes": [
+    {
+      "id": "P01", "name": "المواصفات والتنفيذ المنضبط", "priority": 1,
+      "kind": "skill", "skills": ["spec-kit-path"], "mode": "task_selected",
+      "triggers": ["متطلب واسع", "ميزة متعددة المكونات", "إصلاح معقد"],
+      "serves": ["الحضور", "المناوبات", "الانتقالات", "التصاريح", "التكاملات"],
+      "code_paths": ["apps/web/app", "apps/api/src", "supabase/migrations"],
+      "outputs": ["نتيجة ومعايير قبول", "خطة ومهام عند الحاجة", "أدلة تحقق"],
+      "acceptance": "ربط كل متطلب مؤثر بالملف والفحص؛ لا ادعاء تثبيت CLI من تسجيل المنهج."
+    },
+    {
+      "id": "P02", "name": "ذوق الواجهات", "priority": 2,
+      "kind": "skill", "skills": ["frontend-taste-path"], "mode": "task_selected",
+      "triggers": ["تصميم", "هوية", "إعادة ترتيب شاشة"],
+      "serves": ["لوحة المؤشرات", "واجهة الموظف", "واجهة الإدارة"],
+      "code_paths": ["apps/web/app/components/EnterpriseShell.tsx", "apps/web/app/globals.css", "apps/web/app/theme-mode.css"],
+      "outputs": ["اتجاه مؤسسي واحد", "تسلسل بصري وقراءة عربية"],
+      "acceptance": "حفظ الهوية والوظائف والخط المعتمد وفحص العرض عند تعديل الواجهة."
+    },
+    {
+      "id": "P03", "name": "إتقان الواجهات", "priority": 2,
+      "kind": "skill", "skills": ["interface-craft-path"], "mode": "task_selected",
+      "triggers": ["جوال", "RTL", "نموذج", "وصول", "حالات خطأ وفراغ"],
+      "serves": ["تسجيل الحضور", "طلب الانتقال", "التنبيهات", "الموافقات"],
+      "code_paths": ["apps/web/app/attendance-smart", "apps/web/app/transfers", "apps/web/app/emergency", "apps/web/app/admin-control"],
+      "outputs": ["تدفق قابل للاستخدام", "فحوص لوحة المفاتيح والجوال والحالات الحدية"],
+      "acceptance": "فحص التدفق المتأثر وar/en والوضعين؛ فصل المحاكاة عن اختبار هاتف حقيقي."
+    },
+    {
+      "id": "P04", "name": "أدوات الواجهات", "priority": 3,
+      "kind": "skill", "skills": ["frontend-tools-path"], "mode": "task_selected",
+      "triggers": ["اختيار مكون", "حركة", "استخراج هوية", "اختبار متصفح"],
+      "serves": ["مكونات الواجهة", "الاتساق", "التفاعل والاختبار"],
+      "code_paths": ["apps/web/package.json", "apps/web/app/components"],
+      "subroutes": ["Taste Skill", "Impeccable", "Designlang", "React Bits", "GSAP Skills", "Transitions.dev", "Playwright CLI"],
+      "outputs": ["اختيار أداة متوافقة عند الحاجة", "فحص المصدر والرخصة والاعتمادات"],
+      "acceptance": "لا تثبيت شامل ولا تكرار لمحرك التصميم أو الحركة؛ استخدام المتصفح المدعوم فعلياً."
+    },
+    {
+      "id": "P05", "name": "المكتبة البصرية", "priority": 3,
+      "kind": "skill", "skills": ["visual-library-path"], "mode": "task_selected",
+      "triggers": ["شرح إجراء", "خريطة موافقات", "تدريب", "إنفوجرافيك"],
+      "serves": ["شرح الحضور", "إجراء الانتقال", "التصاريح", "تدريب الطوارئ"],
+      "code_paths": ["docs", "apps/web/app/emergency"],
+      "outputs": ["خريطة دقيقة مرتبطة بمصدر", "مادة تدريبية عربية"],
+      "acceptance": "فصل مثال توضيحي عن خطة سلامة معتمدة؛ لا اختلاق مخارج أو نقاط تجمع."
+    },
+    {
+      "id": "P06", "name": "Supabase والبيانات والهوية", "priority": 1,
+      "kind": "skill", "skills": ["supabase"], "mode": "task_selected",
+      "triggers": ["Supabase", "RLS", "جلسة", "ترحيل", "حفظ بيانات"],
+      "serves": ["الموظفون", "المواقع", "الحضور", "مسارات الموافقة"],
+      "code_paths": ["apps/web/app/lib/supabase.ts", "supabase/migrations"],
+      "outputs": ["مراجعة نموذج البيانات", "عزل وصلاحيات", "ترحيل قابل للمراجعة عند الحاجة"],
+      "acceptance": "اختبار الوصول المسموح والمرفوض وعزل الجهات؛ لا تعديل حي من مجرد التسجيل."
+    },
+    {
+      "id": "P07", "name": "أداء PostgreSQL", "priority": 2,
+      "kind": "skill", "skills": ["supabase-postgres-best-practices"], "mode": "task_selected",
+      "triggers": ["استعلام بطيء", "فهرس", "تزامن", "توسع بيانات"],
+      "serves": ["سجلات الحضور", "تقارير الفترات", "التدقيق", "المؤشرات"],
+      "code_paths": ["apps/api/prisma", "apps/api/src/prisma", "supabase/migrations"],
+      "outputs": ["قياس وخطة استعلام", "تحسين مبرر"],
+      "acceptance": "قياس قبل وبعد ببيانات اختبار مع إبقاء قيود الوصول؛ لا نسبة تحسن غير مقاسة."
+    },
+    {
+      "id": "P08", "name": "الأمن والصلاحيات وسجل التدقيق", "priority": 1,
+      "kind": "project_protocol", "skills": [], "mode": "task_selected",
+      "triggers": ["عملية حساسة", "دور", "اعتماد", "موقع موظف", "تصدير بيانات"],
+      "serves": ["إدارة المستخدمين", "عزل الجهات والمواقع", "اعتماد التعديل", "حماية البيانات"],
+      "code_paths": ["SECURITY.md", "SUPPORTING_CODE.md", "docs/PHASE-1-ADMIN-SECURITY.md", "apps/api/src/auth", "apps/web/app/admin-control"],
+      "outputs": ["مصفوفة صلاحيات", "فحوص رفض ووصول", "أثر تدقيق للإجراءات الحساسة"],
+      "acceptance": "إعادة التحقق في الخادم أو قاعدة البيانات؛ واجهة أو جدول وحدهما ليسا حماية مثبتة."
+    },
+    {
+      "id": "P09", "name": "الذكاء التشغيلي المنضبط", "priority": 2,
+      "kind": "project_protocol", "skills": [], "mode": "task_selected",
+      "triggers": ["تحليل ذكي", "تلخيص", "توصية", "صياغة تنبيه"],
+      "serves": ["أنماط الحضور", "تحليل الانتقالات", "ملخص الحوادث", "التقارير التنفيذية"],
+      "code_paths": ["SUPPORTING_CODE.md", "apps/api/src/ai", "apps/web/app/ai-tools", "apps/web/app/components/SmartAssistant.tsx"],
+      "outputs": ["توصية معللة بمصدر وتوقيت", "فصل المعلوم عن الناقص"],
+      "acceptance": "لا جزاء أو تصريح أو توجيه طوارئ آلي؛ البيانات المفقودة لا تصبح حقائق ولا يثبت الاتصال بوجود الكود."
+    },
+    {
+      "id": "P10", "name": "المستندات والتقارير العربية", "priority": 2,
+      "kind": "skill", "skills": ["documents", "pdf"], "mode": "task_selected",
+      "triggers": ["Word", "PDF", "دليل", "تقرير إداري", "عرض فني"],
+      "serves": ["تقارير الحضور", "سجلات الحوادث", "أدلة المستخدم", "التسليم الإداري"],
+      "code_paths": ["docs", "apps/web/app/dashboard"],
+      "outputs": ["ملف فعلي عند طلبه", "RTL وخط عربي وترقيم ومصادر"],
+      "acceptance": "فتح الناتج وفحص العربية والجداول والصفحات؛ التسجيل لا يضيف محرك تصدير للتطبيق."
+    },
+    {
+      "id": "P11", "name": "الجداول والاستيراد والمؤشرات", "priority": 2,
+      "kind": "skill", "skills": ["spreadsheets"], "mode": "task_selected",
+      "triggers": ["Excel", "CSV", "استيراد", "مؤشر محسوب"],
+      "serves": ["قوائم الموظفين", "المناوبات", "الحضور", "التقارير الإحصائية"],
+      "code_paths": ["apps/api/src/employees", "apps/api/src/attendance", "apps/web/app/dashboard"],
+      "outputs": ["قاموس أعمدة", "كشف التكرار", "صيغ قابلة للفحص"],
+      "acceptance": "حفظ الأرقام الوظيفية كنص عند الحاجة، فحص المنطقة الزمنية والتكرار والمعادلات؛ لا استيراد حي ضمن التسجيل."
+    },
+    {
+      "id": "P12", "name": "التكاملات والمواقع والإشعارات", "priority": 2,
+      "kind": "project_protocol", "skills": [], "mode": "task_selected",
+      "triggers": ["بصمة", "موارد بشرية", "Odoo", "خرائط", "بريد أو رسائل"],
+      "serves": ["مصدر الحضور", "تعيين الموظفين", "المحطات", "التنبيهات المعتمدة"],
+      "code_paths": ["ARCHITECTURE.md", "ODOO-INTEGRATION.md", "apps/api/src/stations", "apps/api/src/notifications", "apps/api/src/common/geo.ts"],
+      "outputs": ["عقد ربط وخريطة معرفات", "منع التكرار وإعادة محاولة محدودة", "سجل مزامنة"],
+      "acceptance": "اختبار التكرار والانقطاع والتعافي وتدقيق الإحداثيات؛ لا اعتماد ربط وزاري أو وصول رسالة من إعداد مكتوب."
+    },
+    {
+      "id": "P13", "name": "التحقق والتشغيل ومعالجة الأعطال", "priority": 1,
+      "kind": "project_protocol", "skills": [], "mode": "task_selected",
+      "triggers": ["عطل", "مراجعة تغيير", "نشر", "استعادة", "قبول"],
+      "serves": ["واجهة الويب", "API", "قاعدة البيانات", "جودة الإصدار"],
+      "code_paths": ["SUPPORTING_CODE.md", "CONTRIBUTING.md", "DEPLOYMENT.md", "docs/PRODUCTION-CHECKLIST.md", "apps/web/package.json", "apps/api/package.json"],
+      "outputs": ["سبب مثبت أو فرضية معلنة", "فحوص مناسبة", "دليل إصدار وخطة رجوع عند النشر"],
+      "acceptance": "فحص الجزء المتأثر فقط ثم توسيع مبرر؛ فصل بناء ناجح عن تحقق الخدمات الحية."
+    },
+    {
+      "id": "P14", "name": "التشريعات واللوائح من المصدر المحدد", "priority": 3,
+      "kind": "skill", "skills": ["legislation-laws-path"], "mode": "conditional_source_binding",
+      "triggers": ["طلب صريح لتحليل لائحة أو نص قانوني من ملف محدد"],
+      "serves": ["شرح مرجع إداري عند توافره فقط"],
+      "code_paths": ["docs"],
+      "outputs": ["نص وصفحة ومصدر وحدود تحقق"],
+      "acceptance": "لا يُفعّل قبل مطابقة مصدر المهارة ونطاق المهمة؛ لا يفترض احتواء الملف على لوائح الوزارة ولا ينقل مكتبة سابق أو بياناتها."
+    }
+  ],
+  "excluded_by_default": [
+    {"skills": ["fath-path"], "reason": "تجربة أسلوب نموذج مفتوح الأوزان ليست لازمة لتوجيه مشروع الحضور؛ لا تنزيل أو استضافة GPU ضمن المهمة."},
+    {"skills": ["voice-cloning-path", "video-use-path", "tiktok-video-workflow", "youtube-channel-workflow"], "reason": "إنتاج الفيديو واستنساخ الصوت خارج التشغيل الإداري المطلوب؛ إدخال صوت للواجهة لا يتطلب استنساخاً."},
+    {"skills": ["sadad-payments-path", "real-estate-path", "screenplay-formatting", "noura-theatre-path", "theatre-text-path", "tv-episode-four-acts", "tv-episode-fifteen-beats", "dialogue-continuity-path", "memo-generation-control", "social-comment-search", "android-apk-audit"], "reason": "لا توجد مهمة دفع أو عقار أو دراما أو مذكرة قضائية أو تسويق أو APK في هذا التغيير."}
+  ]
+}

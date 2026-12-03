@@ -1,5 +1,11 @@
 # Workforce & Safety Platform — Starter MVP
 
+## مسارات مشروع نطاق العمل
+
+[دليل المسارات ووظيفة كل مسار](docs/WORK_PATHS.md) · [سجل المسارات](work-paths.json) · [تعليمات التنفيذ](AGENTS.md)
+
+تربط تعليمات المشروع 14 مساراً للتطوير والتصميم والبيانات والجودة والتقارير، منها مسار تشريعات مشروط بمصدر متوافق. هذا ربط لسير العمل؛ لا يثبت تثبيت الأدوات أو اكتمال وظائف المنتج أو تشغيل الربط الحي.
+
 Production-oriented starter for:
 - Multi-company users
 - JWT authentication
