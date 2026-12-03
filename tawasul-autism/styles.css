@@ -232,6 +232,8 @@ main { width: min(1280px, 100%); margin: 0 auto; padding: clamp(1.1rem, 3vw, 2.5
 .photo-sheet-feelings { background-image: url("assets/photos/feelings-v2.webp"); }
 .photo-sheet-pain-people { background-image: url("assets/photos/pain-people-v2.webp"); }
 .photo-sheet-support { background-image: url("assets/photos/support-v2.webp"); }
+.photo-sheet-core { background-image: url("assets/photos/core-v3.webp"); }
+.photo-sheet-activities { background-image: url("assets/photos/activities-v3.webp"); }
 .photo-pos-tl { background-position: 0 0; }
 .photo-pos-tr { background-position: 100% 0; }
 .photo-pos-bl { background-position: 0 100%; }
@@ -259,6 +261,44 @@ main { width: min(1280px, 100%); margin: 0 auto; padding: clamp(1.1rem, 3vw, 2.5
 .photo-message .vector-badge { right: 3px; bottom: 3px; width: 27px; height: 27px; padding: 1px; border-width: 2px; }
 .photo-dialog { width: 100%; height: 100%; border-radius: 26px; }
 .photo-dialog .vector-badge { width: 68px; height: 68px; }
+
+.sentence-strip {
+  display: grid;
+  grid-template-columns: minmax(190px, .7fr) minmax(0, 1.3fr);
+  align-items: center;
+  gap: 1rem;
+  margin: 1rem 0 1.2rem;
+  padding: .9rem 1rem;
+  border: 2px solid rgba(23, 107, 135, .16);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, .9);
+  box-shadow: 0 8px 22px rgba(34, 76, 87, .07);
+}
+.sentence-strip-label { display: flex; align-items: center; gap: .7rem; }
+.sentence-strip-label > span { width: 50px; height: 50px; flex: 0 0 50px; }
+.sentence-strip-label svg { width: 100%; height: 100%; }
+.sentence-strip-label strong, .sentence-strip-label small { display: block; }
+.sentence-strip-label small { margin-top: .12rem; color: var(--muted); line-height: 1.45; }
+.sentence-tokens { display: flex; align-items: stretch; justify-content: flex-start; gap: .55rem; min-width: 0; }
+.sentence-token {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 58px;
+  padding: .65rem 1rem;
+  border: 2px solid rgba(23, 107, 135, .18);
+  border-radius: 15px;
+  color: var(--ink);
+  background: #fff;
+  font-size: 1.12rem;
+  font-weight: 800;
+  text-align: center;
+}
+.sentence-token.starter { color: #fff; border-color: var(--primary); background: var(--primary); }
+.sentence-token.choice { border-color: rgba(244, 191, 79, .55); background: #fff7dd; }
+.sentence-token.placeholder { color: var(--muted); border-style: dashed; background: #f7faf9; }
+.dialog-sentence { justify-content: center; margin: .5rem 0 .35rem; }
+.dialog-sentence .sentence-token { min-height: 48px; font-size: 1rem; }
 
 .last-message {
   display: flex;
@@ -338,6 +378,8 @@ main { width: min(1280px, 100%); margin: 0 auto; padding: clamp(1.1rem, 3vw, 2.5
 .message-card .icon-wrap { width: 68px; height: 68px; background: var(--card-bg, #edf8fb); }
 .message-card h3 { margin: 0 0 .18rem; font-size: 1.12rem; }
 .message-card p { margin: 0; color: var(--ink); font-weight: 600; }
+.message-sentence { display: flex; gap: .3rem; flex-wrap: wrap; margin-top: .42rem; }
+.message-sentence span { padding: .18rem .48rem; border-radius: 8px; color: var(--primary-dark); background: #edf8fb; font-size: .76rem; font-weight: 800; }
 .message-meta { display: flex; gap: .6rem; flex-wrap: wrap; margin-top: .4rem; color: var(--muted); font-size: .85rem; }
 .message-actions { display: flex; gap: .45rem; flex-wrap: wrap; justify-content: flex-end; }
 .message-actions .button { min-height: 40px; padding: .5rem .75rem; font-size: .86rem; }
@@ -395,6 +437,9 @@ main { width: min(1280px, 100%); margin: 0 auto; padding: clamp(1.1rem, 3vw, 2.5
   .hero { grid-template-columns: 1fr; }
   .hero-badge { grid-template-columns: auto auto; justify-content: center; gap: .5rem; min-height: auto; }
   .hero-badge svg { margin: 0; }
+  .sentence-strip { grid-template-columns: 1fr; }
+  .sentence-tokens { overflow-x: auto; padding-bottom: .2rem; }
+  .sentence-token { min-width: max-content; min-height: 52px; font-size: 1rem; }
   .cards-grid { grid-template-columns: repeat(2, minmax(0,1fr)); gap: .75rem; }
   .choice-card { min-height: 204px; padding: .8rem .55rem; }
   .choice-card .vector-badge { width: 44px; height: 44px; right: .42rem; bottom: .42rem; }

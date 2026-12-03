@@ -24,7 +24,15 @@ const icons = {
   tooth: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M17 11c7-4 10 1 15 1s8-5 15-1c12 7 5 22 2 30-3 9-7 15-11 10-3-4-2-13-6-13s-3 9-6 13c-4 5-8-1-11-10-3-8-10-23 2-30Z" fill="#fff" stroke="#176b87" stroke-width="4"/><path d="m47 18 7-6M50 24h9M45 13l2-8" stroke="#cf4551" stroke-width="4" stroke-linecap="round"/></svg>`,
   mother: `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="21" r="12" fill="#ffd5bd" stroke="#176b87" stroke-width="3"/><path d="M17 55c1-17 6-25 15-25s14 8 15 25Z" fill="#e7c9ee" stroke="#176b87" stroke-width="4"/><path d="M19 21C18 5 45 3 45 21c-3-5-8-9-14-9-4 5-8 7-12 9Z" fill="#4f3a33"/><path d="M26 23h1M37 23h1M27 27c3 3 7 3 10 0" stroke="#6b4331" stroke-width="2.5" stroke-linecap="round"/></svg>`,
   father: `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="21" r="12" fill="#d9a77d" stroke="#176b87" stroke-width="3"/><path d="M17 55c1-17 6-25 15-25s14 8 15 25Z" fill="#a9d9ec" stroke="#176b87" stroke-width="4"/><path d="M20 18C21 7 43 6 44 19c-6-5-17-6-24-1Z" fill="#333f42"/><path d="M26 23h1M37 23h1M27 27c3 3 7 3 10 0" stroke="#5d3a2d" stroke-width="2.5" stroke-linecap="round"/></svg>`,
-  teacher: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M7 8h50v35H7Z" fill="#e5f4ec" stroke="#176b87" stroke-width="4"/><path d="M14 17h23M14 25h17" stroke="#198f80" stroke-width="4" stroke-linecap="round"/><circle cx="45" cy="31" r="8" fill="#ffd5bd" stroke="#176b87" stroke-width="3"/><path d="M34 57c1-12 5-18 11-18s10 6 11 18Z" fill="#f4bf4f" stroke="#176b87" stroke-width="4"/></svg>`
+  teacher: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M7 8h50v35H7Z" fill="#e5f4ec" stroke="#176b87" stroke-width="4"/><path d="M14 17h23M14 25h17" stroke="#198f80" stroke-width="4" stroke-linecap="round"/><circle cx="45" cy="31" r="8" fill="#ffd5bd" stroke="#176b87" stroke-width="3"/><path d="M34 57c1-12 5-18 11-18s10 6 11 18Z" fill="#f4bf4f" stroke="#176b87" stroke-width="4"/></svg>`,
+  yes: `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="25" fill="#dff5ee" stroke="#19825f" stroke-width="4"/><path d="m18 33 9 9 19-21" fill="none" stroke="#19825f" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  no: `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="25" fill="#fff0f1" stroke="#cf4551" stroke-width="4"/><path d="m21 21 22 22M43 21 21 43" stroke="#cf4551" stroke-width="7" stroke-linecap="round"/></svg>`,
+  stop: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M23 55V32l-5-8c-2-4 3-7 6-3l4 6V10c0-5 7-5 7 0v13-10c0-5 7-5 7 0v11-7c0-5 7-5 7 0v12-5c0-5 7-4 7 1v12c0 11-7 18-18 18Z" fill="#ffd7c1" stroke="#cf4551" stroke-width="4" stroke-linejoin="round"/></svg>`,
+  more: `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="25" fill="#edf8fb" stroke="#176b87" stroke-width="4"/><path d="M32 18v28M18 32h28" stroke="#176b87" stroke-width="7" stroke-linecap="round"/></svg>`,
+  finished: `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="34" r="21" fill="#fff" stroke="#198f80" stroke-width="4"/><path d="m21 35 7 7 15-18" fill="none" stroke="#19825f" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M13 9h38" stroke="#176b87" stroke-width="4" stroke-linecap="round"/></svg>`,
+  play: `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="24" fill="#ffe27a" stroke="#ca8d20" stroke-width="4"/><path d="M18 23c8 4 20 4 28 0M18 41c8-4 20-4 28 0M23 18c4 8 4 20 0 28M41 18c-4 8-4 20 0 28" fill="none" stroke="#fff" stroke-width="3"/></svg>`,
+  outside: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M8 33h48v22H8Z" fill="#bfe6bd"/><path d="M9 33 22 20l10 9 8-8 15 12" fill="#e7f7ff" stroke="#176b87" stroke-width="3" stroke-linejoin="round"/><circle cx="48" cy="13" r="7" fill="#f4bf4f"/><path d="M19 55V31h19v24" fill="#fff" stroke="#176b87" stroke-width="4"/><path d="M29 37v12m0 0-5-5m5 5 5-5" stroke="#19825f" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  school: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M12 25 32 9l20 16v30H12Z" fill="#e7f5fc" stroke="#176b87" stroke-width="4" stroke-linejoin="round"/><path d="M25 55V37h14v18M18 29h7v7h-7Zm21 0h7v7h-7Z" fill="#fff" stroke="#176b87" stroke-width="3"/><path d="M8 25h48" stroke="#198f80" stroke-width="4" stroke-linecap="round"/></svg>`
 };
 
 const cards = [
@@ -46,7 +54,15 @@ const cards = [
   { id: "mother", label: "أريد أمي", phrase: "أريد أمي بجانبي", category: "people", icon: "mother", color: "#f7edfb" },
   { id: "father", label: "أريد أبي", phrase: "أريد أبي بجانبي", category: "people", icon: "father", color: "#eaf6fb" },
   { id: "teacher", label: "أريد المعلم", phrase: "أريد المعلم ليساعدني", category: "people", icon: "teacher", color: "#fff7db" },
-  { id: "help", label: "ساعدني الآن", phrase: "أحتاج مساعدة الآن، تعال إلي من فضلك", category: "urgent", icon: "help", color: "#fff0f1", priority: "urgent" }
+  { id: "help", label: "ساعدني الآن", phrase: "أحتاج مساعدة الآن، تعال إلي من فضلك", category: "urgent", icon: "help", color: "#fff0f1", priority: "urgent" },
+  { id: "yes", label: "نعم", phrase: "نعم، هذا ما أريده", category: "core", icon: "yes", color: "#eaf8f2" },
+  { id: "no", label: "لا", phrase: "لا، لا أريد هذا", category: "core", icon: "no", color: "#fff1f2" },
+  { id: "stop", label: "توقف", phrase: "توقف من فضلك", category: "core", icon: "stop", color: "#fff3e9", priority: "important" },
+  { id: "more", label: "المزيد", phrase: "أريد المزيد من فضلك", category: "core", icon: "more", color: "#edf8fb" },
+  { id: "finished", label: "انتهيت", phrase: "انتهيت، لا أريد المزيد", category: "core", icon: "finished", color: "#eef8f1" },
+  { id: "play", label: "ألعب", phrase: "أريد أن ألعب", category: "activities", icon: "play", color: "#fff7cf" },
+  { id: "outside", label: "أخرج", phrase: "أريد أن أخرج", category: "activities", icon: "outside", color: "#eaf7ef" },
+  { id: "school", label: "المدرسة", phrase: "أريد الذهاب إلى المدرسة", category: "activities", icon: "school", color: "#eaf6fb" }
 ];
 
 const photos = {
@@ -68,20 +84,33 @@ const photos = {
   mother: { sheet: "pain-people", position: "br" },
   father: { sheet: "support", position: "tl" },
   teacher: { sheet: "support", position: "tr" },
-  help: { sheet: "support", position: "bl" }
+  help: { sheet: "support", position: "bl" },
+  yes: { sheet: "core", position: "tl" },
+  no: { sheet: "core", position: "tr" },
+  stop: { sheet: "core", position: "bl" },
+  more: { sheet: "core", position: "br" },
+  finished: { sheet: "activities", position: "tl" },
+  play: { sheet: "activities", position: "tr" },
+  outside: { sheet: "activities", position: "bl" },
+  school: { sheet: "activities", position: "br" }
 };
 
 const categoryLabels = {
-  all: "الكل",
+  starter: "الأساسية",
   needs: "أريد",
   feelings: "أشعر",
   pain: "يؤلمني",
-  people: "أريد شخصا"
+  people: "الأشخاص",
+  core: "كلمات",
+  activities: "أنشطة",
+  all: "الكل"
 };
+
+const starterCardIds = ["water", "food", "toilet", "quiet", "yes", "no", "stop", "more"];
 
 const state = {
   mode: new URLSearchParams(location.search).get("mode") === "parent" ? "parent" : "child",
-  category: "all",
+  category: "starter",
   settings: loadSettings()
 };
 
@@ -91,7 +120,10 @@ const liveRegion = document.getElementById("liveRegion");
 const sentDialog = document.getElementById("sentDialog");
 const sentPhrase = document.getElementById("sentPhrase");
 const sentVisual = document.getElementById("sentVisual");
-let lastSpoken = "";
+const sentSentence = document.getElementById("sentSentence");
+const recordedVoice = new Audio();
+recordedVoice.preload = "auto";
+let lastSpoken = { text: "", cardId: "" };
 let toastTimer;
 const channel = "BroadcastChannel" in window ? new BroadcastChannel(CHANNEL_NAME) : null;
 
@@ -142,8 +174,8 @@ function isToday(value) {
   return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
 }
 
-function speak(text, force = false) {
-  if (!("speechSynthesis" in window) || (!state.settings.voiceEnabled && !force)) return;
+function browserSpeak(text) {
+  if (!("speechSynthesis" in window)) return;
   speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
   const voices = speechSynthesis.getVoices();
@@ -152,7 +184,41 @@ function speak(text, force = false) {
   utterance.rate = .86;
   utterance.pitch = 1;
   speechSynthesis.speak(utterance);
-  lastSpoken = text;
+}
+
+function speak(text, force = false, cardId = "") {
+  if (!state.settings.voiceEnabled && !force) return;
+  const card = cards.find(item => item.id === cardId || item.phrase === text);
+  lastSpoken = { text, cardId: card?.id || cardId };
+  recordedVoice.pause();
+  recordedVoice.currentTime = 0;
+  window.speechSynthesis?.cancel?.();
+  if (!card) return browserSpeak(text);
+  recordedVoice.src = `assets/audio/${card.id}.mp3?v=3`;
+  recordedVoice.play().catch(() => browserSpeak(text));
+}
+
+function sentenceParts(card) {
+  if (!card) return [];
+  if (card.category === "needs") return ["أنا أريد", card.label];
+  if (card.category === "feelings") return ["أنا أشعر", card.label];
+  if (card.category === "pain") {
+    const painPart = { head: "رأسي", stomach: "بطني", tooth: "أسناني" }[card.id] || card.label;
+    return [painPart, "يؤلمني"];
+  }
+  if (card.category === "people") return ["أريد", card.label.replace(/^أريد\s+/, "")];
+  if (card.category === "activities") return ["أنا أريد", card.label];
+  if (card.category === "urgent") return ["ساعدني", "الآن"];
+  return [card.label];
+}
+
+function sentenceTokens(card) {
+  return sentenceParts(card).map((part, index) => `<span class="sentence-token ${index === 0 ? "starter" : "choice"}">${escapeHtml(part)}</span>`).join("");
+}
+
+function renderSentenceStrip(card) {
+  const target = document.getElementById("sentenceTokens");
+  if (target) target.innerHTML = sentenceTokens(card);
 }
 
 function showToast(message) {
@@ -173,6 +239,7 @@ function sendCard(card) {
     icon: card.icon,
     color: card.color,
     priority: card.priority || "normal",
+    sentence: sentenceParts(card),
     status: "new",
     createdAt: new Date().toISOString()
   };
@@ -181,7 +248,8 @@ function sendCard(card) {
   saveMessages(messages.slice(0, 100));
   channel?.postMessage({ type: "new-message", message });
   navigator.vibrate?.(card.priority === "urgent" ? [160, 80, 160] : 90);
-  speak(card.phrase);
+  renderSentenceStrip(card);
+  speak(card.phrase, false, card.id);
   showSentDialog(card);
   renderLastMessage(message);
 }
@@ -190,13 +258,18 @@ function showSentDialog(card) {
   sentVisual.innerHTML = photoVisual(card, "dialog");
   sentVisual.style.background = "transparent";
   sentPhrase.textContent = card.phrase;
+  if (sentSentence) sentSentence.innerHTML = sentenceTokens(card);
   liveRegion.textContent = `تم إرسال الرسالة: ${card.phrase}`;
   if (typeof sentDialog.showModal === "function") sentDialog.showModal();
   else showToast(`تم الإرسال: ${card.phrase}`);
 }
 
 function childTemplate() {
-  const filtered = state.category === "all" ? cards.filter(c => c.category !== "urgent") : cards.filter(c => c.category === state.category);
+  const filtered = state.category === "starter"
+    ? starterCardIds.map(id => cards.find(card => card.id === id)).filter(Boolean)
+    : state.category === "all"
+      ? cards.filter(card => card.category !== "urgent")
+      : cards.filter(card => card.category === state.category);
   return `
     <section class="hero">
       <div>
@@ -213,6 +286,16 @@ function childTemplate() {
       <span class="send-mark">إشعار عاجل</span>
     </button>
 
+    <section class="sentence-strip" aria-labelledby="sentenceStripTitle">
+      <div class="sentence-strip-label">
+        <span>${icon("message")}</span>
+        <div><strong id="sentenceStripTitle">شريط عبارتي</strong><small>اختر صورة؛ تظهر الجملة وتُرسل فورًا إلى الأسرة</small></div>
+      </div>
+      <div id="sentenceTokens" class="sentence-tokens" aria-live="polite">
+        <span class="sentence-token starter">أنا أريد</span><span class="sentence-token placeholder">اختر صورة</span>
+      </div>
+    </section>
+
     <div class="child-toolbar">
       <div class="categories" role="group" aria-label="تصنيف البطاقات">
         ${Object.entries(categoryLabels).map(([key, value]) => `<button class="category-button ${state.category === key ? "active" : ""}" type="button" data-category="${key}" aria-pressed="${state.category === key}">${value}</button>`).join("")}
@@ -221,7 +304,7 @@ function childTemplate() {
     </div>
 
     <div class="section-heading">
-      <div><h2>${state.category === "all" ? "اختر البطاقة المناسبة" : categoryLabels[state.category]}</h2><p>الصورة والكلمة والجملة الصوتية تعطي المعنى نفسه.</p></div>
+      <div><h2>${state.category === "all" ? "كل بطاقات التواصل" : categoryLabels[state.category]}</h2><p>الصورة والكلمة والجملة الصوتية تعطي المعنى نفسه.</p></div>
     </div>
     <section class="cards-grid" aria-label="بطاقات التواصل">
       ${filtered.map(card => `
@@ -259,7 +342,7 @@ function parentTemplate() {
         <h2>${latest ? escapeHtml(latest.phrase) : "بانتظار أول رسالة"}</h2>
         <p>${latest ? `${escapeHtml(latest.childName)} · ${formatTime(latest.createdAt)}` : "افتح شاشة الطفل واضغط على إحدى البطاقات."}</p>
       </div>
-      ${latest ? `<button class="button secondary" type="button" data-speak="${escapeAttr(latest.phrase)}">استمع إلى الرسالة</button>` : `<a class="button secondary" href="?mode=child" data-mode-link="child">افتح شاشة الطفل</a>`}
+      ${latest ? `<button class="button secondary" type="button" data-speak="${escapeAttr(latest.phrase)}" data-speak-card="${escapeAttr(latest.cardId || "")}">استمع إلى الرسالة</button>` : `<a class="button secondary" href="?mode=child" data-mode-link="child">افتح شاشة الطفل</a>`}
     </section>
 
     <div class="parent-toolbar">
@@ -294,10 +377,11 @@ function messageCard(message) {
       <div>
         <h3>${escapeHtml(message.label)} ${message.priority === "urgent" ? "· عاجل" : ""}</h3>
         <p>${escapeHtml(message.phrase)}</p>
+        <div class="message-sentence">${(message.sentence || sentenceParts(cards.find(card => card.id === message.cardId))).map(part => `<span>${escapeHtml(part)}</span>`).join("")}</div>
         <div class="message-meta"><span>${escapeHtml(message.childName)}</span><span>${formatTime(message.createdAt)}</span><span>${statusText}</span></div>
       </div>
       <div class="message-actions">
-        <button class="button secondary" type="button" data-speak="${escapeAttr(message.phrase)}">استمع</button>
+        <button class="button secondary" type="button" data-speak="${escapeAttr(message.phrase)}" data-speak-card="${escapeAttr(message.cardId || "")}">استمع</button>
         ${nextAction ? `<button class="button ghost" type="button" data-action="advance" data-id="${message.id}">${nextAction}</button>` : `<span class="status-chip">تمت الاستجابة</span>`}
       </div>
     </article>`;
@@ -323,7 +407,7 @@ function bindView() {
     state.category = button.dataset.category;
     render();
   }));
-  app.querySelectorAll("[data-speak]").forEach(button => button.addEventListener("click", () => speak(button.dataset.speak, true)));
+  app.querySelectorAll("[data-speak]").forEach(button => button.addEventListener("click", () => speak(button.dataset.speak, true, button.dataset.speakCard || "")));
   app.querySelector("[data-action='toggle-voice']")?.addEventListener("click", () => {
     state.settings.voiceEnabled = !state.settings.voiceEnabled;
     saveSettings();
@@ -376,7 +460,7 @@ async function requestNotifications() {
 
 function notifyParent(message) {
   if (state.mode !== "parent") return;
-  if (state.settings.parentVoice) speak(`رسالة جديدة من ${message.childName}. ${message.phrase}`, true);
+  if (state.settings.parentVoice) speak(message.phrase, true, message.cardId);
   if ("Notification" in window && Notification.permission === "granted") {
     new Notification(`رسالة من ${message.childName}`, { body: message.phrase, icon: "icon.svg", tag: message.id });
   }
@@ -401,7 +485,7 @@ document.addEventListener("click", event => {
 });
 
 document.getElementById("closeDialog").addEventListener("click", () => sentDialog.close());
-document.getElementById("repeatVoice").addEventListener("click", () => speak(lastSpoken, true));
+document.getElementById("repeatVoice").addEventListener("click", () => speak(lastSpoken.text, true, lastSpoken.cardId));
 sentDialog.addEventListener("click", event => { if (event.target === sentDialog) sentDialog.close(); });
 
 channel?.addEventListener("message", event => {
@@ -421,6 +505,6 @@ window.addEventListener("popstate", () => {
   render();
 });
 
-if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
-speechSynthesis?.getVoices?.();
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js?v=3").catch(() => {});
+window.speechSynthesis?.getVoices?.();
 render();

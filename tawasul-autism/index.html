@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body>
   <a class="skip-link" href="#app">انتقل إلى المحتوى</a>
@@ -30,8 +30,8 @@
     <main id="app" tabindex="-1"></main>
 
     <footer class="footer">
-      <span>نموذج «تواصل» الأولي</span>
-      <span>الصور الواقعية والرموز الفيكتور والكلمات والصوت تعمل معًا لتوضيح الرسالة</span>
+      <span>«تواصل» — كتاب تواصل بصري وصوتي شخصي</span>
+      <span>صور واقعية + رمز فيكتور + كلمة + صوت واضح في رسالة واحدة</span>
     </footer>
   </div>
 
@@ -41,6 +41,7 @@
   <dialog id="sentDialog" class="sent-dialog">
     <div id="sentVisual" class="sent-visual" aria-hidden="true"></div>
     <p class="eyebrow">تم إرسال الرسالة إلى الأسرة</p>
+    <div id="sentSentence" class="sentence-tokens dialog-sentence" aria-label="تركيب العبارة"></div>
     <h2 id="sentPhrase"></h2>
     <div class="sent-actions">
       <button id="repeatVoice" class="button secondary" type="button">استمع مرة أخرى</button>
@@ -48,6 +49,6 @@
     </div>
   </dialog>
 
-  <script src="app.js" defer></script>
+  <script src="app.js?v=3" defer></script>
 </body>
 </html>
