@@ -179,8 +179,8 @@ main { width: min(1280px, 100%); margin: 0 auto; padding: clamp(1.1rem, 3vw, 2.5
   display: flex;
   flex-direction: column;
   align-items: center;
-  min-height: 218px;
-  padding: 1rem;
+  min-height: 330px;
+  padding: .7rem .7rem 1rem;
   border: 2px solid transparent;
   border-radius: 24px;
   color: var(--ink);
@@ -191,7 +191,7 @@ main { width: min(1280px, 100%); margin: 0 auto; padding: clamp(1.1rem, 3vw, 2.5
 }
 .choice-card:hover { transform: translateY(-4px); box-shadow: 0 16px 34px rgba(34, 76, 87, .14); border-color: rgba(23, 107, 135, .22); }
 .choice-card:active { transform: scale(.98); }
-.choice-card .icon-wrap { width: 94px; height: 94px; margin-bottom: .65rem; }
+.choice-card .photo-frame { width: 100%; margin-bottom: .7rem; }
 .choice-card strong { font-size: 1.28rem; line-height: 1.4; }
 .choice-card small { margin-top: .3rem; color: var(--muted); font-size: .88rem; line-height: 1.5; }
 .speaker-mark {
@@ -210,6 +210,55 @@ main { width: min(1280px, 100%); margin: 0 auto; padding: clamp(1.1rem, 3vw, 2.5
 }
 .icon-wrap { display: grid; place-items: center; border-radius: 22px; background: rgba(255,255,255,.72); }
 .icon-wrap svg { width: 72%; height: 72%; overflow: visible; }
+
+.photo-frame {
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 3px solid rgba(255,255,255,.95);
+  border-radius: 20px;
+  background: #eaf4f2;
+  box-shadow: 0 8px 20px rgba(22,49,59,.12);
+}
+.photo-sprite {
+  position: absolute;
+  inset: 0;
+  background-repeat: no-repeat;
+  background-size: 200% 200%;
+}
+.photo-sheet-needs { background-image: url("assets/photos/needs-v2.webp"); }
+.photo-sheet-comfort { background-image: url("assets/photos/comfort-v2.webp"); }
+.photo-sheet-feelings { background-image: url("assets/photos/feelings-v2.webp"); }
+.photo-sheet-pain-people { background-image: url("assets/photos/pain-people-v2.webp"); }
+.photo-sheet-support { background-image: url("assets/photos/support-v2.webp"); }
+.photo-pos-tl { background-position: 0 0; }
+.photo-pos-tr { background-position: 100% 0; }
+.photo-pos-bl { background-position: 0 100%; }
+.photo-pos-br { background-position: 100% 100%; }
+.vector-badge {
+  position: absolute;
+  right: .55rem;
+  bottom: .55rem;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  padding: .18rem;
+  overflow: hidden;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: rgba(255,255,255,.94);
+  box-shadow: 0 6px 16px rgba(22,49,59,.24);
+}
+.vector-badge svg { width: 100%; height: 100%; overflow: visible; }
+.photo-urgent { width: 72px; height: 72px; border-radius: 18px; }
+.photo-urgent .vector-badge { right: 4px; bottom: 4px; width: 30px; height: 30px; padding: 1px; border-width: 2px; }
+.photo-message { width: 68px; height: 68px; border-radius: 16px; }
+.photo-message .vector-badge { right: 3px; bottom: 3px; width: 27px; height: 27px; padding: 1px; border-width: 2px; }
+.photo-dialog { width: 100%; height: 100%; border-radius: 26px; }
+.photo-dialog .vector-badge { width: 68px; height: 68px; }
 
 .last-message {
   display: flex;
@@ -306,8 +355,7 @@ main { width: min(1280px, 100%); margin: 0 auto; padding: clamp(1.1rem, 3vw, 2.5
   text-align: center;
 }
 .sent-dialog::backdrop { background: rgba(15, 42, 50, .52); backdrop-filter: blur(4px); }
-.sent-visual { width: 120px; height: 120px; display: grid; place-items: center; margin: 0 auto 1rem; border-radius: 30px; background: #eaf8f5; }
-.sent-visual svg { width: 86px; height: 86px; }
+.sent-visual { width: min(70vw, 280px); aspect-ratio: 1; display: grid; place-items: center; margin: 0 auto 1rem; border-radius: 30px; background: #eaf8f5; }
 .sent-dialog h2 { margin: .35rem 0 1.2rem; font-size: 1.45rem; }
 .sent-actions { display: flex; justify-content: center; gap: .6rem; flex-wrap: wrap; }
 
@@ -349,7 +397,7 @@ main { width: min(1280px, 100%); margin: 0 auto; padding: clamp(1.1rem, 3vw, 2.5
   .hero-badge svg { margin: 0; }
   .cards-grid { grid-template-columns: repeat(2, minmax(0,1fr)); gap: .75rem; }
   .choice-card { min-height: 204px; padding: .8rem .55rem; }
-  .choice-card .icon-wrap { width: 86px; height: 86px; }
+  .choice-card .vector-badge { width: 44px; height: 44px; right: .42rem; bottom: .42rem; }
   .choice-card strong { font-size: 1.1rem; }
   .urgent-button { grid-template-columns: 62px 1fr; }
   .urgent-button .send-mark { grid-column: 1 / -1; text-align: center; }
@@ -359,12 +407,14 @@ main { width: min(1280px, 100%); margin: 0 auto; padding: clamp(1.1rem, 3vw, 2.5
   .live-panel .button { grid-column: 1 / -1; }
   .message-card { grid-template-columns: 56px minmax(0,1fr); gap: .75rem; }
   .message-card .icon-wrap { width: 56px; height: 56px; }
+  .message-card .photo-message { width: 56px; height: 56px; }
+  .message-card .photo-message .vector-badge { width: 23px; height: 23px; }
   .footer { flex-direction: column; text-align: center; }
 }
 @media (max-width: 390px) {
   .cards-grid { grid-template-columns: 1fr 1fr; gap: .55rem; }
   .choice-card { min-height: 190px; border-radius: 19px; }
-  .choice-card .icon-wrap { width: 76px; height: 76px; }
+  .choice-card .vector-badge { width: 40px; height: 40px; }
   .choice-card small { font-size: .8rem; }
 }
 @media (prefers-reduced-motion: reduce) {

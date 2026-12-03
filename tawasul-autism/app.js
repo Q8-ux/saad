@@ -49,6 +49,28 @@ const cards = [
   { id: "help", label: "ساعدني الآن", phrase: "أحتاج مساعدة الآن، تعال إلي من فضلك", category: "urgent", icon: "help", color: "#fff0f1", priority: "urgent" }
 ];
 
+const photos = {
+  food: { sheet: "needs", position: "tl" },
+  water: { sheet: "needs", position: "tr" },
+  sleep: { sheet: "needs", position: "bl" },
+  toilet: { sheet: "needs", position: "br" },
+  hug: { sheet: "comfort", position: "tl" },
+  quiet: { sheet: "comfort", position: "tr" },
+  happy: { sheet: "comfort", position: "bl" },
+  sad: { sheet: "comfort", position: "br" },
+  angry: { sheet: "feelings", position: "tl" },
+  afraid: { sheet: "feelings", position: "tr" },
+  tired: { sheet: "feelings", position: "bl" },
+  worried: { sheet: "feelings", position: "br" },
+  head: { sheet: "pain-people", position: "tl" },
+  stomach: { sheet: "pain-people", position: "tr" },
+  tooth: { sheet: "pain-people", position: "bl" },
+  mother: { sheet: "pain-people", position: "br" },
+  father: { sheet: "support", position: "tl" },
+  teacher: { sheet: "support", position: "tr" },
+  help: { sheet: "support", position: "bl" }
+};
+
 const categoryLabels = {
   all: "الكل",
   needs: "أريد",
@@ -96,6 +118,19 @@ function saveMessages(messages) {
 }
 
 function icon(name) { return icons[name] || icons.message; }
+
+function photoVisual(cardOrId, variant = "card") {
+  const card = typeof cardOrId === "string"
+    ? cards.find(item => item.id === cardOrId || item.icon === cardOrId)
+    : cardOrId;
+  const photo = photos[card?.id];
+  if (!card || !photo) return `<span class="icon-wrap">${icon(card?.icon || "message")}</span>`;
+  return `
+    <span class="photo-frame photo-${variant}" aria-hidden="true">
+      <span class="photo-sprite photo-sheet-${photo.sheet} photo-pos-${photo.position}"></span>
+      <span class="vector-badge">${icon(card.icon)}</span>
+    </span>`;
+}
 
 function formatTime(value) {
   return new Intl.DateTimeFormat("ar-KW", { hour: "numeric", minute: "2-digit" }).format(new Date(value));
@@ -152,8 +187,8 @@ function sendCard(card) {
 }
 
 function showSentDialog(card) {
-  sentVisual.innerHTML = icon(card.icon);
-  sentVisual.style.background = card.color;
+  sentVisual.innerHTML = photoVisual(card, "dialog");
+  sentVisual.style.background = "transparent";
   sentPhrase.textContent = card.phrase;
   liveRegion.textContent = `تم إرسال الرسالة: ${card.phrase}`;
   if (typeof sentDialog.showModal === "function") sentDialog.showModal();
@@ -173,7 +208,7 @@ function childTemplate() {
     </section>
 
     <button class="urgent-button" type="button" data-card-id="help" aria-label="إرسال طلب مساعدة عاجل">
-      <span class="icon-wrap">${icon("help")}</span>
+      ${photoVisual("help", "urgent")}
       <span><strong>ساعدني الآن</strong><small>للحاجة العاجلة أو عندما لا أستطيع شرح ما يحدث</small></span>
       <span class="send-mark">إشعار عاجل</span>
     </button>
@@ -192,7 +227,7 @@ function childTemplate() {
       ${filtered.map(card => `
         <button class="choice-card" type="button" data-card-id="${card.id}" style="--card-bg:${card.color}" aria-label="${card.phrase}">
           <span class="speaker-mark" aria-hidden="true">صوت</span>
-          <span class="icon-wrap">${icon(card.icon)}</span>
+          ${photoVisual(card)}
           <strong>${card.label}</strong>
           <small>${card.phrase}</small>
         </button>`).join("")}
@@ -255,7 +290,7 @@ function messageCard(message) {
   const nextAction = message.status === "new" ? "تم الاطلاع" : message.status === "seen" ? "تمت الاستجابة" : "";
   return `
     <article class="message-card ${message.status === "new" ? "new" : ""} ${message.priority === "urgent" ? "urgent" : ""}" data-message-id="${message.id}" style="--card-bg:${message.color || "#edf8fb"}">
-      <span class="icon-wrap" aria-hidden="true">${icon(message.icon)}</span>
+      ${photoVisual(message.cardId || message.icon, "message")}
       <div>
         <h3>${escapeHtml(message.label)} ${message.priority === "urgent" ? "· عاجل" : ""}</h3>
         <p>${escapeHtml(message.phrase)}</p>

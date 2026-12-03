@@ -1,5 +1,17 @@
-const CACHE = "tawasul-static-v1";
-const ASSETS = ["./", "index.html", "styles.css", "app.js", "manifest.json", "icon.svg"];
+const CACHE = "tawasul-static-v2";
+const ASSETS = [
+  "./",
+  "index.html",
+  "styles.css",
+  "app.js",
+  "manifest.json",
+  "icon.svg",
+  "assets/photos/needs-v2.webp",
+  "assets/photos/comfort-v2.webp",
+  "assets/photos/feelings-v2.webp",
+  "assets/photos/pain-people-v2.webp",
+  "assets/photos/support-v2.webp"
+];
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)));
