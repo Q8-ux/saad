@@ -91,7 +91,8 @@ export default function Dashboard(){
 
       <article className="approvedCard alertsCard commandFeatureCard">
         <div className="approvedCardHead commandCardHead"><div><span>{t('أحداث مباشرة','LIVE EVENTS')}</span><h2>{t('الأحداث التشغيلية الأخيرة','Recent Operational Events')}</h2></div><Link href="/notifications">{t('عرض الكل','View All')}</Link></div>
-        <div className="approvedAlertRows">{incidents.length?incidents.map(row=><div key={row.id}><i/><div><b>{facilityName(row.facilities)}</b><span>{row.title}</span></div><time>{new Date(row.occurred_at).toLocaleTimeString(language==='ar'?'ar-KW':'en-GB',{hour:'2-digit',minute:'2-digit'})}</time></div>):<div><div><b>{t('لا توجد أحداث حالياً','No events currently')}</b><span>{t('ستظهر الأحداث المسجلة في قاعدة البيانات هنا مباشرة','Database incidents will appear here automatically')}</span></div></div>}</div>
+        <div className="approvedAlertRows">{incidents.length?incidents.map(row=><div key={row.id}><i/><div><b>{facilityName(row.facilities)}</b><span>{row.title}</span></div><time>{new Date(row.occurred_at).toLocaleTimeString(language==='ar'?'ar-KW':'en-GB',{hour:'2-digit',minute:'2-digit'})}</time></div>):null}</div>
+        {!incidents.length && <section style={{display:'block',width:'100%',boxSizing:'border-box',padding:'24px 18px',textAlign:'start',whiteSpace:'normal',wordBreak:'normal',overflowWrap:'normal'}}><h3 style={{display:'block',fontSize:'18px',lineHeight:1.6,margin:'0 0 8px',whiteSpace:'normal',wordBreak:'normal'}}>{loading?t('جارٍ تحميل الأحداث','Loading events'):metrics===null?t('بيانات الأحداث غير متاحة حالياً','Event data currently unavailable'):t('لا توجد أحداث حالياً','No events currently')}</h3><p style={{display:'block',fontSize:'16px',lineHeight:1.7,margin:0,whiteSpace:'normal',wordBreak:'normal'}}>{t('تظهر الأحداث المسجلة هنا عند توفر البيانات.','Recorded events appear here when data is available.')}</p></section>}
       </article>
     </section>
 
