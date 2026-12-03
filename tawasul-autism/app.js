@@ -104,8 +104,23 @@ const numberWords = [
 const lessonTabs = {
   arabic: { label: "أ ب ت", title: "حروفي العربية", visual: "أ", color: "#ffb7a7" },
   english: { label: "A B C", title: "English ABC", visual: "A", color: "#9edbf2" },
-  numbers: { label: "١ ٢ ٣", title: "الأرقام · Numbers", visual: "١", color: "#f7d36c" }
+  numbers: { label: "١ ٢ ٣", title: "الأرقام · Numbers", visual: "١", color: "#f7d36c" },
+  puzzle: { label: "بازل", title: "بازل الحروف والأرقام", visual: "🧩", color: "#bfe7d7" }
 };
+
+const puzzleTypes = {
+  arabic: { label: "أ ب ت", title: "حروف عربية", visual: "أ", items: arabicLessons },
+  english: { label: "A B C", title: "English", visual: "A", items: englishLessons },
+  numbers: { label: "١ ٢ ٣", title: "أرقام", visual: "١", items: numberWords }
+};
+
+const puzzleColors = ["#ffb7a7", "#f7d36c", "#9edbf2", "#a9dfc8"];
+const puzzlePieceOrders = [
+  [2, 0, 3, 1],
+  [1, 3, 0, 2],
+  [3, 1, 2, 0],
+  [2, 3, 1, 0]
+];
 
 const photos = {
   food: { sheet: "needs", position: "tl" },
@@ -159,6 +174,10 @@ const state = {
   mode: ["child", "learn", "parent"].includes(requestedMode) ? requestedMode : "child",
   category: "starter",
   lesson: "arabic",
+  puzzleType: "arabic",
+  puzzleIndex: 0,
+  puzzlePlaced: [],
+  puzzleSelected: null,
   settings: loadSettings()
 };
 
@@ -403,6 +422,99 @@ function learningCard(item, tab) {
     </button>`;
 }
 
+function currentPuzzleItems() {
+  return puzzleTypes[state.puzzleType]?.items || arabicLessons;
+}
+
+function currentPuzzleItem() {
+  const items = currentPuzzleItems();
+  const safeIndex = ((state.puzzleIndex % items.length) + items.length) % items.length;
+  return items[safeIndex];
+}
+
+function puzzleSymbol(item = currentPuzzleItem()) {
+  if (state.puzzleType === "numbers") return item.arabicDigit;
+  if (state.puzzleType === "english") return item.letter.split(" ")[0];
+  return item.letter;
+}
+
+function puzzleLabel(item = currentPuzzleItem()) {
+  if (state.puzzleType === "numbers") return `${item.arabic} · ${item.english}`;
+  return item.word;
+}
+
+function puzzleFragment(piece, symbol) {
+  const row = piece > 1 ? 1 : 0;
+  const column = piece % 2;
+  const direction = state.puzzleType === "english" ? "ltr" : "rtl";
+  return `
+    <span class="puzzle-fragment puzzle-shape-${piece}" style="--piece-color:${puzzleColors[piece]};--piece-row:${row};--piece-column:${column}" aria-hidden="true">
+      <span class="puzzle-fragment-glyph" dir="${direction}">${symbol}</span>
+    </span>`;
+}
+
+function puzzleGameTemplate() {
+  const item = currentPuzzleItem();
+  const symbol = puzzleSymbol(item);
+  const label = puzzleLabel(item);
+  const order = puzzlePieceOrders[state.puzzleIndex % puzzlePieceOrders.length];
+  const complete = state.puzzlePlaced.length === 4;
+  const progress = state.puzzlePlaced.length;
+  return `
+    <section class="puzzle-room ${complete ? "is-complete" : ""}" aria-labelledby="puzzleTitle">
+      <div class="puzzle-type-tabs" role="group" aria-label="اختيار نوع البازل">
+        ${Object.entries(puzzleTypes).map(([key, type]) => `
+          <button class="puzzle-type ${state.puzzleType === key ? "active" : ""}" type="button" data-puzzle-type="${key}" aria-pressed="${state.puzzleType === key}">
+            <span aria-hidden="true">${type.visual}</span><strong>${type.label}</strong>
+          </button>`).join("")}
+      </div>
+
+      <div class="puzzle-title-row">
+        <div>
+          <p class="eyebrow">اضغط على القطعة ثم ضعها في مكانها</p>
+          <h2 id="puzzleTitle">ركّب ${state.puzzleType === "numbers" ? "الرقم" : "الحرف"}</h2>
+        </div>
+        <div class="puzzle-progress" aria-label="تم تركيب ${progress} من 4"><strong>${progress}</strong><span>/ ٤</span></div>
+      </div>
+
+      <div class="puzzle-play-area">
+        <div class="puzzle-board-wrap">
+          <div class="puzzle-board ${complete ? "complete" : ""}" role="group" aria-label="لوحة تركيب ${symbol}">
+            <span class="puzzle-guide" dir="${state.puzzleType === "english" ? "ltr" : "rtl"}" aria-hidden="true">${symbol}</span>
+            ${[0, 1, 2, 3].map(piece => {
+              const placed = state.puzzlePlaced.includes(piece);
+              return `
+                <button class="puzzle-slot ${placed ? "filled" : ""}" type="button" data-puzzle-slot="${piece}" ${placed || complete ? "disabled" : ""} aria-label="مكان القطعة ${piece + 1}${placed ? "، تم التركيب" : ""}">
+                  ${placed ? puzzleFragment(piece, symbol) : `<span class="slot-dot" aria-hidden="true"></span>`}
+                </button>`;
+            }).join("")}
+            ${complete ? `<div class="puzzle-stars" aria-hidden="true"><span>★</span><span>★</span><span>★</span></div>` : ""}
+          </div>
+          <div class="puzzle-answer ${complete ? "show" : ""}" aria-live="polite">
+            <strong dir="${state.puzzleType === "english" ? "ltr" : "rtl"}">${symbol}</strong>
+            <span dir="${state.puzzleType === "english" ? "ltr" : "auto"}">${label}</span>
+          </div>
+        </div>
+
+        <div class="puzzle-tray-wrap">
+          <div class="puzzle-tray-heading"><span aria-hidden="true">🧩</span><strong>قطع البازل</strong></div>
+          <div class="puzzle-tray" role="group" aria-label="قطع البازل المتاحة">
+            ${order.filter(piece => !state.puzzlePlaced.includes(piece)).map(piece => `
+              <button class="puzzle-piece ${state.puzzleSelected === piece ? "selected" : ""}" type="button" draggable="true" data-puzzle-piece="${piece}" aria-pressed="${state.puzzleSelected === piece}" aria-label="اختر القطعة ${piece + 1}">
+                ${puzzleFragment(piece, symbol)}
+              </button>`).join("") || `<div class="tray-complete"><span aria-hidden="true">🌟</span><strong>أحسنت!</strong></div>`}
+          </div>
+          <p id="puzzleHint" class="puzzle-hint">${state.puzzleSelected === null ? "اختر قطعة" : `اختر مكان القطعة ${state.puzzleSelected + 1}`}</p>
+          <div class="puzzle-actions">
+            <button class="button secondary" type="button" data-action="puzzle-reset">إعادة</button>
+            <button class="button ghost" type="button" data-action="puzzle-help">مساعدة</button>
+            <button class="button primary" type="button" data-action="puzzle-next">التالي</button>
+          </div>
+        </div>
+      </div>
+    </section>`;
+}
+
 function learningTemplate() {
   const items = state.lesson === "arabic" ? arabicLessons : state.lesson === "english" ? englishLessons : numberWords;
   const current = lessonTabs[state.lesson];
@@ -412,7 +524,7 @@ function learningTemplate() {
       <div><p class="eyebrow">ألعب · أسمع · أتعلم</p><h1 id="learningTitle">نتعلم ونلعب</h1></div>
     </section>
 
-    <nav class="book-shelf" aria-label="اختيار كتاب التعلم">
+    <nav class="book-shelf" aria-label="اختيار نشاط التعلم">
       ${Object.entries(lessonTabs).map(([key, tab]) => `
         <button class="book-tab ${state.lesson === key ? "active" : ""}" type="button" data-lesson="${key}" aria-pressed="${state.lesson === key}" style="--book-color:${tab.color}">
           <span class="book-letter" aria-hidden="true">${tab.visual}</span>
@@ -420,14 +532,15 @@ function learningTemplate() {
         </button>`).join("")}
     </nav>
 
-    <div class="lesson-heading">
-      <span aria-hidden="true">${current.visual}</span>
-      <h2>${current.title}</h2>
-      <button class="sound-toggle icon-button" type="button" data-action="toggle-voice" aria-label="${state.settings.voiceEnabled ? "إيقاف الصوت" : "تشغيل الصوت"}" aria-pressed="${state.settings.voiceEnabled}"><span aria-hidden="true">${state.settings.voiceEnabled ? "🔊" : "🔇"}</span></button>
-    </div>
-    <section class="learning-grid" aria-label="${current.title}">
-      ${items.map(item => learningCard(item, state.lesson)).join("")}
-    </section>
+    ${state.lesson === "puzzle" ? puzzleGameTemplate() : `
+      <div class="lesson-heading">
+        <span aria-hidden="true">${current.visual}</span>
+        <h2>${current.title}</h2>
+        <button class="sound-toggle icon-button" type="button" data-action="toggle-voice" aria-label="${state.settings.voiceEnabled ? "إيقاف الصوت" : "تشغيل الصوت"}" aria-pressed="${state.settings.voiceEnabled}"><span aria-hidden="true">${state.settings.voiceEnabled ? "🔊" : "🔇"}</span></button>
+      </div>
+      <section class="learning-grid" aria-label="${current.title}">
+        ${items.map(item => learningCard(item, state.lesson)).join("")}
+      </section>`}
   `;
 }
 
@@ -511,6 +624,42 @@ function render() {
   bindView();
 }
 
+function resetPuzzle() {
+  state.puzzlePlaced = [];
+  state.puzzleSelected = null;
+}
+
+function changePuzzle(step) {
+  const items = currentPuzzleItems();
+  state.puzzleIndex = (state.puzzleIndex + step + items.length) % items.length;
+  resetPuzzle();
+  render();
+}
+
+function placePuzzlePiece(piece, slot, fromHelp = false) {
+  if (state.puzzlePlaced.includes(piece)) return;
+  if (piece !== slot && !fromHelp) {
+    const target = app.querySelector(`[data-puzzle-slot="${slot}"]`);
+    target?.classList.add("wrong");
+    window.setTimeout(() => target?.classList.remove("wrong"), 360);
+    liveRegion.textContent = "جرّب مكانا آخر";
+    navigator.vibrate?.([22, 35, 22]);
+    return;
+  }
+  state.puzzlePlaced = [...state.puzzlePlaced, piece].sort();
+  state.puzzleSelected = null;
+  const complete = state.puzzlePlaced.length === 4;
+  navigator.vibrate?.(complete ? [35, 45, 80] : 25);
+  render();
+  if (complete) {
+    const item = currentPuzzleItem();
+    liveRegion.textContent = `أحسنت، اكتمل ${puzzleSymbol(item)}، ${puzzleLabel(item)}`;
+    window.setTimeout(() => speakLearning(item), 80);
+  } else {
+    liveRegion.textContent = `تم تركيب القطعة ${piece + 1}`;
+  }
+}
+
 function bindView() {
   app.querySelectorAll("[data-card-id]").forEach(button => button.addEventListener("click", () => {
     const card = cards.find(item => item.id === button.dataset.cardId);
@@ -522,9 +671,52 @@ function bindView() {
   }));
   app.querySelectorAll("[data-lesson]").forEach(button => button.addEventListener("click", () => {
     state.lesson = button.dataset.lesson;
+    if (state.lesson === "puzzle") resetPuzzle();
     render();
     app.focus();
   }));
+  app.querySelectorAll("[data-puzzle-type]").forEach(button => button.addEventListener("click", () => {
+    state.puzzleType = button.dataset.puzzleType;
+    state.puzzleIndex = 0;
+    resetPuzzle();
+    render();
+  }));
+  app.querySelectorAll("[data-puzzle-piece]").forEach(button => {
+    button.addEventListener("click", () => {
+      state.puzzleSelected = Number(button.dataset.puzzlePiece);
+      render();
+      app.querySelector(`[data-puzzle-slot="${state.puzzleSelected}"]`)?.focus();
+    });
+    button.addEventListener("dragstart", event => {
+      event.dataTransfer?.setData("text/plain", button.dataset.puzzlePiece);
+      if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+    });
+  });
+  app.querySelectorAll("[data-puzzle-slot]").forEach(slot => {
+    slot.addEventListener("click", () => {
+      if (state.puzzleSelected === null) {
+        liveRegion.textContent = "اختر قطعة أولا";
+        showToast("اختر قطعة البازل أولًا");
+        return;
+      }
+      placePuzzlePiece(state.puzzleSelected, Number(slot.dataset.puzzleSlot));
+    });
+    slot.addEventListener("dragover", event => event.preventDefault());
+    slot.addEventListener("drop", event => {
+      event.preventDefault();
+      const piece = Number(event.dataTransfer?.getData("text/plain"));
+      if (Number.isInteger(piece)) placePuzzlePiece(piece, Number(slot.dataset.puzzleSlot));
+    });
+  });
+  app.querySelector("[data-action='puzzle-reset']")?.addEventListener("click", () => {
+    resetPuzzle();
+    render();
+  });
+  app.querySelector("[data-action='puzzle-help']")?.addEventListener("click", () => {
+    const piece = [0, 1, 2, 3].find(value => !state.puzzlePlaced.includes(value));
+    if (piece !== undefined) placePuzzlePiece(piece, piece, true);
+  });
+  app.querySelector("[data-action='puzzle-next']")?.addEventListener("click", () => changePuzzle(1));
   app.querySelectorAll("[data-learning-id]").forEach(button => button.addEventListener("click", () => {
     const collection = state.lesson === "arabic" ? arabicLessons : state.lesson === "english" ? englishLessons : numberWords;
     const item = collection.find(entry => entry.id === button.dataset.learningId);
@@ -633,6 +825,7 @@ window.addEventListener("popstate", () => {
   render();
 });
 
-if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js?v=4").catch(() => {});
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js?v=5").catch(() => {});
 window.speechSynthesis?.getVoices?.();
 render();
+
