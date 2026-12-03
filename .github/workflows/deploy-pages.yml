@@ -351,6 +351,9 @@ jobs:
           test -s _site/abdulaziz-arti/fonts/Amiri-Bold.ttf
           test -s _site/abdulaziz-arti/icon-512.png
           node --check _site/abdulaziz-arti/sw.js
+      - name: Keep Work Permits in the Pages package
+        if: hashFiles('work-permits/index.html') != ''
+        run: python work-permits/deployment/publish.py --add-to-build
       - name: Archive GitHub Pages artifact
         shell: bash
         run: |
