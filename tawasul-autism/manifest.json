@@ -8,8 +8,9 @@
   "display": "standalone",
   "background_color": "#fffaf0",
   "theme_color": "#fffaf0",
-  "description": "تواصل بصري وتعليم الحروف والأرقام للطفل مع لوحة متابعة للأسرة",
+  "description": "تواصل بصري وتعليم الحروف والأرقام والبازل للطفل مع لوحة متابعة للأسرة",
   "icons": [
     { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
   ]
 }
+
