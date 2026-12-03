@@ -1,0 +1,64 @@
+name: Publish Work Permits
+on:
+  push:
+    branches: [main]
+    paths: ['work-permits/**', '.github/workflows/deploy-work-permits.yml']
+  workflow_dispatch:
+  workflow_run:
+    workflows: ['Deploy All GitHub Pages Sites']
+    types: [completed]
+permissions:
+  contents: read
+  actions: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages-v2
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: main}
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Validate Work Permits
+        run: |
+          node --check work-permits/assets/app.mjs
+          node --check work-permits/assets/store.mjs
+          node --test work-permits/tests/*.test.mjs
+          python work-permits/tests/publish_test.py
+      - uses: actions/configure-pages@v5
+      - name: Preserve all other published projects
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python work-permits/deployment/publish.py
+      - uses: actions/upload-pages-artifact@v3
+        with: {path: _site, retention-days: 30}
+      - name: Deploy
+        id: deploy
+        uses: actions/deploy-pages@v4
+      - name: Verify published release
+        run: |
+          python - <<'PY'
+          import json,time,urllib.request
+          for attempt in range(12):
+              try:
+                  with urllib.request.urlopen('https://q8-ux.github.io/saad/work-permits/release.json?run=${{ github.run_id }}',timeout=20) as response:
+                      release=json.load(response)
+                  if release.get('version')=='1.0.0':
+                      print('Work Permits release is live:', release['commit'])
+                      break
+              except Exception as error:
+                  print(type(error).__name__)
+              time.sleep(5)
+          else:
+              raise SystemExit('Could not verify Work Permits publication')
+          PY
