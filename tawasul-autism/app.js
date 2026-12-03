@@ -3,6 +3,7 @@
 const STORAGE_MESSAGES = "tawasul.messages.v1";
 const STORAGE_SETTINGS = "tawasul.settings.v1";
 const CHANNEL_NAME = "tawasul.live.v1";
+const APPROVED_VOICE_READY = false;
 
 const icons = {
   message: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M12 11h40a6 6 0 0 1 6 6v25a6 6 0 0 1-6 6H31L18 57v-9h-6a6 6 0 0 1-6-6V17a6 6 0 0 1 6-6Z" fill="#d9f3ef" stroke="#176b87" stroke-width="4"/><path d="M20 25h24M20 34h17" stroke="#176b87" stroke-width="4" stroke-linecap="round"/><path d="m44 15 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1Z" fill="#f4bf4f"/></svg>`,
@@ -196,9 +197,10 @@ const channel = "BroadcastChannel" in window ? new BroadcastChannel(CHANNEL_NAME
 
 function loadSettings() {
   try {
-    return { childName: "سالم", voiceEnabled: true, parentVoice: true, ...JSON.parse(localStorage.getItem(STORAGE_SETTINGS) || "{}") };
+    const stored = JSON.parse(localStorage.getItem(STORAGE_SETTINGS) || "{}");
+    return { childName: "سالم", ...stored, voiceEnabled: APPROVED_VOICE_READY && stored.voiceEnabled !== false, parentVoice: APPROVED_VOICE_READY && stored.parentVoice !== false };
   } catch {
-    return { childName: "سالم", voiceEnabled: true, parentVoice: true };
+    return { childName: "سالم", voiceEnabled: false, parentVoice: false };
   }
 }
 
@@ -242,6 +244,7 @@ function isToday(value) {
 }
 
 function browserSpeak(text, language = "ar-KW", onEnd) {
+  if (!APPROVED_VOICE_READY) return;
   if (!("speechSynthesis" in window)) return;
   speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
@@ -256,6 +259,7 @@ function browserSpeak(text, language = "ar-KW", onEnd) {
 }
 
 function speak(text, force = false, cardId = "") {
+  if (!APPROVED_VOICE_READY) return;
   if (!state.settings.voiceEnabled && !force) return;
   const card = cards.find(item => item.id === cardId || item.phrase === text);
   lastSpoken = { text, cardId: card?.id || cardId };
@@ -268,7 +272,9 @@ function speak(text, force = false, cardId = "") {
 }
 
 function speakLearning(item) {
-  if (!state.settings.voiceEnabled || !item) return;
+  if (!item) return;
+  liveRegion.textContent = item.lang === "dual" ? `${item.arabic}، ${item.english}` : `${item.letter}، ${item.word}`;
+  if (!APPROVED_VOICE_READY || !state.settings.voiceEnabled) return;
   recordedVoice.pause();
   window.speechSynthesis?.cancel?.();
   if (item.lang === "dual") {
@@ -276,7 +282,6 @@ function speakLearning(item) {
   } else {
     browserSpeak(item.speech, item.lang);
   }
-  liveRegion.textContent = item.lang === "dual" ? `${item.arabic}، ${item.english}` : `${item.letter}، ${item.word}`;
 }
 
 function sentenceParts(card) {
@@ -380,14 +385,14 @@ function childTemplate() {
       <div class="categories" role="group" aria-label="تصنيف البطاقات">
         ${Object.entries(categoryLabels).map(([key, value]) => `<button class="category-button ${state.category === key ? "active" : ""}" type="button" data-category="${key}" aria-pressed="${state.category === key}"><span aria-hidden="true">${categorySymbols[key]}</span>${value}</button>`).join("")}
       </div>
-      <button class="sound-toggle icon-button" type="button" data-action="toggle-voice" aria-label="${state.settings.voiceEnabled ? "إيقاف الصوت" : "تشغيل الصوت"}" aria-pressed="${state.settings.voiceEnabled}"><span aria-hidden="true">${state.settings.voiceEnabled ? "🔊" : "🔇"}</span></button>
+      ${APPROVED_VOICE_READY ? `<button class="sound-toggle icon-button" type="button" data-action="toggle-voice" aria-label="${state.settings.voiceEnabled ? "إيقاف الصوت" : "تشغيل الصوت"}" aria-pressed="${state.settings.voiceEnabled}"><span aria-hidden="true">${state.settings.voiceEnabled ? "🔊" : "🔇"}</span></button>` : ""}
     </div>
 
     <div class="section-heading child-section-heading"><h2>${state.category === "all" ? "كل الصور" : categoryLabels[state.category]}</h2></div>
     <section class="cards-grid" aria-label="بطاقات التواصل">
       ${filtered.map(card => `
         <button class="choice-card" type="button" data-card-id="${card.id}" style="--card-bg:${card.color}" aria-label="${card.phrase}">
-          <span class="speaker-mark" aria-hidden="true">${icon("sound")}</span>
+          ${APPROVED_VOICE_READY ? `<span class="speaker-mark" aria-hidden="true">${icon("sound")}</span>` : ""}
           ${photoVisual(card)}
           <strong>${card.label}</strong>
         </button>`).join("")}
@@ -407,7 +412,7 @@ function learningCard(item, tab) {
   if (tab === "numbers") {
     return `
       <button class="learning-card number-card" type="button" data-learning-id="${item.id}" style="--lesson-color:${color}" aria-label="${item.arabicDigit} ${item.arabic}، ${item.englishDigit} ${item.english}">
-        <span class="audio-corner" aria-hidden="true">${icon("sound")}</span>
+        ${APPROVED_VOICE_READY ? `<span class="audio-corner" aria-hidden="true">${icon("sound")}</span>` : ""}
         <span class="number-pair"><b>${item.arabicDigit}</b><i aria-hidden="true">/</i><b dir="ltr">${item.englishDigit}</b></span>
         <span class="count-dots">${numberDots(item.value)}</span>
         <small>${item.arabic} · <bdi>${item.english}</bdi></small>
@@ -415,7 +420,7 @@ function learningCard(item, tab) {
   }
   return `
     <button class="learning-card ${tab === "english" ? "english-card" : "arabic-card"}" type="button" data-learning-id="${item.id}" style="--lesson-color:${color}" aria-label="${item.letter} ${item.word}">
-      <span class="audio-corner" aria-hidden="true">${icon("sound")}</span>
+      ${APPROVED_VOICE_READY ? `<span class="audio-corner" aria-hidden="true">${icon("sound")}</span>` : ""}
       <span class="learning-visual" aria-hidden="true">${item.visual}</span>
       <strong class="learning-letter" ${tab === "english" ? "dir=\"ltr\"" : ""}>${item.letter}</strong>
       <small ${tab === "english" ? "dir=\"ltr\"" : ""}>${item.word}</small>
@@ -521,7 +526,7 @@ function learningTemplate() {
   return `
     <section class="learning-hero" aria-labelledby="learningTitle">
       <div class="learning-hero-art" aria-hidden="true">${icon("book")}<span>أ</span><span>A</span><span>١</span></div>
-      <div><p class="eyebrow">ألعب · أسمع · أتعلم</p><h1 id="learningTitle">نتعلم ونلعب</h1></div>
+      <div><p class="eyebrow">ألعب · أركّب · أتعلم</p><h1 id="learningTitle">نتعلم ونلعب</h1></div>
     </section>
 
     <nav class="book-shelf" aria-label="اختيار نشاط التعلم">
@@ -536,7 +541,7 @@ function learningTemplate() {
       <div class="lesson-heading">
         <span aria-hidden="true">${current.visual}</span>
         <h2>${current.title}</h2>
-        <button class="sound-toggle icon-button" type="button" data-action="toggle-voice" aria-label="${state.settings.voiceEnabled ? "إيقاف الصوت" : "تشغيل الصوت"}" aria-pressed="${state.settings.voiceEnabled}"><span aria-hidden="true">${state.settings.voiceEnabled ? "🔊" : "🔇"}</span></button>
+        ${APPROVED_VOICE_READY ? `<button class="sound-toggle icon-button" type="button" data-action="toggle-voice" aria-label="${state.settings.voiceEnabled ? "إيقاف الصوت" : "تشغيل الصوت"}" aria-pressed="${state.settings.voiceEnabled}"><span aria-hidden="true">${state.settings.voiceEnabled ? "🔊" : "🔇"}</span></button>` : ""}
       </div>
       <section class="learning-grid" aria-label="${current.title}">
         ${items.map(item => learningCard(item, state.lesson)).join("")}
@@ -555,7 +560,7 @@ function parentTemplate() {
       <div>
         <p class="eyebrow">لوحة الأب والأسرة</p>
         <h1>رسائل ${escapeHtml(state.settings.childName)} واضحة وفي مكان واحد</h1>
-        <p>تابع ما يريده الطفل وما يشعر به، استمع إلى الجملة، ثم سجّل أنك شاهدتها واستجبت لها.</p>
+        <p>تابع ما يريده الطفل وما يشعر به، ثم سجّل أنك شاهدت رسالته واستجبت لها.</p>
       </div>
       <div class="hero-badge">${icon("message")}<span id="heroUnread">${messages.filter(m => m.status === "new").length}<br>جديدة</span></div>
     </section>
@@ -567,13 +572,13 @@ function parentTemplate() {
         <h2>${latest ? escapeHtml(latest.phrase) : "بانتظار أول رسالة"}</h2>
         <p>${latest ? `${escapeHtml(latest.childName)} · ${formatTime(latest.createdAt)}` : "افتح شاشة الطفل واضغط على إحدى البطاقات."}</p>
       </div>
-      ${latest ? `<button class="button secondary" type="button" data-speak="${escapeAttr(latest.phrase)}" data-speak-card="${escapeAttr(latest.cardId || "")}">استمع إلى الرسالة</button>` : `<a class="button secondary" href="?mode=child" data-mode-link="child">افتح شاشة الطفل</a>`}
+      ${latest ? (APPROVED_VOICE_READY ? `<button class="button secondary" type="button" data-speak="${escapeAttr(latest.phrase)}" data-speak-card="${escapeAttr(latest.cardId || "")}">استمع إلى الرسالة</button>` : "") : `<a class="button secondary" href="?mode=child" data-mode-link="child">افتح شاشة الطفل</a>`}
     </section>
 
     <div class="parent-toolbar">
       <div>
         <button class="button primary" type="button" data-action="notifications">تفعيل إشعارات المتصفح</button>
-        <button class="button secondary" type="button" data-action="parent-voice">${state.settings.parentVoice ? "التنبيه الصوتي يعمل" : "تشغيل التنبيه الصوتي"}</button>
+        ${APPROVED_VOICE_READY ? `<button class="button secondary" type="button" data-action="parent-voice">${state.settings.parentVoice ? "التنبيه الصوتي يعمل" : "تشغيل التنبيه الصوتي"}</button>` : ""}
       </div>
       ${messages.length ? `<button class="button danger" type="button" data-action="clear">مسح رسائل التجربة</button>` : ""}
     </div>
@@ -606,7 +611,7 @@ function messageCard(message) {
         <div class="message-meta"><span>${escapeHtml(message.childName)}</span><span>${formatTime(message.createdAt)}</span><span>${statusText}</span></div>
       </div>
       <div class="message-actions">
-        <button class="button secondary" type="button" data-speak="${escapeAttr(message.phrase)}" data-speak-card="${escapeAttr(message.cardId || "")}">استمع</button>
+        ${APPROVED_VOICE_READY ? `<button class="button secondary" type="button" data-speak="${escapeAttr(message.phrase)}" data-speak-card="${escapeAttr(message.cardId || "")}">استمع</button>` : ""}
         ${nextAction ? `<button class="button ghost" type="button" data-action="advance" data-id="${message.id}">${nextAction}</button>` : `<span class="status-chip">تمت الاستجابة</span>`}
       </div>
     </article>`;
@@ -779,7 +784,7 @@ async function requestNotifications() {
 
 function notifyParent(message) {
   if (state.mode !== "parent") return;
-  if (state.settings.parentVoice) speak(message.phrase, true, message.cardId);
+  if (APPROVED_VOICE_READY && state.settings.parentVoice) speak(message.phrase, true, message.cardId);
   if ("Notification" in window && Notification.permission === "granted") {
     new Notification(`رسالة من ${message.childName}`, { body: message.phrase, icon: "icon.svg", tag: message.id });
   }
@@ -804,7 +809,7 @@ document.addEventListener("click", event => {
 });
 
 document.getElementById("closeDialog").addEventListener("click", () => sentDialog.close());
-document.getElementById("repeatVoice").addEventListener("click", () => speak(lastSpoken.text, true, lastSpoken.cardId));
+document.getElementById("repeatVoice")?.addEventListener("click", () => speak(lastSpoken.text, true, lastSpoken.cardId));
 sentDialog.addEventListener("click", event => { if (event.target === sentDialog) sentDialog.close(); });
 
 channel?.addEventListener("message", event => {
@@ -825,7 +830,7 @@ window.addEventListener("popstate", () => {
   render();
 });
 
-if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js?v=5").catch(() => {});
-window.speechSynthesis?.getVoices?.();
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js?v=6").catch(() => {});
+if (APPROVED_VOICE_READY) window.speechSynthesis?.getVoices?.();
 render();
 
