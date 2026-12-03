@@ -389,7 +389,7 @@ function learningCard(item, tab) {
     return `
       <button class="learning-card number-card" type="button" data-learning-id="${item.id}" style="--lesson-color:${color}" aria-label="${item.arabicDigit} ${item.arabic}، ${item.englishDigit} ${item.english}">
         <span class="audio-corner" aria-hidden="true">${icon("sound")}</span>
-        <span class="number-pair"><b>${item.arabicDigit}</b><b dir="ltr">${item.englishDigit}</b></span>
+        <span class="number-pair"><b>${item.arabicDigit}</b><i aria-hidden="true">/</i><b dir="ltr">${item.englishDigit}</b></span>
         <span class="count-dots">${numberDots(item.value)}</span>
         <small>${item.arabic} · <bdi>${item.english}</bdi></small>
       </button>`;
@@ -416,7 +416,7 @@ function learningTemplate() {
       ${Object.entries(lessonTabs).map(([key, tab]) => `
         <button class="book-tab ${state.lesson === key ? "active" : ""}" type="button" data-lesson="${key}" aria-pressed="${state.lesson === key}" style="--book-color:${tab.color}">
           <span class="book-letter" aria-hidden="true">${tab.visual}</span>
-          <strong>${tab.label}</strong>
+          <strong ${key === "numbers" ? "dir=\"ltr\"" : ""}>${tab.label}</strong>
         </button>`).join("")}
     </nav>
 
