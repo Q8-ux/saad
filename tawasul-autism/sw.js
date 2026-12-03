@@ -1,4 +1,4 @@
-const CACHE = "tawasul-static-v3";
+const CACHE = "tawasul-static-v4";
 const ASSETS = [
   "./",
   "index.html",

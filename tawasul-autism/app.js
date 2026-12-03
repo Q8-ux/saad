@@ -6,6 +6,8 @@ const CHANNEL_NAME = "tawasul.live.v1";
 
 const icons = {
   message: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M12 11h40a6 6 0 0 1 6 6v25a6 6 0 0 1-6 6H31L18 57v-9h-6a6 6 0 0 1-6-6V17a6 6 0 0 1 6-6Z" fill="#d9f3ef" stroke="#176b87" stroke-width="4"/><path d="M20 25h24M20 34h17" stroke="#176b87" stroke-width="4" stroke-linecap="round"/><path d="m44 15 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1Z" fill="#f4bf4f"/></svg>`,
+  sound: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M10 25h12l14-11v36L22 39H10Z" fill="#fff" stroke="#176b87" stroke-width="4" stroke-linejoin="round"/><path d="M44 22c6 5 6 15 0 20M50 15c11 10 11 24 0 34" fill="none" stroke="#176b87" stroke-width="4" stroke-linecap="round"/></svg>`,
+  book: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M7 12c10-3 18-1 25 6v37C25 49 17 47 7 50Z" fill="#fff7cf" stroke="#176b87" stroke-width="4" stroke-linejoin="round"/><path d="M57 12c-10-3-18-1-25 6v37c7-6 15-8 25-5Z" fill="#e7f7ff" stroke="#176b87" stroke-width="4" stroke-linejoin="round"/><path d="M15 23h10M15 31h10M39 23h10M39 31h10" stroke="#198f80" stroke-width="3" stroke-linecap="round"/></svg>`,
   water: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M17 11h30l-4 44H21Z" fill="#e8f8ff" stroke="#176b87" stroke-width="4" stroke-linejoin="round"/><path d="M21 32c7-4 14 4 22 0l-2 19H23Z" fill="#55bce2"/><path d="M25 16h14" stroke="#fff" stroke-width="4" stroke-linecap="round"/></svg>`,
   food: `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="34" r="21" fill="#fff" stroke="#198f80" stroke-width="4"/><circle cx="32" cy="34" r="12" fill="#ffe5a6"/><path d="M15 9v15M10 9v9c0 4 10 4 10 0V9M49 9v43" stroke="#176b87" stroke-width="4" stroke-linecap="round"/><path d="M44 9c9 2 9 14 5 19" fill="none" stroke="#176b87" stroke-width="4" stroke-linecap="round"/></svg>`,
   toilet: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M19 9h22v20H19Z" fill="#e9f7fb" stroke="#176b87" stroke-width="4"/><path d="M15 28h34c0 11-5 17-14 18v9H23v-9c-5-2-8-8-8-18Z" fill="#fff" stroke="#176b87" stroke-width="4" stroke-linejoin="round"/><circle cx="35" cy="17" r="2" fill="#176b87"/></svg>`,
@@ -41,20 +43,20 @@ const cards = [
   { id: "toilet", label: "الحمام", phrase: "أريد الذهاب إلى الحمام", category: "needs", icon: "toilet", color: "#eaf8fb" },
   { id: "sleep", label: "راحة", phrase: "أنا متعب، أريد أن أرتاح", category: "needs", icon: "sleep", color: "#edf0ff" },
   { id: "hug", label: "احتضان", phrase: "أريد حضنا من فضلك", category: "needs", icon: "hug", color: "#fff0ee" },
-  { id: "quiet", label: "مكان هادئ", phrase: "الصوت يزعجني، أريد مكانا هادئا", category: "needs", icon: "quiet", color: "#e9f8f2" },
+  { id: "quiet", label: "هدوء", phrase: "الصوت يزعجني، أريد مكانا هادئا", category: "needs", icon: "quiet", color: "#e9f8f2" },
   { id: "happy", label: "سعيد", phrase: "أنا أشعر بالسعادة", category: "feelings", icon: "happy", color: "#fff7cf" },
   { id: "sad", label: "حزين", phrase: "أنا أشعر بالحزن، ابق معي", category: "feelings", icon: "sad", color: "#e7f5fc" },
   { id: "angry", label: "غاضب", phrase: "أنا غاضب، أحتاج وقتا لأهدأ", category: "feelings", icon: "angry", color: "#fff0ed" },
   { id: "afraid", label: "خائف", phrase: "أنا خائف، أريد شخصا بجانبي", category: "feelings", icon: "afraid", color: "#f2edff" },
   { id: "tired", label: "متعب", phrase: "أنا أشعر بالتعب", category: "feelings", icon: "tired", color: "#edf7f3" },
   { id: "worried", label: "متوتر", phrase: "أنا متوتر، ساعدني لأهدأ", category: "feelings", icon: "worried", color: "#fff3e2" },
-  { id: "head", label: "رأسي يؤلمني", phrase: "رأسي يؤلمني", category: "pain", icon: "head", color: "#fff0ee", priority: "important" },
-  { id: "stomach", label: "بطني يؤلمني", phrase: "بطني يؤلمني", category: "pain", icon: "stomach", color: "#fff1ef", priority: "important" },
-  { id: "tooth", label: "أسناني تؤلمني", phrase: "أسناني تؤلمني", category: "pain", icon: "tooth", color: "#fff2f1", priority: "important" },
-  { id: "mother", label: "أريد أمي", phrase: "أريد أمي بجانبي", category: "people", icon: "mother", color: "#f7edfb" },
-  { id: "father", label: "أريد أبي", phrase: "أريد أبي بجانبي", category: "people", icon: "father", color: "#eaf6fb" },
-  { id: "teacher", label: "أريد المعلم", phrase: "أريد المعلم ليساعدني", category: "people", icon: "teacher", color: "#fff7db" },
-  { id: "help", label: "ساعدني الآن", phrase: "أحتاج مساعدة الآن، تعال إلي من فضلك", category: "urgent", icon: "help", color: "#fff0f1", priority: "urgent" },
+  { id: "head", label: "رأسي", phrase: "رأسي يؤلمني", category: "pain", icon: "head", color: "#fff0ee", priority: "important" },
+  { id: "stomach", label: "بطني", phrase: "بطني يؤلمني", category: "pain", icon: "stomach", color: "#fff1ef", priority: "important" },
+  { id: "tooth", label: "أسناني", phrase: "أسناني تؤلمني", category: "pain", icon: "tooth", color: "#fff2f1", priority: "important" },
+  { id: "mother", label: "أمي", phrase: "أريد أمي بجانبي", category: "people", icon: "mother", color: "#f7edfb" },
+  { id: "father", label: "أبي", phrase: "أريد أبي بجانبي", category: "people", icon: "father", color: "#eaf6fb" },
+  { id: "teacher", label: "المعلم", phrase: "أريد المعلم ليساعدني", category: "people", icon: "teacher", color: "#fff7db" },
+  { id: "help", label: "ساعدني", phrase: "أحتاج مساعدة الآن، تعال إلي من فضلك", category: "urgent", icon: "help", color: "#fff0f1", priority: "urgent" },
   { id: "yes", label: "نعم", phrase: "نعم، هذا ما أريده", category: "core", icon: "yes", color: "#eaf8f2" },
   { id: "no", label: "لا", phrase: "لا، لا أريد هذا", category: "core", icon: "no", color: "#fff1f2" },
   { id: "stop", label: "توقف", phrase: "توقف من فضلك", category: "core", icon: "stop", color: "#fff3e9", priority: "important" },
@@ -64,6 +66,46 @@ const cards = [
   { id: "outside", label: "أخرج", phrase: "أريد أن أخرج", category: "activities", icon: "outside", color: "#eaf7ef" },
   { id: "school", label: "المدرسة", phrase: "أريد الذهاب إلى المدرسة", category: "activities", icon: "school", color: "#eaf6fb" }
 ];
+
+const arabicLessons = [
+  ["أ", "أسد", "🦁"], ["ب", "بطة", "🦆"], ["ت", "تفاحة", "🍎"], ["ث", "ثعلب", "🦊"],
+  ["ج", "جمل", "🐪"], ["ح", "حصان", "🐴"], ["خ", "خروف", "🐑"], ["د", "دب", "🐻"],
+  ["ذ", "ذرة", "🌽"], ["ر", "ريشة", "🪶"], ["ز", "زهرة", "🌸"], ["س", "سمكة", "🐟"],
+  ["ش", "شمس", "☀️"], ["ص", "صقر", "🦅"], ["ض", "ضفدع", "🐸"], ["ط", "طائرة", "✈️"],
+  ["ظ", "ظرف", "✉️"], ["ع", "عنب", "🍇"], ["غ", "غيمة", "☁️"], ["ف", "فراشة", "🦋"],
+  ["ق", "قمر", "🌙"], ["ك", "كتاب", "📖"], ["ل", "ليمون", "🍋"], ["م", "موز", "🍌"],
+  ["ن", "نجمة", "⭐"], ["هـ", "هدية", "🎁"], ["و", "وردة", "🌹"], ["ي", "يد", "🖐️"]
+].map(([letter, word, visual], index) => ({ id: `ar-${index}`, letter, word, visual, lang: "ar-KW", speech: `${letter}، ${word}` }));
+
+const englishLessons = [
+  ["A a", "Apple", "🍎"], ["B b", "Ball", "⚽"], ["C c", "Cat", "🐈"], ["D d", "Duck", "🦆"],
+  ["E e", "Elephant", "🐘"], ["F f", "Fish", "🐟"], ["G g", "Grapes", "🍇"], ["H h", "House", "🏠"],
+  ["I i", "Ice cream", "🍦"], ["J j", "Juice", "🧃"], ["K k", "Kite", "🪁"], ["L l", "Lion", "🦁"],
+  ["M m", "Moon", "🌙"], ["N n", "Nest", "🪺"], ["O o", "Orange", "🍊"], ["P p", "Pencil", "✏️"],
+  ["Q q", "Queen", "👑"], ["R r", "Rabbit", "🐇"], ["S s", "Sun", "☀️"], ["T t", "Tree", "🌳"],
+  ["U u", "Umbrella", "☂️"], ["V v", "Van", "🚐"], ["W w", "Whale", "🐋"], ["X x", "Xylophone", "🎼"],
+  ["Y y", "Yo-yo", "🪀"], ["Z z", "Zebra", "🦓"]
+].map(([letter, word, visual], index) => ({ id: `en-${index}`, letter, word, visual, lang: "en-US", speech: `${letter.charAt(0)}. ${word}` }));
+
+const numberWords = [
+  [0, "صفر", "Zero"], [1, "واحد", "One"], [2, "اثنان", "Two"], [3, "ثلاثة", "Three"],
+  [4, "أربعة", "Four"], [5, "خمسة", "Five"], [6, "ستة", "Six"], [7, "سبعة", "Seven"],
+  [8, "ثمانية", "Eight"], [9, "تسعة", "Nine"], [10, "عشرة", "Ten"]
+].map(([value, arabic, english]) => ({
+  id: `num-${value}`,
+  value,
+  arabicDigit: new Intl.NumberFormat("ar-KW", { useGrouping: false }).format(value),
+  englishDigit: String(value),
+  arabic,
+  english,
+  lang: "dual"
+}));
+
+const lessonTabs = {
+  arabic: { label: "أ ب ت", title: "حروفي العربية", visual: "أ", color: "#ffb7a7" },
+  english: { label: "A B C", title: "English ABC", visual: "A", color: "#9edbf2" },
+  numbers: { label: "١ ٢ ٣", title: "الأرقام · Numbers", visual: "١", color: "#f7d36c" }
+};
 
 const photos = {
   food: { sheet: "needs", position: "tl" },
@@ -106,11 +148,17 @@ const categoryLabels = {
   all: "الكل"
 };
 
+const categorySymbols = {
+  starter: "⭐", needs: "✋", feelings: "💛", pain: "🩹", people: "👨‍👩‍👦", core: "💬", activities: "🧩", all: "🌈"
+};
+
 const starterCardIds = ["water", "food", "toilet", "quiet", "yes", "no", "stop", "more"];
 
+const requestedMode = new URLSearchParams(location.search).get("mode");
 const state = {
-  mode: new URLSearchParams(location.search).get("mode") === "parent" ? "parent" : "child",
+  mode: ["child", "learn", "parent"].includes(requestedMode) ? requestedMode : "child",
   category: "starter",
+  lesson: "arabic",
   settings: loadSettings()
 };
 
@@ -174,15 +222,17 @@ function isToday(value) {
   return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
 }
 
-function browserSpeak(text) {
+function browserSpeak(text, language = "ar-KW", onEnd) {
   if (!("speechSynthesis" in window)) return;
   speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
   const voices = speechSynthesis.getVoices();
-  utterance.voice = voices.find(v => /^ar[-_](KW|SA|AE)/i.test(v.lang)) || voices.find(v => /^ar/i.test(v.lang)) || null;
-  utterance.lang = utterance.voice?.lang || "ar-KW";
-  utterance.rate = .86;
+  const languageRoot = language.split("-")[0];
+  utterance.voice = voices.find(v => v.lang?.toLowerCase() === language.toLowerCase()) || voices.find(v => v.lang?.toLowerCase().startsWith(languageRoot)) || null;
+  utterance.lang = utterance.voice?.lang || language;
+  utterance.rate = languageRoot === "ar" ? .82 : .78;
   utterance.pitch = 1;
+  if (onEnd) utterance.addEventListener("end", onEnd, { once: true });
   speechSynthesis.speak(utterance);
 }
 
@@ -196,6 +246,18 @@ function speak(text, force = false, cardId = "") {
   if (!card) return browserSpeak(text);
   recordedVoice.src = `assets/audio/${card.id}.mp3?v=3`;
   recordedVoice.play().catch(() => browserSpeak(text));
+}
+
+function speakLearning(item) {
+  if (!state.settings.voiceEnabled || !item) return;
+  recordedVoice.pause();
+  window.speechSynthesis?.cancel?.();
+  if (item.lang === "dual") {
+    browserSpeak(`${item.arabicDigit}، ${item.arabic}`, "ar-KW", () => browserSpeak(`${item.englishDigit}. ${item.english}`, "en-US"));
+  } else {
+    browserSpeak(item.speech, item.lang);
+  }
+  liveRegion.textContent = item.lang === "dual" ? `${item.arabic}، ${item.english}` : `${item.letter}، ${item.word}`;
 }
 
 function sentenceParts(card) {
@@ -257,7 +319,7 @@ function sendCard(card) {
 function showSentDialog(card) {
   sentVisual.innerHTML = photoVisual(card, "dialog");
   sentVisual.style.background = "transparent";
-  sentPhrase.textContent = card.phrase;
+  sentPhrase.textContent = card.label;
   if (sentSentence) sentSentence.innerHTML = sentenceTokens(card);
   liveRegion.textContent = `تم إرسال الرسالة: ${card.phrase}`;
   if (typeof sentDialog.showModal === "function") sentDialog.showModal();
@@ -271,51 +333,101 @@ function childTemplate() {
       ? cards.filter(card => card.category !== "urgent")
       : cards.filter(card => card.category === state.category);
   return `
-    <section class="hero">
-      <div>
-        <p class="eyebrow">مرحبًا ${escapeHtml(state.settings.childName)}</p>
-        <h1>ماذا تريد؟ وكيف تشعر؟</h1>
-        <p>اضغط على الصورة. سيُنطق الكلام بصوت واضح وتصل الرسالة فورًا إلى لوحة الأسرة.</p>
+    <section class="hero child-hero">
+      <div class="child-hero-copy">
+        <span class="hello-sticker" aria-hidden="true">👋</span>
+        <div><p class="eyebrow">${escapeHtml(state.settings.childName)}</p><h1>ماذا تريد؟</h1></div>
       </div>
-      <div class="hero-badge">${icon("message")}<span>اضغط<br>لأتكلم</span></div>
+      <div class="hero-badge">${icon("message")}<span>اضغط</span></div>
     </section>
 
     <button class="urgent-button" type="button" data-card-id="help" aria-label="إرسال طلب مساعدة عاجل">
       ${photoVisual("help", "urgent")}
-      <span><strong>ساعدني الآن</strong><small>للحاجة العاجلة أو عندما لا أستطيع شرح ما يحدث</small></span>
-      <span class="send-mark">إشعار عاجل</span>
+      <strong>ساعدني</strong>
+      <span class="urgent-mark" aria-hidden="true">!</span>
     </button>
 
     <section class="sentence-strip" aria-labelledby="sentenceStripTitle">
       <div class="sentence-strip-label">
         <span>${icon("message")}</span>
-        <div><strong id="sentenceStripTitle">شريط عبارتي</strong><small>اختر صورة؛ تظهر الجملة وتُرسل فورًا إلى الأسرة</small></div>
+        <strong id="sentenceStripTitle">جملتي</strong>
       </div>
       <div id="sentenceTokens" class="sentence-tokens" aria-live="polite">
-        <span class="sentence-token starter">أنا أريد</span><span class="sentence-token placeholder">اختر صورة</span>
+        <span class="sentence-token starter">أنا أريد</span><span class="sentence-token placeholder">اختر</span>
       </div>
     </section>
 
     <div class="child-toolbar">
       <div class="categories" role="group" aria-label="تصنيف البطاقات">
-        ${Object.entries(categoryLabels).map(([key, value]) => `<button class="category-button ${state.category === key ? "active" : ""}" type="button" data-category="${key}" aria-pressed="${state.category === key}">${value}</button>`).join("")}
+        ${Object.entries(categoryLabels).map(([key, value]) => `<button class="category-button ${state.category === key ? "active" : ""}" type="button" data-category="${key}" aria-pressed="${state.category === key}"><span aria-hidden="true">${categorySymbols[key]}</span>${value}</button>`).join("")}
       </div>
-      <button class="sound-toggle" type="button" data-action="toggle-voice" aria-pressed="${state.settings.voiceEnabled}">${state.settings.voiceEnabled ? "الصوت يعمل" : "الصوت متوقف"}</button>
+      <button class="sound-toggle icon-button" type="button" data-action="toggle-voice" aria-label="${state.settings.voiceEnabled ? "إيقاف الصوت" : "تشغيل الصوت"}" aria-pressed="${state.settings.voiceEnabled}"><span aria-hidden="true">${state.settings.voiceEnabled ? "🔊" : "🔇"}</span></button>
     </div>
 
-    <div class="section-heading">
-      <div><h2>${state.category === "all" ? "كل بطاقات التواصل" : categoryLabels[state.category]}</h2><p>الصورة والكلمة والجملة الصوتية تعطي المعنى نفسه.</p></div>
-    </div>
+    <div class="section-heading child-section-heading"><h2>${state.category === "all" ? "كل الصور" : categoryLabels[state.category]}</h2></div>
     <section class="cards-grid" aria-label="بطاقات التواصل">
       ${filtered.map(card => `
         <button class="choice-card" type="button" data-card-id="${card.id}" style="--card-bg:${card.color}" aria-label="${card.phrase}">
-          <span class="speaker-mark" aria-hidden="true">صوت</span>
+          <span class="speaker-mark" aria-hidden="true">${icon("sound")}</span>
           ${photoVisual(card)}
           <strong>${card.label}</strong>
-          <small>${card.phrase}</small>
         </button>`).join("")}
     </section>
-    <div id="lastMessage" class="last-message">لم تُرسل رسالة بعد. اضغط على أي بطاقة لبدء التجربة.</div>
+    <div id="lastMessage" class="sr-only" aria-live="polite"></div>
+  `;
+}
+
+function numberDots(value) {
+  if (value === 0) return `<span class="zero-ring" aria-hidden="true"></span>`;
+  return Array.from({ length: value }, (_, index) => `<span style="--dot:${index}" aria-hidden="true"></span>`).join("");
+}
+
+function learningCard(item, tab) {
+  const palette = ["#ffcfbf", "#ffe79a", "#bfe7f5", "#cbeed8", "#ddcdf7", "#ffcfe0"];
+  const color = palette[Number(item.id.match(/\d+/)?.[0] || 0) % palette.length];
+  if (tab === "numbers") {
+    return `
+      <button class="learning-card number-card" type="button" data-learning-id="${item.id}" style="--lesson-color:${color}" aria-label="${item.arabicDigit} ${item.arabic}، ${item.englishDigit} ${item.english}">
+        <span class="audio-corner" aria-hidden="true">${icon("sound")}</span>
+        <span class="number-pair"><b>${item.arabicDigit}</b><b dir="ltr">${item.englishDigit}</b></span>
+        <span class="count-dots">${numberDots(item.value)}</span>
+        <small>${item.arabic} · <bdi>${item.english}</bdi></small>
+      </button>`;
+  }
+  return `
+    <button class="learning-card ${tab === "english" ? "english-card" : "arabic-card"}" type="button" data-learning-id="${item.id}" style="--lesson-color:${color}" aria-label="${item.letter} ${item.word}">
+      <span class="audio-corner" aria-hidden="true">${icon("sound")}</span>
+      <span class="learning-visual" aria-hidden="true">${item.visual}</span>
+      <strong class="learning-letter" ${tab === "english" ? "dir=\"ltr\"" : ""}>${item.letter}</strong>
+      <small ${tab === "english" ? "dir=\"ltr\"" : ""}>${item.word}</small>
+    </button>`;
+}
+
+function learningTemplate() {
+  const items = state.lesson === "arabic" ? arabicLessons : state.lesson === "english" ? englishLessons : numberWords;
+  const current = lessonTabs[state.lesson];
+  return `
+    <section class="learning-hero" aria-labelledby="learningTitle">
+      <div class="learning-hero-art" aria-hidden="true">${icon("book")}<span>أ</span><span>A</span><span>١</span></div>
+      <div><p class="eyebrow">ألعب · أسمع · أتعلم</p><h1 id="learningTitle">نتعلم ونلعب</h1></div>
+    </section>
+
+    <nav class="book-shelf" aria-label="اختيار كتاب التعلم">
+      ${Object.entries(lessonTabs).map(([key, tab]) => `
+        <button class="book-tab ${state.lesson === key ? "active" : ""}" type="button" data-lesson="${key}" aria-pressed="${state.lesson === key}" style="--book-color:${tab.color}">
+          <span class="book-letter" aria-hidden="true">${tab.visual}</span>
+          <strong>${tab.label}</strong>
+        </button>`).join("")}
+    </nav>
+
+    <div class="lesson-heading">
+      <span aria-hidden="true">${current.visual}</span>
+      <h2>${current.title}</h2>
+      <button class="sound-toggle icon-button" type="button" data-action="toggle-voice" aria-label="${state.settings.voiceEnabled ? "إيقاف الصوت" : "تشغيل الصوت"}" aria-pressed="${state.settings.voiceEnabled}"><span aria-hidden="true">${state.settings.voiceEnabled ? "🔊" : "🔇"}</span></button>
+    </div>
+    <section class="learning-grid" aria-label="${current.title}">
+      ${items.map(item => learningCard(item, state.lesson)).join("")}
+    </section>
   `;
 }
 
@@ -392,7 +504,8 @@ function emptyMessages() {
 }
 
 function render() {
-  app.innerHTML = state.mode === "parent" ? parentTemplate() : childTemplate();
+  app.innerHTML = state.mode === "parent" ? parentTemplate() : state.mode === "learn" ? learningTemplate() : childTemplate();
+  document.body.dataset.mode = state.mode;
   document.querySelectorAll("[data-mode-link]").forEach(link => link.classList.toggle("active", link.dataset.modeLink === state.mode));
   updateNavCount();
   bindView();
@@ -406,6 +519,20 @@ function bindView() {
   app.querySelectorAll("[data-category]").forEach(button => button.addEventListener("click", () => {
     state.category = button.dataset.category;
     render();
+  }));
+  app.querySelectorAll("[data-lesson]").forEach(button => button.addEventListener("click", () => {
+    state.lesson = button.dataset.lesson;
+    render();
+    app.focus();
+  }));
+  app.querySelectorAll("[data-learning-id]").forEach(button => button.addEventListener("click", () => {
+    const collection = state.lesson === "arabic" ? arabicLessons : state.lesson === "english" ? englishLessons : numberWords;
+    const item = collection.find(entry => entry.id === button.dataset.learningId);
+    if (!item) return;
+    app.querySelectorAll(".learning-card.is-speaking").forEach(card => card.classList.remove("is-speaking"));
+    button.classList.add("is-speaking");
+    window.setTimeout(() => button.classList.remove("is-speaking"), 900);
+    speakLearning(item);
   }));
   app.querySelectorAll("[data-speak]").forEach(button => button.addEventListener("click", () => speak(button.dataset.speak, true, button.dataset.speakCard || "")));
   app.querySelector("[data-action='toggle-voice']")?.addEventListener("click", () => {
@@ -501,10 +628,11 @@ window.addEventListener("storage", event => {
 });
 
 window.addEventListener("popstate", () => {
-  state.mode = new URLSearchParams(location.search).get("mode") === "parent" ? "parent" : "child";
+  const mode = new URLSearchParams(location.search).get("mode");
+  state.mode = ["child", "learn", "parent"].includes(mode) ? mode : "child";
   render();
 });
 
-if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js?v=3").catch(() => {});
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js?v=4").catch(() => {});
 window.speechSynthesis?.getVoices?.();
 render();
