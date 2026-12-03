@@ -1,4 +1,4 @@
-const CACHE = "tawasul-static-v4";
+const CACHE = "tawasul-static-v5";
 const ASSETS = [
   "./",
   "index.html",
@@ -70,3 +70,4 @@ self.addEventListener("fetch", event => {
     return response;
   })));
 });
+
