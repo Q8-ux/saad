@@ -25,3 +25,17 @@ a[href],button:not(:disabled){cursor:pointer}.approvedCard a,.commandFeatureCard
  .approvedNav a span{font-size:17px!important}
 }
 @media(max-width:380px){.darkOpsTitle{font-size:16px!important;letter-spacing:-.2px!important}}
+
+
+/* Prevent empty event rows from occupying the indicator column at any viewport. */
+.approvedShell .approvedAlertRows > div {grid-template-columns:10px minmax(0,1fr) auto!important;box-sizing:border-box;min-width:0;}
+.approvedShell .approvedAlertRows > div > div {grid-column:2;min-width:0;width:100%;max-width:100%;}
+.approvedShell .approvedAlertRows > div > div:only-child {grid-column:1 / -1!important;width:100%!important;min-width:0!important;}
+.approvedShell .approvedAlertRows :is(b,span) {display:block!important;width:auto!important;max-width:100%;white-space:normal!important;word-break:normal!important;overflow-wrap:normal!important;line-height:1.65!important;}
+.approvedShell .approvedAlertRows time {white-space:nowrap!important;}
+.approvedShell .alertsCard .approvedCardHead {height:auto!important;min-height:64px;gap:12px;flex-wrap:wrap;padding:14px;}
+.approvedShell .alertsCard .approvedCardHead > div {flex:1 1 200px!important;min-width:0;width:auto!important;}
+.approvedShell .alertsCard .approvedCardHead > a {flex:0 0 auto!important;white-space:nowrap!important;word-break:normal!important;}
+.approvedShell .approvedUpperGrid {grid-template-columns:minmax(0,1.58fr) minmax(0,1fr);}
+@media(max-width:1180px){.approvedShell .approvedUpperGrid{grid-template-columns:minmax(0,1fr)!important;}}
+@media(max-width:480px){.approvedShell .approvedAlertRows > div:not(:has(>div:only-child)){grid-template-columns:10px minmax(0,1fr)!important;}.approvedShell .approvedAlertRows time{grid-column:2;}}
