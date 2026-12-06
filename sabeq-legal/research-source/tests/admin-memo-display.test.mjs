@@ -30,7 +30,27 @@ test('temporary throttling and unknown failures do not claim billing; review rec
  const throttle=await fixture({...base,status:'failed',error_code:'openai_rate_limit'},200,'administrator').open();assert.match(throttle,/كثرة الطلبات/);assert.doesNotMatch(throttle,/رصيد OpenAI|organization\/billing/);
  const unknown=await fixture({...base,status:'failed',error_code:'<script>private-provider-body</script>'},200,'administrator').open();assert.match(unknown,/يلزم فحص فني/);assert.doesNotMatch(unknown,/<script>|private-provider-body|organization\/billing/);
  const review=await fixture({...base,error_code:'source_review',has_output:true,output_text:'مسودة اصطناعية محفوظة'},200,'administrator').open();assert.doesNotMatch(review,/سبب تعذر التنفيذ|organization\/billing/);
- const missingSource=await fixture({...base,error_code:'source_review',has_output:false,output_text:''},200,'administrator').open();assert.match(missingSource,/الأسانيد غير مكتملة — لا توجد مسودة/);assert.match(missingSource,/بانتظار المراجعة/);assert.doesNotMatch(missingSource,/organization\/billing/);
+ const missingSource=await fixture({...base,error_code:'source_review',has_output:false,output_text:''},200,'administrator').open();assert.match(missingSource,/الأسانيد غير مكتملة — لا توجد مسودة/);assert.match(missingSource,/محفوظ بلا مسودة/);assert.doesNotMatch(missingSource,/بانتظار المراجعة|organization\/billing/);
+});
+test('a saved request without a draft has the same precise state in list and detail',async()=>{
+ for(const [error_code,reason] of [['defense_review',/لم يكتمل فحص الدفوع/],['document_review',/لم يجتز النص فحص اكتمال المستند/],['legal_route_review',/لم يجتز الطلب فحص مسار القضية/],['private-unknown-code',/لم يُسجّل سبب محدد/]]) {
+  const record={...base,id:'synthetic-no-draft',error_code,has_output:0,output_text:' \t\n',edit:{editable:true}};
+  const f=fixture(record,200,'administrator');
+  for(const html of [f.list(),await f.open(record.id)]) {
+   assert.match(html,/محفوظ بلا مسودة/);assert.match(html,reason);
+   assert.doesNotMatch(html,/بانتظار المراجعة|data-memo-reviewed|private-unknown-code/);
+  }
+  assert.equal(record.status,'needs_review');assert.ok(f.calls.every(call=>!call.init?.method||call.init.method==='GET'));
+ }
+});
+test('review still appears for stored text and for a list row with only its output flag',async()=>{
+ for(const output of [{has_output:1},{output_text:'مسودة اصطناعية محفوظة'}]) {
+  const record={...base,id:'synthetic-has-draft',error_code:'defense_review',...output};
+  const f=fixture(record,200,'administrator');
+  for(const html of [f.list(),await f.open(record.id)]) {
+   assert.match(html,/بانتظار المراجعة/);assert.doesNotMatch(html,/محفوظ بلا مسودة|لم يكتمل فحص الدفوع/);
+  }
+ }
 });
 test('request fields use Arabic labels, omit empty/technical values and keep long identifiers',async()=>{
   const f=fixture({...base,input_json:JSON.stringify({clientName:'اسم اصطناعي',civilId:'123456789012',clientAddress:'',court:'محكمة اختبار',requests:'رفض المطالبة الاصطناعية',draftMode:'internal-marker',paymentToken:'synthetic-secret-must-not-display'}),output_text:'نص محفوظ اصطناعي'});
