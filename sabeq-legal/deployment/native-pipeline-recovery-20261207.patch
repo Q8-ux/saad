@@ -1,0 +1,1448 @@
+diff --git a/app/api/legal/memo/route.ts b/app/api/legal/memo/route.ts
+index 4d080b6..7e20855 100644
+--- a/app/api/legal/memo/route.ts
++++ b/app/api/legal/memo/route.ts
+@@ -27,6 +27,8 @@ import { memoWriterProvider, type TextProviderEnvironment } from "@/lib/text-pro
+ import { requireMemoUserOrGuest } from "@/lib/public-auth";
+ import { enforceUserServiceLimit, recordServiceActivity } from "@/lib/service-records";
+ import { startMemoRequest, finishMemoRequest } from "@/lib/memo-requests";
++import { saveMemoCheckpoint, markMemoStage } from "@/lib/memo-pipeline-recovery";
++import { createMemoSecondarySession } from "@/lib/memo-secondary-session";
+ import { requireServiceEnabled } from "@/lib/service-settings";
+ import { reviewLegalCitations, citationFailureMessage, memoControlRevision } from "@/lib/legal-citation-review";
+ import { officialVerificationSummary } from "@/lib/official-legislation";
+@@ -90,6 +92,7 @@ export async function GET(request: Request) {
+ 
+ export async function POST(request: Request) {
+   let managementRequestId = "";
++  let checkpointSaved = false;
+   let paymentLease: PaymentLease | undefined;
+   let draftingInstructions = "";
+   let requestStage = "access";
+@@ -110,8 +113,9 @@ export async function POST(request: Request) {
+   try {
+     assertSameOrigin(request);
+     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(240_000)]);
+-    const generateText = (options: Parameters<typeof modelGenerateText>[0]) => {
++    const generateText = async (options: Parameters<typeof modelGenerateText>[0]) => {
+       signal.throwIfAborted();
++      if (managementRequestId) await markMemoStage(managementRequestId, requestStage);
+       return modelGenerateText({ ...options, primaryProvider: "openai", instructions:`${options.instructions}\n${pleadingAuthorityInstructions}\n${projectContextInstructions}\n${draftingInstructions}`, signal });
+     };
+     const management = managementGenerationContext(request);
+@@ -199,38 +203,41 @@ export async function POST(request: Request) {
+       report("blocked", reasonCodes[0] || "source_review");
+       return privateJson({requestId:managementRequestId,error:"لم تكتمل مراجعة أسانيد الدفوع ونصوص المواد. احتُفظ ببياناتك للمراجعة؛ لن تُسلّم مذكرة ناقصة.",stage:"source_review",issues:[...new Set(reasonCodes)]},422);
+     }
+-    let secondaryReview: { status: "completed"; model: string } | { status: "pending"; code: string } | undefined;
+     let primaryMemoInput = "";
++    let screenedSecondaryContent = "";
++    const candidateFingerprint = (content: PleadingContent) => JSON.stringify({ facts: content.facts, grounds: content.grounds, requests: content.requests, fields: content.fields });
++    const secondarySession = createMemoSecondarySession({
++      remainingMs: () => 240_000 - (performance.now() - startedAt),
++      isReviewError: error => error instanceof MetaMemoReviewError,
++      review: async content => {
++        await markMemoStage(managementRequestId, "meta_review");
++        return reviewMetaMemo({ primaryInput: primaryMemoInput, originalInput: memoInput,
++          openaiDraft: content, primaryProvider, casePlan: checkedPlan, sources: formatEvidence(evidence) }, signal);
++      },
++    });
+     async function reviewCandidate(content: PleadingContent): Promise<PleadingContent> {
+       signal.throwIfAborted();
+       // Secondary unavailability is not primary failure. Preserve this exact
+       // candidate for every mandatory gate; never pretend Meta reviewed it.
+-      if (secondaryReview?.status === "pending") return content;
+       advance("meta_review");
+       try {
+-        const second = await reviewMetaMemo({ primaryInput: primaryMemoInput, originalInput: memoInput,
+-          openaiDraft: content, primaryProvider, casePlan: checkedPlan, sources: formatEvidence(evidence) }, signal);
+-        secondaryReview = { status: "completed", model: second.model };
+-        console.info("Memo secondary review completed", { requestId: managementRequestId, revision: sequentialMemoRevision });
+-        return second.content;
+-      } catch (error) {
++        const reviewed = await secondarySession.review(content);
+         signal.throwIfAborted();
+-        if (!(error instanceof MetaMemoReviewError)) throw error;
+-        secondaryReview = { status: "pending", code: error.code };
+-        console.warn("Memo secondary review pending", { requestId: managementRequestId, code: error.code });
+-        return content;
++        const state = secondarySession.state();
++        console.info("Memo secondary review state", { requestId: managementRequestId, status: state?.status, ...(state?.status === "pending" ? { code: state.code } : {}), revision: sequentialMemoRevision });
++        return reviewed;
+       } finally {
+         advance("source_review");
+       }
+     }
+-    async function finish(content: PleadingContent, qualityRetried = false): Promise<Response> {
+-      content = await reviewCandidate(content);
++    async function finish(content: PleadingContent, qualityRetried = false, secondaryApplied = false): Promise<Response> {
+       const cleanProse=(text:string)=>preserveLegalQuotes(text,prose=>correctLegalProse(stripInternalMemoLanguage(removeDelegatedResearch(prose)),[clientName,otherParty,allParties]));
+       // Clean model prose before adding source-owned identity/text. Cleaning
+       // a prose fragment after a protected quote could erase its adjacent
+       // article identity or marker and strand otherwise exact legal wording.
+       content={...content,grounds:cleanProse(content.grounds),requests:cleanProse(content.requests)};
+       content=prepareBoundDraft(content,memoInput,evidence);
++      if (secondaryApplied && !screenedSecondaryContent) screenedSecondaryContent = candidateFingerprint(content);
+       let citationReview=reviewLegalCitations(`${content.grounds}\n${content.requests}`,evidence,{requireJudgmentAnalogy:true,courtDocument:true,requireArticleText:true});
+       let missingStatutes=missingPlannedStatutoryCitations(checkedPlan,evidence,content.grounds);
+       let missingJudgments=missingPlannedJudgmentCitations(checkedPlan,evidence,content.grounds);
+@@ -245,7 +252,7 @@ export async function POST(request: Request) {
+         });
+         const parsed=JSON.parse(corrected);
+         if(typeof parsed.grounds!=="string") throw new RequestError(citationFailureMessage,422);
+-        const amended = await reviewCandidate({...content,grounds:parsed.grounds});
++        const amended = {...content,grounds:parsed.grounds};
+         content=prepareBoundDraft({...amended,grounds:cleanProse(amended.grounds),requests:cleanProse(amended.requests)},memoInput,evidence);
+ 
+         citationReview=reviewLegalCitations(`${content.grounds}\n${content.requests}`,evidence,{requireJudgmentAnalogy:true,courtDocument:true,requireArticleText:true});
+@@ -283,6 +290,19 @@ export async function POST(request: Request) {
+       // A locally rejected candidate cannot be delivered. Repair it before
+       // paying for its remote audit, then run every gate on the revision.
+       if (!qualityRetried && localQualityFailed && content.grounds.trim()) return reviseCandidate(null);
++      // Review the locally corrected candidate once, then rerun all mandatory
++      // gates on Meta's edits before the independent audit or canonical save.
++      if (!secondaryApplied) {
++        const reviewed = await reviewCandidate(content);
++        if (secondarySession.state()?.status === "completed") return finish(reviewed, qualityRetried, true);
++      }
++      if (secondaryApplied) {
++        // Compare after the same deterministic cleanup and source decoration.
++        // An unchanged correction retains its review; changed prose does not.
++        const fingerprint = candidateFingerprint(content);
++        if (screenedSecondaryContent && screenedSecondaryContent !== fingerprint) secondarySession.invalidate();
++        screenedSecondaryContent ||= fingerprint;
++      }
+       let caseAudit = null;
+       {
+           advance("defense_review");
+@@ -301,7 +321,8 @@ export async function POST(request: Request) {
+           const reviewDraftSaved = contentReview.ok && routeReview.ok && substanceReview?.ok !== false && finalCitations.ok && evidence.length > 0
+             && /【\s*م\d+\s*】|\[\s*م\d+\s*\]/u.test(content.grounds) && standaloneGrounds.replace(/\s/gu,"").length >= 120;
+           const reviewDraft = reviewDraftSaved ? pleadingText(buildPleadingDocument(template.info,template.definition,kind,memoInput,content,referenceStyle.memorandumTitle)) : "";
+-          await finishMemoRequest(managementRequestId,"needs_review",reviewDraft,"defense_review");
++          const retained = await finishMemoRequest(managementRequestId,"needs_review",reviewDraft,"defense_review");
++          if (reviewDraftSaved && retained === false) throw new RequestError("لم تُحفظ مسودة المراجعة؛ قد توجد نسخة أحدث. نسخة الاسترداد وبيانات الطلب باقية، راجع السجل قبل إعادة المحاولة.",409);
+           report("blocked", "defense_review");
+           return privateJson({requestId:managementRequestId,error:reviewDraftSaved?"حُفظت مسودة المذكرة للمراجعة في لوحة التحكم. لم تكتمل مراجعة اتساق الدفوع والوقائع؛ لم تُعتمد المسودة ولم يُصرف استحقاق الدفع.":"لم تكتمل مراجعة اتساق الدفوع والوقائع. احتفظ ببياناتك وأعد المحاولة.",stage:"defense_review",reviewDraftSaved},422);
+         }
+@@ -319,7 +340,7 @@ export async function POST(request: Request) {
+       async function reviseCandidate(caseAudit: ReturnType<typeof parseGroundedCaseAudit> | null): Promise<Response> {
+         advance("openai_revision");
+         const revised=await generateText({instructions:`${caseReasoningInstructions}\n${legalResearchInstructions}\n${councilDefenseRevisionInstructions}\nأصلح المذكرة كاملة بناء على مراجعة مستقلة وفحص contentReview وrouteReview وsubstanceReview؛ أصلح عنواناً يخص مساراً آخر دون تغيير المسار المعتمد أو تحويل نوع المستند. أعد صياغة كل قسم ناقص من الوقائع والطلبات المعتمدة دون تعويضه بعنوان أو نقاط فارغة؛ لا تحذف الدفوع القائمة أو تغير الأسماء والصفات والمبالغ والتواريخ وحدود الطلبات. لا تختصر الوقائع الطويلة إلى ملخص مبتور، ولا تزد كلمات إنشائية لا تعالج مسألة. الوقائع مرقمة بترتيبها الزمني، والطلبات الأصلية والاحتياطية منفصلة فقط إذا كانت مأذونة. لكل مسألة: عنوان دفع مرقم مستقل، ثم تطبيق مفصل يضم عبارة قصيرة حرفية من factQuote، ثم أقوى اعتراض محتمل والرد المسبب عليه. يجب أن يكون تحليل الدفوع أعمق من سرد الطلبات، وأن يبقى لكل مسألة تطبيق واعتراض ورد متميزون. حافظ على الوقائع المعتمدة والصفات والطلبات. ضع 【م1】 مباشرة بعد السند المطابق فقط من sourceMarkers المسألة. عند غياب السند حلل الوقائع دون قاعدة قانونية مختلقة، وسجل النقص خارج المتن. لا تكتف بتحفظ عام ولا تكرر التطبيق ذاته لعدة مسائل. النواقص خارج المتن في factualNotes وlegalResearchNotes. لا تضف طلباً جوهرياً غير مأذون؛ ضع المقترحات في factualNotes. أعد المحتوى المنظم فقط دون ديباجة.`,input:JSON.stringify({approvedFacts:approvedCaseFacts(memoInput),input:memoInput,plan:checkedPlan,content,contentReview,routeReview,substanceReview,legalRoute:legalRouteSummary(legalRoute),audit:caseAudit??{status:"not_run",reason:"local_quality_failed"},sources:formatEvidence(evidence)}),schema:pleadingContentSchema,maxOutputTokens:24000});
+-        return finish(parsePleadingContent(revised),true);
++        return finish(parsePleadingContent(revised),true,secondaryApplied);
+       }
+       const citedContent=`${content.grounds}\n${content.requests}`;
+       const document = buildPleadingDocument(template.info,template.definition,kind,memoInput,content,referenceStyle.memorandumTitle);
+@@ -329,6 +350,7 @@ export async function POST(request: Request) {
+       if(caseQuality.status==="incomplete") return pendingSourceReview(["incomplete_defense_coverage"]);
+       signal.throwIfAborted();
+       advance("saving");
++      const secondaryReview = secondarySession.state();
+       const secondaryPending = secondaryReview?.status === "pending";
+       if (await finishMemoRequest(managementRequestId, "needs_review", finalMemo, secondaryPending ? "meta_review_pending" : "draft_generated") === false) {
+         throw new RequestError("لم تُحفظ هذه النسخة. قد تكون هناك نسخة أخرى محفوظة؛ راجع الطلب قبل إعادة التوليد.", 409);
+@@ -383,22 +405,26 @@ export async function POST(request: Request) {
+     let content: PleadingContent;
+     try { content = parsePleadingContent(generatedContent); }
+     catch { throw new RequestError("لم يكتمل ملء القالب المعتمد. احتفظ ببياناتك وأعد المحاولة؛ لم تُعرض صحيفة ناقصة كأنها مكتملة.",503); }
++    advance("checkpoint_save");
++    checkpointSaved = await saveMemoCheckpoint(managementRequestId, { documentKind, content });
++    if (!checkpointSaved) throw new RequestError("لم تُحفظ نسخة الاسترداد؛ لم يبدأ تسليم المذكرة. الطلب الأصلي باقٍ، راجع حالة الحفظ قبل إعادة المحاولة.", 409);
+     return await finish(content);
+   } catch (error) {
+     const providerError = openAIErrorResponse(error, "تعذر توليد المذكرة حالياً.");
+     const code = error instanceof MetaMemoReviewError ? `meta_${error.code}` : providerError ? `openai_${providerError.code}` : error instanceof MemoInputLanguageError ? "input_language_review" : error instanceof RequestError ? `request_${error.status}` : error instanceof Error && error.name === "TimeoutError" ? "pipeline_timeout" : "generation_failed";
+     report(request.signal.aborted ? "cancelled" : "failed", code);
+-    if (managementRequestId) await finishMemoRequest(managementRequestId, request.signal.aborted ? "cancelled" : "failed", "", code).catch(() => undefined);
+-    if (error instanceof MemoInputLanguageError) return privateJson({error:"تعذر التحقق من حفظ الأسماء والأرقام عند تحويل لغة المدخلات. بيانات الطلب محفوظة للمراجعة.",requestId:managementRequestId,stage:"input_language_review"},422);
++    if (managementRequestId) await finishMemoRequest(managementRequestId, request.signal.aborted ? "cancelled" : checkpointSaved ? "needs_review" : "failed", "", checkpointSaved ? `checkpoint_${code}` : code).catch(() => undefined);
++    const failureJson = (data: Record<string, unknown>, status: number) => privateJson({ ...data, ...(checkpointSaved ? { checkpointSaved: true } : {}) }, status);
++    if (error instanceof MemoInputLanguageError) return failureJson({error:"تعذر التحقق من حفظ الأسماء والأرقام عند تحويل لغة المدخلات. بيانات الطلب محفوظة للمراجعة.",requestId:managementRequestId,stage:"input_language_review"},422);
+     if (error instanceof MetaMemoReviewError) {
+       console.error("Memo secondary review failed", { requestId: managementRequestId, code: error.code, upstreamStatus: error.upstreamStatus });
+-      return privateJson({ error: error.code === "configuration" ? "ربط مراجع Meta غير مكتمل على خادم المذكرات. احتُفظ ببيانات الطلب؛ يلزم حفظ مفتاح المراجع في إعدادات الربط." : "تعذرت مراجعة Meta للمسودة. احتُفظ ببيانات الطلب للمراجعة دون اعتمادها أو استهلاك الدفع.", requestId: managementRequestId, stage: "meta_review", serviceCode: `meta_${error.code}`, ...(error.upstreamStatus ? {upstreamStatus:error.upstreamStatus} : {}) }, 503);
++      return failureJson({ error: error.code === "configuration" ? "ربط مراجع Meta غير مكتمل على خادم المذكرات. احتُفظ ببيانات الطلب؛ يلزم حفظ مفتاح المراجع في إعدادات الربط." : "تعذرت مراجعة Meta للمسودة. احتُفظ ببيانات الطلب للمراجعة دون اعتمادها أو استهلاك الدفع.", requestId: managementRequestId, stage: "meta_review", serviceCode: `meta_${error.code}`, ...(error.upstreamStatus ? {upstreamStatus:error.upstreamStatus} : {}) }, 503);
+     }
+     const openAIError = openAIErrorResponse(error, "تعذر توليد المذكرة حالياً. يرجى المحاولة لاحقاً.");
+-    if (openAIError) return privateJson({ error: openAIError.message, ...(managementRequestId ? { requestId: managementRequestId } : {}), stage: requestStage, serviceCode: openAIError.code, upstreamStatus: openAIError.upstreamStatus }, openAIError.status);
+-    if (error instanceof RequestError && "stage" in error && "missingFacts" in error) return privateJson({ error: error.message, stage: error.stage, missingFacts: error.missingFacts, ...(managementRequestId ? {requestId:managementRequestId} : {}), ...("legalRoute" in error ? {legalRoute:error.legalRoute} : {}), ...("conflictingFields" in error ? {conflictingFields:error.conflictingFields} : {}) }, error.status);
+-    if (error instanceof RequestError) return privateJson({ error: error.message, stage: requestStage, ...(managementRequestId ? {requestId:managementRequestId} : {}) }, error.status);
+-    return privateJson({ error: "تعذر توليد المذكرة حالياً. يرجى المحاولة لاحقاً.", stage: requestStage, ...(managementRequestId ? {requestId:managementRequestId} : {}) }, 503);
++    if (openAIError) return failureJson({ error: openAIError.message, ...(managementRequestId ? { requestId: managementRequestId } : {}), stage: requestStage, serviceCode: openAIError.code, upstreamStatus: openAIError.upstreamStatus }, openAIError.status);
++    if (error instanceof RequestError && "stage" in error && "missingFacts" in error) return failureJson({ error: error.message, stage: error.stage, missingFacts: error.missingFacts, ...(managementRequestId ? {requestId:managementRequestId} : {}), ...("legalRoute" in error ? {legalRoute:error.legalRoute} : {}), ...("conflictingFields" in error ? {conflictingFields:error.conflictingFields} : {}) }, error.status);
++    if (error instanceof RequestError) return failureJson({ error: error.message, stage: requestStage, ...(managementRequestId ? {requestId:managementRequestId} : {}) }, error.status);
++    return failureJson({ error: code === "pipeline_timeout" ? (checkpointSaved ? "انتهت مهلة المعالجة. حُفظ النص الأولي للاسترداد داخل سجل المكتب، لكنه لم يجتز كل الفحوص ولم يُعتمد؛ لا تعِد الطلب قبل مراجعة النسخة المحفوظة." : "انتهت مهلة المعالجة قبل حفظ نص مذكرة. الطلب الأصلي محفوظ؛ راجع مرحلة التوقف قبل إعادة المحاولة.") : (checkpointSaved ? "توقفت المعالجة بعد كتابة النص الأولي. نسخة الاسترداد الخاصة محفوظة للمكتب ولم تُعتمد أو تُسلّم. راجع المرحلة ورمز السبب قبل إعادة المحاولة." : "توقفت معالجة الطلب قبل حفظ مذكرة. راجع مرحلة التوقف ورمز السبب؛ بيانات الطلب المحفوظة باقية."), serviceCode: code, stage: requestStage, ...(managementRequestId ? {requestId:managementRequestId} : {}) }, 503);
+   } finally {
+     await releaseMemoPayment(paymentLease).catch(() => undefined);
+   }
+diff --git a/app/procedural-position-view.tsx b/app/procedural-position-view.tsx
+index 9314bfd..f51e31f 100644
+--- a/app/procedural-position-view.tsx
++++ b/app/procedural-position-view.tsx
+@@ -13,6 +13,6 @@ export default function ProceduralPositionView({ position, language }: { positio
+     <dl>{[[t.original, position.originalRole], [t.role, position.partyRole], [t.court, [position.court, position.courtCircuit].filter(Boolean).join(" — ")]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value ? interfaceLabel(value, language) : t.unknown}</dd></div>)}</dl>
+     {(position.conflict || position.needsActor) && <p role="status">{position.conflict ? t.conflict : t.actor}</p>}
+     {!!position.evidence.length && <details><summary>{t.evidence}</summary>{position.evidence.map((item, index) => <blockquote key={index}>{item}</blockquote>)}</details>}
+-    <small>{t.note}</small>
++    <small>{position.intendedAppeal ? (language==="en"?"Role for the requested appeal document; this does not establish filing, admissibility, jurisdiction or deadlines.":language==="ur"?"درخواست کردہ اپیل کی دستاویز کے لیے حیثیت؛ اس سے دائر ہونا، قبولیت، اختیار یا میعاد ثابت نہیں ہوتی۔":"هذه الصفة للمستند المطلوب إعداده؛ لا تعني قيد الاستئناف فعلاً أو قبوله أو ثبوت الاختصاص أو الميعاد.") : t.note}</small>
+   </section>;
+ }
+diff --git a/lib/legal-drafting-routes.ts b/lib/legal-drafting-routes.ts
+index 8ca9eb9..a9265f9 100644
+--- a/lib/legal-drafting-routes.ts
++++ b/lib/legal-drafting-routes.ts
+@@ -105,7 +105,7 @@ function roleOf(value:string):LegalDraftingRoute["role"] {
+  if(/طالب التنفيذ|enforcement applicant/.test(s))return "enforcement_applicant";
+  if(/مطعون ضد/.test(s))return "cassation_respondent";
+  if(/طاعن/.test(s))return "cassation_applicant";
+- if(/مستانف ضد|respondent/.test(s))return "respondent";
++ if(/مستانف(?:ه)? ضد|respondent/.test(s))return "respondent";
+  if(/مستانف|appellant/.test(s))return "appellant";
+  if(/متهم|accused/.test(s))return "accused";
+  if(/مدعي عليه|مدعا عليه|defendant/.test(s))return "defendant";
+diff --git a/lib/management-data.ts b/lib/management-data.ts
+index 0eb3786..69cf762 100644
+--- a/lib/management-data.ts
++++ b/lib/management-data.ts
+@@ -5,6 +5,7 @@ import { RequestError } from "@/lib/request-security";
+ import { memoProjectFile } from "@/lib/memo-project";
+ import { memoEditState } from "@/lib/management-memo-revisions";
+ import { classifyStoredDocument } from "@/lib/document-classification";
++import { readMemoCheckpoint } from "@/lib/memo-pipeline-recovery";
+ 
+ export const OFFICIAL_BACKEND = "https://sabeq-legal-research-api.onrender.com";
+ type SigningKeys = { privateKey: JsonWebKey; publicKey: JsonWebKey };
+@@ -64,16 +65,18 @@ export async function managerMemos(url: URL) {
+     if (!row) throw new RequestError("المذكرة غير موجودة.", 404);
+     const edit = id.startsWith("legacy:") ? { editable: false } : await memoEditState(id, String(row.output_text || ""), String(row.status));
+     const projectFile = id.startsWith("legacy:") ? null : await memoProjectFile(id, Number(url.searchParams.get("historyOffset") || 0));
+-    return { memo: classifyMemoRow({ ...row, id, source: "hosted", edit, projectFile }) };
++    const generationCheckpoint = id.startsWith("legacy:") ? null : await readMemoCheckpoint(id);
++    return { memo: classifyMemoRow({ ...row, id, source: "hosted", edit, projectFile, generationCheckpoint }) };
+   }
+   const { offset, limit, query, status } = pagination(url);
+   const generatedOnly = url.searchParams.get("view") === "generated";
+   const rows = await getD1().prepare(`SELECT * FROM (
+     SELECT id, client_name, email, case_type, case_number, status, error_code, created_at, updated_at, CASE WHEN user_id IS NULL THEN 'guest' ELSE 'user' END AS visitor_type, CASE WHEN length(trim(COALESCE(output_text,''), char(9)||char(10)||char(13)||' ')) > 0 THEN 1 ELSE 0 END AS has_output,
++    EXISTS(SELECT 1 FROM management_vault v WHERE v.integration='memo-checkpoint:' || management_memo_requests.id) AS has_checkpoint,
+     CASE WHEN json_valid(input_json) THEN json_object('documentKind',json_extract(input_json,'$.documentKind'),'requests',substr(json_extract(input_json,'$.requests'),1,8000),'legalRoute',json_extract(input_json,'$.legalRoute')) END AS classification_input,
+     substr(output_text,1,1800) AS classification_heading FROM management_memo_requests
+     UNION ALL
+-    SELECT 'legacy:' || r.id, r.title, COALESCE(u.email,''), 'مذكرة محفوظة سابقاً', '', r.status, '', r.created_at, r.created_at, 'user', CASE WHEN length(trim(COALESCE(r.output_text,''), char(9)||char(10)||char(13)||' ')) > 0 THEN 1 ELSE 0 END,
++    SELECT 'legacy:' || r.id, r.title, COALESCE(u.email,''), 'مذكرة محفوظة سابقاً', '', r.status, '', r.created_at, r.created_at, 'user', CASE WHEN length(trim(COALESCE(r.output_text,''), char(9)||char(10)||char(13)||' ')) > 0 THEN 1 ELSE 0 END, 0,
+     CASE WHEN json_valid(r.metadata_json) THEN json_object('documentKind',json_extract(r.metadata_json,'$.documentKind')) END,
+     substr(r.output_text,1,1800) FROM service_records r LEFT JOIN public_users u ON r.user_id = u.id WHERE r.service_type IN ('memo','memo_archive') AND r.metadata_json NOT LIKE '%"managementRequestId"%'
+     ) WHERE (? = '' OR client_name LIKE ? OR email LIKE ? OR case_number LIKE ?) AND (? = '' OR status = ?) AND (? = 0 OR has_output = 1) ORDER BY COALESCE(julianday(NULLIF(updated_at,'')),julianday(created_at)) DESC, julianday(created_at) DESC, id LIMIT ? OFFSET ?`)
+diff --git a/lib/memo-input.ts b/lib/memo-input.ts
+index 504de44..f549ad8 100644
+--- a/lib/memo-input.ts
++++ b/lib/memo-input.ts
+@@ -1,6 +1,6 @@
+ import { availableEvidenceMode, prepareMemoDraft } from "./memo-preparation";
+ import { reviewMemoCaseContext } from "@/lib/memo-case-context";
+-import { currentIntakeForum, intakeCourtDisagrees, inferProceduralPosition, inspectMatterType, statedIntakeFields, matterTypeDisagrees, criminalGradeDisagrees, refineMatterType } from "@/lib/procedural-position";
++import { currentIntakeForum, intakeCourtDisagrees, inferProceduralPosition, memoPartyRole, inspectMatterType, statedIntakeFields, matterTypeDisagrees, criminalGradeDisagrees, refineMatterType } from "@/lib/procedural-position";
+ import { cleanString, cleanMultiline, RequestError } from "@/lib/request-security";
+ import { correctLegalProse } from "@/lib/legal-language";
+ import { pleadingFields } from "@/lib/pleading-document";
+@@ -45,10 +45,10 @@ export function validateMemoInput(raw: Record<string, unknown>) {
+     const allParties = cleanMultiline(raw.allParties, "الأطراف والصفات", { max: 4_000, required: false });
+     const facts = correctLegalProse(cleanMultiline(raw.facts, "الوقائع", { min: 20, max: 16_000 }), [clientName, otherParty, allParties]);
+     const requests = correctLegalProse(cleanMultiline(raw.requests, "الطلبات", { min: 5, max: 7_000 }), [clientName, otherParty, allParties]);
+-    const procedure = inferProceduralPosition(facts + "\n" + requests, clientName, otherParty);
++    const procedure = inferProceduralPosition(facts + "\n" + requests, clientName, otherParty,true);
+     if (procedure.conflict && !available) throw new RequestError("تعارضت صفة الطرف أو صاحب الطعن في الوقائع. راجع من أقام الدعوى ومن تقدم بالطعن قبل إعداد الصحيفة.", 422);
+     const court = cleanString(raw.court || procedure.court, "المحكمة", { min: 2, max: 200 });
+-    const partyRole = cleanString(raw.partyRole || procedure.partyRole, "الصفة", { min: 2, max: 120 });
++    const partyRole = cleanString(memoPartyRole(typeof raw.partyRole==="string"?raw.partyRole:"",procedure), "الصفة", { min: 2, max: 120 });
+     const legalIssues = cleanMultiline(raw.legalIssues, "المسائل القانونية", { max: 5_000, required: false });
+     const conversationTranscript = cleanMultiline(raw.conversationTranscript, "تفريغ المحادثة", { max: 30_000, required: false });
+     const conversationSummary = cleanMultiline(raw.conversationSummary, "ملخص المحادثة", { max: 6_000, required: false });
+diff --git a/lib/memo-journey.ts b/lib/memo-journey.ts
+index 6b64b70..2166ed5 100644
+--- a/lib/memo-journey.ts
++++ b/lib/memo-journey.ts
+@@ -1,14 +1,14 @@
+-import { inferProceduralPosition } from "./procedural-position";
++import { inferProceduralPosition, memoPartyRole } from "./procedural-position";
+ 
+ export function recogniseMemoProcedure(fields: Record<string, string>, previous: Record<string, string> = {}) {
+-  const position = inferProceduralPosition(`${fields.facts || ""}\n${fields.requests || ""}`, fields.clientName, fields.otherParty);
++  const position = inferProceduralPosition(`${fields.facts || ""}\n${fields.requests || ""}`, fields.clientName, fields.otherParty,true);
+   const next = { ...fields };
+   const automatic: Record<string, string> = {};
+   for (const key of ["partyRole", "court"] as const) {
+     const inferred = position.conflict || position.needsActor ? "" : position[key];
+     // A confirmed manual correction survives later recognition. Replace only
+     // empty values or a value this journey itself previously supplied.
+-    if (!next[key] || next[key] === previous[key]) {
++    if (!next[key] || next[key] === previous[key] || key==="partyRole"&&memoPartyRole(next[key],position)!==next[key]) {
+       next[key] = inferred;
+       automatic[key] = inferred;
+     }
+diff --git a/lib/memo-pipeline-recovery.ts b/lib/memo-pipeline-recovery.ts
+new file mode 100644
+index 0000000..058a9bd
+--- /dev/null
++++ b/lib/memo-pipeline-recovery.ts
+@@ -0,0 +1,39 @@
++import { getD1 } from "@/db";
++import { openConfig, sealConfig } from "@/lib/management-auth";
++import { RequestError } from "@/lib/request-security";
++import type { PleadingContent } from "@/lib/pleading-document";
++
++type Checkpoint = { verified: false; documentKind: string; content: PleadingContent; savedAt: string };
++const key = (id: string) => `memo-checkpoint:${id}`;
++const stages = new Set(["generation", "retrieval", "openai_case_plan", "openai_draft", "meta_review", "source_review", "defense_review", "openai_revision", "saving", "payment"]);
++
++/** A private recovery copy, never canonical output or evidence of legal approval.
++ * First writer wins; a retry must not silently replace the original candidate. */
++export async function saveMemoCheckpoint(id: string, input: { documentKind: string; content: PleadingContent }) {
++  if (![input.content.facts, input.content.grounds, input.content.requests].some(value => value?.trim())) return false;
++  const checkpoint: Checkpoint = { verified: false, documentKind: input.documentKind, content: input.content, savedAt: new Date().toISOString() };
++  if (new TextEncoder().encode(JSON.stringify(checkpoint)).byteLength > 750_000) {
++    throw new RequestError("النص الأولي أكبر من حد الحفظ الآمن. الطلب الأصلي محفوظ؛ لم تُحفظ نسخة مبتورة.", 413);
++  }
++  const sealed = await sealConfig(checkpoint);
++  const result = await getD1().prepare(`INSERT INTO management_vault (integration,sealed,updated_by,updated_at)
++    SELECT ?,?,'memo-generator',CURRENT_TIMESTAMP FROM management_memo_requests
++    WHERE id=? AND status='running' AND trim(COALESCE(output_text,''))='' AND error_code<>'manual_revision'
++    ON CONFLICT(integration) DO NOTHING`).bind(key(id), sealed, id).run();
++  return result.meta.changes === 1;
++}
++
++/** Call only after existing manager authorization; never from public status. */
++export async function readMemoCheckpoint(id: string): Promise<Checkpoint | null> {
++  const row = await getD1().prepare(`SELECT v.sealed FROM management_vault v
++    JOIN management_memo_requests m ON v.integration='memo-checkpoint:' || m.id
++    WHERE m.id=? AND v.integration=?`).bind(id, key(id)).first<{ sealed: string }>();
++  return row ? openConfig<Checkpoint>(row.sealed) : null;
++}
++
++export async function markMemoStage(id: string, stage: string) {
++  if (!stages.has(stage)) throw new RequestError("مرحلة معالجة غير معروفة.", 400);
++  await getD1().prepare(`UPDATE management_memo_requests SET error_code=?,updated_at=CURRENT_TIMESTAMP
++    WHERE id=? AND status='running' AND trim(COALESCE(output_text,''))='' AND error_code<>'manual_revision'`)
++    .bind(`stage_${stage}`, id).run();
++}
+diff --git a/lib/memo-preparation.ts b/lib/memo-preparation.ts
+index f03e56f..7143748 100644
+--- a/lib/memo-preparation.ts
++++ b/lib/memo-preparation.ts
+@@ -1,4 +1,4 @@
+-import { currentIntakeForum, intakeCourtDisagrees, inferProceduralPosition, inspectMatterType, matterTypeDisagrees, criminalGradeDisagrees, refineMatterType, statedIntakeFields } from "./procedural-position";
++import { currentIntakeForum, intakeCourtDisagrees, inferProceduralPosition, memoPartyRole, inspectMatterType, matterTypeDisagrees, criminalGradeDisagrees, refineMatterType, statedIntakeFields } from "./procedural-position";
+ import { resolveLegalDraftingRoute, legalRouteSummary } from "./legal-drafting-routes";
+ import { requestedDocumentType } from "./document-classification";
+ 
+@@ -29,8 +29,8 @@ export function prepareMemoDraft(raw: Record<string, unknown>, extracted: Record
+     if (identity.has(key) && !context.normalize("NFKC").includes(text(value).normalize("NFKC"))) continue;
+     input[key] = text(value);
+   }
+-  const position = inferProceduralPosition(`${text(input.facts)}\n${text(input.requests)}`, text(input.clientName), text(input.otherParty));
+-  if (!position.conflict && !position.needsActor && !present(input.partyRole) && position.partyRole) input.partyRole=position.partyRole;
++  const position = inferProceduralPosition(`${text(input.facts)}\n${text(input.requests)}`, text(input.clientName), text(input.otherParty),true);
++  if (!position.conflict && !position.needsActor) input.partyRole=memoPartyRole(present(input.partyRole)?text(input.partyRole):"",position);
+   if (!forumConflict && !position.conflict && !present(input.court) && position.court) input.court=position.court;
+   if (!forumConflict && !position.conflict && !present(input.courtCircuit) && position.courtCircuit) input.courtCircuit=position.courtCircuit;
+   const missingFields: string[] = [];
+diff --git a/lib/memo-requests.ts b/lib/memo-requests.ts
+index f63ee26..db2a8df 100644
+--- a/lib/memo-requests.ts
++++ b/lib/memo-requests.ts
+@@ -2,6 +2,7 @@ import { getD1 } from "@/db";
+ import { sendSavedDraft } from "@/lib/gmail";
+ import { notifyMemoEvent } from "@/lib/notification-email";
+ import { RequestError } from "@/lib/request-security";
++import { waitUntil } from "cloudflare:workers";
+ 
+ // Count UTF-8 bytes, not characters. Leave room for the complete request row,
+ // journal copies, and before/after revisions under D1's 2,000,000-byte row limit.
+@@ -17,7 +18,8 @@ export async function startMemoRequest(input: Record<string, unknown>, user: { i
+   const id = crypto.randomUUID();
+   await getD1().prepare("INSERT INTO management_memo_requests (id, user_id, client_name, email, case_type, case_number, input_json, origin, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'running')")
+     .bind(id, user?.id || null, String(input.clientName || "").slice(0, 200), String(input.contactEmail || user?.email || ""), String(input.caseType || "").slice(0, 160), String(input.caseNumber || "").slice(0, 120), inputJson, origin.slice(0, 200)).run();
+-  await notifyMemoEvent(id, "created");
++  try { await notifyMemoEvent(id, "created"); }
++  catch { console.error("memo_notification_failed", { stage: "request_preserved" }); }
+   return id;
+ }
+ export async function finishMemoRequest(id: string, status: "needs_information" | "needs_review" | "generated" | "failed" | "cancelled", output = "", code = "") {
+@@ -32,8 +34,12 @@ export async function finishMemoRequest(id: string, status: "needs_information"
+   try { await notifyMemoEvent(id, "updated"); }
+   catch { console.error("memo_notification_failed", { stage: "saved_draft_preserved" }); }
+   if (output.trim() && (status === "generated" || status === "needs_review")) {
+-    try { await sendSavedDraft(id); }
+-    catch { console.error("gmail_draft_delivery_failed", { stage: "saved_draft_preserved" }); }
++    const delivery = sendSavedDraft(id).catch(() => {
++      console.error("gmail_draft_delivery_failed", { stage: "saved_draft_preserved" });
++    });
++    // Workers retain the task beyond the HTTP response; never detach a promise.
++    if (typeof waitUntil === "function") waitUntil(delivery);
++    else await delivery;
+   }
+   return true;
+ }
+diff --git a/lib/memo-secondary-session.ts b/lib/memo-secondary-session.ts
+new file mode 100644
+index 0000000..6459bef
+--- /dev/null
++++ b/lib/memo-secondary-session.ts
+@@ -0,0 +1,38 @@
++import type { PleadingContent } from "./pleading-document";
++
++export type MemoSecondaryState = { status: "completed"; model: string } | { status: "pending"; code: string };
++/** One secondary attempt per pipeline, reserving time for mandatory gates.
++ * A revised draft cannot inherit an earlier candidate's completed review. */
++export function createMemoSecondarySession(options: {
++  review: (content: PleadingContent) => Promise<{ content: PleadingContent; model: string }>;
++  isReviewError: (error: unknown) => boolean;
++  remainingMs: () => number;
++}) {
++  let state: MemoSecondaryState | undefined;
++  let reviewed = "";
++  return {
++    state: () => state,
++    invalidate: () => { if (state?.status === "completed") state = { status: "pending", code: "draft_changed" }; },
++    async review(content: PleadingContent): Promise<PleadingContent> {
++      if (state?.status === "pending") return content;
++      if (state?.status === "completed") {
++        if (JSON.stringify(content) !== reviewed) state = { status: "pending", code: "draft_changed" };
++        return content;
++      }
++      if (options.remainingMs() < 90_000) {
++        state = { status: "pending", code: "time_budget" };
++        return content;
++      }
++      try {
++        const result = await options.review(content);
++        reviewed = JSON.stringify(result.content);
++        state = { status: "completed", model: result.model };
++        return result.content;
++      } catch (error) {
++        if (!options.isReviewError(error)) throw error;
++        state = { status: "pending", code: String((error as { code: string }).code) };
++        return content;
++      }
++    },
++  };
++}
+diff --git a/lib/meta-memo-review.ts b/lib/meta-memo-review.ts
+index a671328..10c6fb6 100644
+--- a/lib/meta-memo-review.ts
++++ b/lib/meta-memo-review.ts
+@@ -4,7 +4,7 @@ import { resolveTextEnvironment } from "./text-runtime";
+ import { compatibleTextResponse, textProviderConfig, TextProviderError, type TextProviderEnvironment } from "./text-providers";
+ import { parsePleadingContent, pleadingContentSchema, type PleadingContent } from "./pleading-document";
+ 
+-export const sequentialMemoRevision = "openai-meta-office-pending-2";
++export const sequentialMemoRevision = "openai-meta-checkpoint-3";
+ export class MetaMemoReviewError extends Error {
+   constructor(public code: "configuration" | "timeout" | "authentication" | "rate_limit" | "unavailable" | "incomplete", public upstreamStatus?: number) {
+     super(`META_REVIEW_${code.toUpperCase()}`);
+@@ -46,7 +46,7 @@ export async function reviewMetaMemo(input: MetaMemoReviewInput, signal?: AbortS
+     return { content: parsePleadingContent(payload.output_text), model: config.model };
+   } catch (error) {
+     if (error instanceof MetaMemoReviewError) throw error;
+-    if (signal?.aborted) throw new MetaMemoReviewError("timeout");
++    if (signal?.aborted || (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError"))) throw new MetaMemoReviewError("timeout");
+     if (error instanceof TextProviderError) {
+       const code = ["configuration", "authentication", "rate_limit", "timeout", "incomplete"].includes(error.kind) ? error.kind as MetaMemoReviewError["code"] : "unavailable";
+       throw new MetaMemoReviewError(code, error.upstreamStatus);
+diff --git a/lib/openai.ts b/lib/openai.ts
+index 77fbc40..2e4f419 100644
+--- a/lib/openai.ts
++++ b/lib/openai.ts
+@@ -467,7 +467,7 @@ function normalizeLegalDocumentAnalysis(value: unknown): LegalDocumentAnalysis {
+ }
+ 
+ function recogniseDocumentProcedure(analysis: LegalDocumentAnalysis, text: string, language: string) {
+-  const position = inferProceduralPosition(text, analysis.clientName, analysis.otherParty);
++  const position = inferProceduralPosition(text, analysis.clientName, analysis.otherParty,true);
+   if (position.conflict || position.needsActor) {
+     analysis.partyRole = "";
+     if (position.conflict) analysis.court = "";
+diff --git a/lib/pleading-document.ts b/lib/pleading-document.ts
+index 795b554..8d891a8 100644
+--- a/lib/pleading-document.ts
++++ b/lib/pleading-document.ts
+@@ -78,7 +78,7 @@ export function selectPleadingKind(input: PleadingInput): PleadingKind {
+   const role = normalize(input.partyRole || "");
+   const court = normalize(input.court || "");
+   // A respondent needs a defence, never a new appeal on the appellant's behalf.
+-  if (/مستانف ضد|مدعي عليه|متهم|تمييز|نياب|جنح|جنايات/.test(`${role} ${court}`)) return "memorandum";
++  if (/مستانف(?:ه)? ضد|مدعي عليه|متهم|تمييز|نياب|جنح|جنايات/.test(`${role} ${court}`)) return "memorandum";
+   if (["claim","appeal","memorandum"].includes(input.documentKind)) return input.documentKind as PleadingKind;
+   if (/مستانف/.test(role) || (/استئناف|استيناف/.test(court) && /الغاء|تعديل الحكم|استئناف|استيناف/.test(normalize(input.requests || "")))) return "appeal";
+   if (/مذكره|دفاع|جلسه/.test(normalize(`${input.caseStage || ""} ${input.requests || ""}`)) && !/صحيفه دعوي/.test(normalize(input.requests || ""))) return "memorandum";
+diff --git a/lib/procedural-position.ts b/lib/procedural-position.ts
+index c43c922..433545c 100644
+--- a/lib/procedural-position.ts
++++ b/lib/procedural-position.ts
+@@ -1,14 +1,14 @@
+ export type ProceduralPosition = {
+   partyRole: string; originalRole: string; court: string; courtCircuit: string; specialization: "administrative" | "unknown";
+   level: "first_instance" | "appeal" | "cassation" | "unknown";
+-  evidence: string[]; conflict: boolean; needsActor: boolean;
++  evidence: string[]; conflict: boolean; needsActor: boolean; intendedAppeal?: boolean;
+ };
+ const normalize = (s: string) => s.normalize("NFKC").replace(/[أإآٱ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه").replace(/ئ/g,"ي").replace(/ؤ/g,"و").replace(/[\u064b-\u065fـ]/g,"").toLowerCase();
+ const roles: Array<[RegExp,string]> = [
+   [/^(?:ال)?متهمات/,"متهمات"], [/^(?:ال)?متهمه/,"متهمة"], [/^(?:ال)?متهم/,"متهم"],
+   [/^(?:ال)?مدعي? عليها/,"مدعى عليها"], [/^(?:ال)?مدعي? عليه/,"مدعى عليه"],
+   [/^(?:ال)?مدعيه/,"مدعية"], [/^(?:ال)?مدعي?/,"مدعٍ"],
+-  [/^(?:ال)?مستانف ضدها/,"مستأنف ضدها"], [/^(?:ال)?مستانف ضده/,"مستأنف ضده"],
++  [/^(?:ال)?مستانف(?:ه)? ضدها/,"مستأنف ضدها"], [/^(?:ال)?مستانف(?:ه)? ضده/,"مستأنف ضده"],
+   [/^(?:ال)?مستانفه/,"مستأنفة"], [/^(?:ال)?مستانف/,"مستأنف"],
+   [/^(?:ال)?مطعون ضدها/,"مطعون ضدها"], [/^(?:ال)?مطعون ضده/,"مطعون ضده"],
+   [/^(?:ال)?طاعنه/,"طاعنة"], [/^(?:ال)?طاعن/,"طاعن"],
+@@ -149,13 +149,13 @@ export function intakeCourtDisagrees(selected: unknown, actual: unknown) {
+ }
+ 
+ /** Extracts stated procedure only; it does not establish jurisdiction or appeal eligibility. */
+-export function inferProceduralPosition(text: string, clientName = "", otherParty = ""): ProceduralPosition {
++export function inferProceduralPosition(text: string, clientName = "", otherParty = "", forDraft = false): ProceduralPosition {
+   // A literal self-name may separate "أنا" from the role, even across an
+   // Arabic comma. Only the identified client's exact name is accepted here.
+   const selfName = normalize(clientName.trim());
+   if (selfName && selfName !== normalize(otherParty.trim())) {
+     const escaped = selfName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+-    const selfPattern = new RegExp(`(?:^|[\\s.؛])(?:انا|انني|موكلي|موكلتي)\\s+${escaped}\\s*[،,:：-]?\\s*((?:ال)?(?:مدعي?\\s+عليها|مدعي?\\s+عليه|مدعيه|مدعي?|متهمه|متهم|مستانف\\s+ضدها|مستانف\\s+ضده|مستانفه|مستانف|مطعون\\s+ضدها|مطعون\\s+ضده|طاعنه|طاعن))(?=$|[\\s،؛.!?])`, "gu");
++    const selfPattern = new RegExp(`(?:^|[\\s.؛])(?:انا|انني|موكلي|موكلتي)\\s+${escaped}\\s*[،,:：-]?\\s*((?:ال)?(?:مدعي?\\s+عليها|مدعي?\\s+عليه|مدعيه|مدعي?|متهمه|متهم|مستانف(?:ه)?\\s+ضدها|مستانف(?:ه)?\\s+ضده|مستانفه|مستانف|مطعون\\s+ضدها|مطعون\\s+ضده|طاعنه|طاعن))(?=$|[\\s،؛.!?])`, "gu");
+     const named = [...normalize(text).matchAll(selfPattern)].map(match => roleOf(match[1])).filter(Boolean);
+     // Feed explicit wording back through the same conflict and appeal rules.
+     if (named.length) text += "\n" + named.map(role => `أنا ${role}.`).join("\n");
+@@ -179,7 +179,7 @@ export function inferProceduralPosition(text: string, clientName = "", otherPart
+   const originalRole = originals.size===1 ? [...originals][0] : "";
+   const explicitRole = explicit.size===1 ? [...explicit][0] : "";
+   type Level = keyof typeof courts;
+-  const actions: Array<{level:Level;side:"self"|"opponent";raw:string}> = [];
++  const actions: Array<{level:Level;side:"self"|"opponent";raw:string;intended?:boolean}> = [];
+   let statedLevel: Level | undefined;
+   let statedCourt = "";
+   const administrative = currentClauses.some(({s}) => /(?:الدعوي|القضيه|دائره|الدائره|المحكمه)\s+الاداريه|(?:محكمه|المحكمه)\s+(?:الاستيناف|الكليه)[^.\n]{0,25}الاداريه/.test(s) && !/(?:ليست|ليس|لا)\s+(?:الدعوي|القضيه|دائره|الدائره|المحكمه)/.test(s));
+@@ -192,6 +192,17 @@ export function inferProceduralPosition(text: string, clientName = "", otherPart
+     return null;
+   };
+   for (const {raw,s} of currentClauses) {
++    // A requested document establishes its intended side, never an actual filing.
++    const unquoted=s.replace(/«[^»]*»|“[^”]*”|"[^"\n]*"/gu," ");
++    if (forDraft && !/^(?:هل|كيف|ما |مثال|قال |ذكر الخصم)/u.test(unquoted)) {
++      const prefix="(?:اريد|ارغب(?: في)?|ابي|ابغي|اود|اطلب|نطلب)\\s+(?:ان\\s+)?(?:(?:اعداد|كتابه|رفع|تقديم|صياغه|تجهيز)\\s+)?|(?:اعد|اكتب|جهز|صغ)\\s+(?:لي\\s+)?";
++      const filing=new RegExp(`(?:^|\\s)و?(?:${prefix})(?:صحيفه\\s+)?(?:ال)?(?:استينافا?|استانف)(?=$|\\s)`,"u").exec(unquoted);
++      const reply=new RegExp(`(?:^|\\s)و?(?:${prefix})(?:مذكره\\s+)?(?:للرد|الرد|رد|دفاع|تعقيب)\\s+علي\\s+(?:صحيفه\\s+)?استيناف\\s+(?:الخصم|خصمي|الطرف الاخر)(?=$|\\s)`,"u").exec(unquoted);
++      const filingTail=filing?unquoted.slice(filing.index+filing[0].length).trim():"";
++      const intendedFiling=filing&&!/^(?:الخصم|خصمي|الطرف الاخر|العمل|النشاط|المفاوضات)(?=$|\s)/u.test(filingTail)?filing:null;
++      const intent=intendedFiling||reply;
++      if(intent&&!negated(unquoted,intent.index+intent[0].search(/\S/u))) {actions.push({level:"appeal",side:intendedFiling?"self":"opponent",raw,intended:true});addEvidence(raw);}
++    }
+     const forum=/(?:امام|منظوره (?:لدي|في)|الجلسه (?:امام|في))\s+(?:المحكمه|محكمه)?\s*(التمييز|الاستيناف|الكليه|الجزئيه|الاسره|الجنح|الجنايات|الدستوريه)/.exec(s);
+     const historicalForum = /الحكم (?:السابق|المستانف|المطعون فيه)|صدر\s+الحكم|للاستشهاد/u.test(s) && !/القضيه الحاليه|الدعوي الحاليه|منظوره|الجلسه/u.test(s);
+     if (forum && !historicalForum && !negated(s,forum.index)) {
+@@ -224,16 +235,22 @@ export function inferProceduralPosition(text: string, clientName = "", otherPart
+   if (!partyRole && (level==="unknown"||level==="first_instance")) partyRole=originalRole;
+   const conflict = originals.size>1 || explicit.size>1 || sides.size>1 || (!!explicitRole && !!partyRole && normalize(explicitRole)!==normalize(partyRole));
+   const forum = currentIntakeForum(text);
+-  return { partyRole:conflict?"":partyRole,originalRole,courtCircuit:forum.conflict?"":forum.courtCircuit||(administrative?"الدائرة الإدارية":""),specialization:administrative?"administrative":"unknown",court:level==="unknown"||conflict||forum.conflict?"":actions.length?courts[level]:forum.court||statedCourt||courts[level],level,evidence:evidence.slice(-4),conflict,needsActor:!conflict&&(level==="appeal"||level==="cassation")&&!partyRole };
++  return { partyRole:conflict?"":partyRole,originalRole,courtCircuit:forum.conflict?"":forum.courtCircuit||(administrative?"الدائرة الإدارية":""),specialization:administrative?"administrative":"unknown",court:level==="unknown"||conflict||forum.conflict?"":actions.length?courts[level]:forum.court||statedCourt||courts[level],level,evidence:evidence.slice(-4),conflict,needsActor:!conflict&&(level==="appeal"||level==="cassation")&&!partyRole,intendedAppeal:level==="appeal"&&current.length>0&&current.every(action=>action.intended) };
++}
++
++/** Upgrade only a carried original role, not a reviewed opposing current role. */
++export function memoPartyRole(stated: string, position: ProceduralPosition) {
++  return !position.conflict&&!position.needsActor&&position.partyRole&&position.originalRole&&normalize(stated)===normalize(position.originalRole)
++    ? position.partyRole : stated||position.partyRole;
+ }
+ 
+ export const proceduralPositionInstructions = `استنتج صفة الطرف الذي تمثله الصحيفة من أفعال الزائر والأطراف: من أقام الدعوى وعلى من؟ ثم من رفع الاستئناف أو الطعن؟ لا تفترض أن أول اسم هو الموكل. افصل الصفة الأصلية عن الحالية؛ المدعى عليه الذي يستأنف يصبح مستأنفاً، ومن يرد على استئناف خصمه يكون مستأنفاً ضده، وفي التمييز طاعن أو مطعون ضده. ذكر حكم تمييز للاستشهاد أو المحكمة التي أصدرت حكماً سابقاً لا يحدد المحكمة الحالية. اجمع من الوقائع من تقدم بالإجراء والمحكمة المنظور أمامها دون مطالبة الزائر باختيار مصطلح قانوني. الإداري تخصص مستقل عن الدرجة: قد تكون الدائرة الإدارية في أول درجة أو الاستئناف، فلا تجعل إداري والكلية والاستئناف بدائل متنافية. لا يكفي كون الخصم وزارة لتقرير النزاع الإداري؛ افهم القرار أو العقد أو التصرف محل الطلب وصفة الأطراف. لا تختلق حكماً أو ميعاداً أو جواز طعن. عند التصنيف لا تختزل وصف جنحة أو جناية مذكور صراحة للإجراء الحالي إلى جزائي عام، ولا تعِد السؤال عنه؛ ثبته في نوع القضية أو الدائرة. ذكر جريمة أو حكم جزائي في خلفية مطالبة مدنية لا يغير مسارها. صنف موضوع الطلب لا عنوان الملف ولا اسم صاحب العمل أو وجود جهة عامة في الخصوم. افصل دعوى المطالبة وندب الخبير والوصاية والتكليف بالرعاية، ولا تستعر مواداً أو طلبات أو بيانات من النماذج الأسلوبية.`;
+ 
+ export function applyProceduralPosition<T extends { court:string; courtCircuit:string; readyForMemo:boolean; phase:string; parties:Array<{name:string;role:string}>; memoPrefill:{clientName:string;otherParty:string;partyRole:string;court:string;allParties?:string} }>(state:T,text:string) {
+   const stated=statedIntakeFields(text);
+-  const position=inferProceduralPosition(text,stated.clientName||state.memoPrefill.clientName,stated.otherParty||state.memoPrefill.otherParty);
++  const position=inferProceduralPosition(text,stated.clientName||state.memoPrefill.clientName,stated.otherParty||state.memoPrefill.otherParty,true);
+   const unresolved=position.conflict||position.needsActor;
+-  const role=unresolved?"":stated.partyRole||position.partyRole||state.memoPrefill.partyRole;
++  const role=unresolved?"":stated.partyRole?memoPartyRole(stated.partyRole,position):position.partyRole||state.memoPrefill.partyRole;
+   const court=position.conflict?"":stated.court||position.court||state.court;
+   const parties=state.parties.map(p=>{
+     if (p.name && p.name===state.memoPrefill.clientName) return {...p,role};
+diff --git a/public/management/admin.js b/public/management/admin.js
+index 8e41e08..e2a97f6 100644
+--- a/public/management/admin.js
++++ b/public/management/admin.js
+@@ -31,6 +31,7 @@
+   const badge = (value, type) => `<span class="badge ${esc(type || (/failed|blocked|cancelled|disconnected/.test(value)?'error':/needs_|pending|unconfigured|untested/.test(value)?'warning':''))}">${esc(states[value] || value)}</span>`;
+   function memoFailureReason(memo) {
+     const hasOutput=memo.has_output===1||memo.has_output===true||Boolean(String(memo.output_text||'').trim());
++    if(!hasOutput&&(memo.has_checkpoint===1||memo.has_checkpoint===true||memo.generationCheckpoint))return {title:'نص أولي محفوظ للاسترداد — لم تكتمل الفحوص',explanation:'حُفظت نسخة خاصة من كتابة المحرك. لم تُعتمد كمذكرة مكتملة، ولم تُرسل أو تُصرف عليها الدفعة. بيانات الطلب الأصلية لم تتغير.',action:'افتح نسخة الاسترداد أسفل الطلب وراجع السبب والمرحلة قبل إعادة التوليد. وجود النص لا يثبت صحة أسانيده أو اكتمال الدفوع.'};
+     if(memo.status==='needs_review'&&!hasOutput){
+       if(memo.error_code==='source_review')return {title:'الأسانيد غير مكتملة — لا توجد مسودة',explanation:'الطلب محفوظ ولم تُسلّم مذكرة. لم تجتز الأسانيد مرحلة التحقق.',action:'راجع نتيجة البحث في المصدر المعتمد قبل إعادة التوليد.'};
+       if(memo.error_code==='defense_review'||memo.error_code==='document_review'||memo.error_code==='legal_route_review')return {title:'التحقق من المذكرة غير مكتمل — لا توجد مسودة',explanation:'الطلب محفوظ، لكن المسودة لم تجتز مراجعة الدفوع أو اكتمال المستند أو نوع القضية.',action:'راجع الوقائع والطلبات ومسار القضية قبل إعادة التوليد.'};
+@@ -232,6 +233,12 @@
+     const kinds={received:'استلام الطلب',before_tracking:'النسخة الموجودة قبل تفعيل التتبع',input_updated:'تعديل المدخلات',response_saved:'حفظ رد',status_updated:'تغير الحالة'};
+     return `<section class="record-section"><h3>ملف الطلب والردود</h3><p class="service-status">${esc(file.coverage)}</p>${file.entries.map(entry=>`<details><summary>${esc(kinds[entry.kind]||'نسخة محفوظة')} · ${date(entry.created_at)} · ${esc(states[entry.status]||entry.status)}</summary>${entry.error_code?`<p>رمز المتابعة: <bdi>${esc(entry.error_code)}</bdi></p>`:''}<h4>نسخة المدخلات</h4>${requestDetails(entry.input_json)}<h4>الرد المحفوظ</h4>${entry.output_text?`<article class="record-document record-prose" dir="rtl">${memoContent(entry.output_text)}</article>`:'<p>لم يحفظ نص رد في هذه المرحلة.</p>'}</details>`).join('')}${file.hasMore?'<p>تظهر أول ٥٠ نسخة هنا. تنزيل الملف يجمع جميع النسخ.</p>':''}</section>`;
+   }
++  function memoCheckpointNotice(memo) {
++    const checkpoint=memo.generationCheckpoint;
++    if(!checkpoint||checkpoint.verified!==false||!checkpoint.content)return '';
++    const content=checkpoint.content;
++    return `<section class="record-section" aria-label="نسخة استرداد غير معتمدة"><h3>نسخة استرداد أولية — غير معتمدة</h3><p class="banner warning">هذه نسخة كتابة أولية محفوظة للمكتب فقط، وليست المذكرة النهائية. لم يثبت اجتيازها فحوص المصادر والصفات والطلبات والدفوع. لا تُقدّم للمحكمة قبل مراجعتها.</p><p class="service-status">تاريخ الحفظ: ${date(checkpoint.savedAt)} · رمز المرحلة أو السبب: <bdi>${esc(memo.error_code||'غير محدد')}</bdi></p><details><summary>عرض النص الأولي المحفوظ</summary>${[['الوقائع',content.facts],['الأسباب والدفوع',content.grounds],['الطلبات',content.requests]].map(([title,text])=>`<h4>${title}</h4><article class="record-document record-prose" dir="rtl" lang="ar">${esc(text||'لم يُكتب نص لهذا القسم.')}</article>`).join('')}</details></section>`;
++  }
+   function renderReadyForms(){
+     content().innerHTML=heading()+`<div class="banner" role="status">${n(rows.length)} صيغ مفرغة للمراجعة دون بيانات قضايا. افتح الصيغة لمعاينتها؛ صحيفة الدعوى والاستئناف ومذكرة الدفاع تتيح إعداد قضية جديدة بنوعها الصحيح. الصيغ الخاصة لا تتحول تلقائياً إلى صحيفة عامة.</div>`+panel('الصيغ المصنفة',rows.length?`<div class="table-scroll" tabindex="0" role="region" aria-label="الصيغ الجاهزة"><table><thead><tr><th>الصيغة</th><th>التصنيف</th><th>الحالة</th><th>عرض</th></tr></thead><tbody>${rows.map(row=>`<tr><td><strong>${esc(row.title)}</strong><small>الإصدار ${n(row.version||1)} · ${n(row.fields.length)} حقلًا فارغًا${row.updateAvailable?' · تعديل مكتب محفوظ':''}</small></td><td>${esc(row.category)}</td><td>${badge(row.status,'warning')}</td><td><button type="button" data-ready-form="${esc(row.id)}">عرض الصيغة</button></td></tr>`).join('')}</tbody></table></div>`:empty('لا توجد صيغ محفوظة حالياً.'));
+   }
+@@ -376,7 +383,7 @@
+   }
+   function memoRecord(memo) {
+     const actions = `${memoRevisionControls(memo)}${canReviewMemos()?'<div class="actions"><button type="button" data-memo-file="true">تنزيل ملف الطلب والردود</button></div>':''}${manager?.role==='administrator'&&/^[A-Za-z0-9_-]+$/.test(memo.id)&&memo.status!=='running'?'<div class="actions"><button data-memo-generate="true">مراجعة البيانات وتوليد نسخة مستقلة</button></div>':''}`;
+-    return `<header class="record-heading"><h2 id="memo-detail-title" class="detail-title">${esc(memo.client_name || 'طلب مذكرة')}</h2><p class="detail-meta">آخر تعديل: ${date(memo.updated_at||memo.created_at)} · تاريخ الإنشاء: ${date(memo.created_at)}${memo.case_type?` · ${esc(memo.case_type)}`:''}</p><p class="detail-meta">صيغة المستند: ${memoDocumentLabel(memo)}</p>${badge(memo.status)}${actions?`<details class="memo-actions"><summary>إجراءات المذكرة</summary><div class="memo-actions-body">${actions}</div></details>`:''}</header><div class="record-scroll" tabindex="0" role="region" aria-label="تفاصيل الطلب والمذكرة">${memoFailureNotice(memo)}${memoContactDetails(memo)}<section class="record-section" aria-labelledby="record-input-title"><h3 id="record-input-title">بيانات الطلب</h3>${requestDetails(memo.input_json)}</section><section class="record-section" aria-labelledby="record-output-title"><h3 id="record-output-title">المذكرة المحفوظة</h3><article class="record-document record-prose" dir="rtl" lang="ar">${memoOCRNotice(memo.output_text)}${memoContent(memo.output_text)}</article></section>${memoProjectHistory(memo)}</div>`;
++    return `<header class="record-heading"><h2 id="memo-detail-title" class="detail-title">${esc(memo.client_name || 'طلب مذكرة')}</h2><p class="detail-meta">آخر تعديل: ${date(memo.updated_at||memo.created_at)} · تاريخ الإنشاء: ${date(memo.created_at)}${memo.case_type?` · ${esc(memo.case_type)}`:''}</p><p class="detail-meta">صيغة المستند: ${memoDocumentLabel(memo)}</p>${badge(memo.status)}${actions?`<details class="memo-actions"><summary>إجراءات المذكرة</summary><div class="memo-actions-body">${actions}</div></details>`:''}</header><div class="record-scroll" tabindex="0" role="region" aria-label="تفاصيل الطلب والمذكرة">${memoFailureNotice(memo)}${memoContactDetails(memo)}<section class="record-section" aria-labelledby="record-input-title"><h3 id="record-input-title">بيانات الطلب</h3>${requestDetails(memo.input_json)}</section><section class="record-section" aria-labelledby="record-output-title"><h3 id="record-output-title">المذكرة المحفوظة</h3><article class="record-document record-prose" dir="rtl" lang="ar">${memoOCRNotice(memo.output_text)}${memoContent(memo.output_text)}</article></section>${memoCheckpointNotice(memo)}${memoProjectHistory(memo)}</div>`;
+   }
+   async function openMemoGeneration(id, documentKind) {
+     if(manager?.role!=='administrator')throw Error('التوليد متاح للمسؤول فقط.');
+diff --git a/scripts/check-memo-core-preserved.mjs b/scripts/check-memo-core-preserved.mjs
+index fed44b1..d5d7b37 100644
+--- a/scripts/check-memo-core-preserved.mjs
++++ b/scripts/check-memo-core-preserved.mjs
+@@ -3,6 +3,8 @@ import {createHash} from 'node:crypto';
+ import {resolve,dirname} from 'node:path';
+ import {fileURLToPath} from 'node:url';
+ import ts from 'typescript';
++import {restoreAppealPosition} from './restore-appeal-position.mjs';
++import {restoreMemoRecovery} from './restore-memo-recovery.mjs';
+ const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
+ const digest=value=>createHash('sha256').update(value).digest('hex');
+ export function instructionDigest(source){
+@@ -33,6 +35,8 @@ export function checkMemoCore(){
+   const form=JSON.parse(readFileSync(resolve(root,'specs/125-document-request-classification/protected-classification.json'),'utf8'));
+   const menu=JSON.parse(readFileSync(resolve(root,'specs/125-document-request-classification/protected-intake-options.json'),'utf8'));
+   function originalTransport(file,source){
++    source=restoreMemoRecovery(file,source);
++    source=restoreAppealPosition(file,source);
+     const pending=JSON.parse(readFileSync(resolve(root,'specs/105-sequential-memo-review/protected-secondary-pending.json'),'utf8'));
+     for(const {before,after,count} of pending.files[file]||[]){
+       if(source.split(after).length-1!==count)throw Error('Unexpected scoped secondary retention edit: '+file);
+diff --git a/scripts/restore-appeal-position.mjs b/scripts/restore-appeal-position.mjs
+new file mode 100644
+index 0000000..14eedb0
+--- /dev/null
++++ b/scripts/restore-appeal-position.mjs
+@@ -0,0 +1,13 @@
++import {readFileSync} from 'node:fs';
++import {createHash} from 'node:crypto';
++const manifest=JSON.parse(readFileSync(new URL('../specs/125-document-request-classification/protected-appeal-position.json',import.meta.url),'utf8'));
++export function restoreAppealPosition(file,source){
++ const reviewed=manifest.files[file];
++ if(!reviewed)return source;
++ for(const {before,after,count} of reviewed.edits){
++  if(!after||source.split(after).length-1!==count)throw Error('Unexpected scoped appeal edit: '+file);
++  source=source.split(after).join(before);
++ }
++ if(createHash('sha256').update(source).digest('hex')!==reviewed.originalSha256)throw Error('Unreviewed source outside the appeal correction: '+file);
++ return source;
++}
+diff --git a/scripts/restore-memo-recovery.mjs b/scripts/restore-memo-recovery.mjs
+new file mode 100644
+index 0000000..81063df
+--- /dev/null
++++ b/scripts/restore-memo-recovery.mjs
+@@ -0,0 +1,14 @@
++import {readFileSync} from 'node:fs';
++import {createHash} from 'node:crypto';
++const manifest=JSON.parse(readFileSync(new URL('../specs/126-memo-pipeline-recovery/protected-recovery.json',import.meta.url),'utf8'));
++const hash=value=>createHash('sha256').update(value).digest('hex');
++export function restoreMemoRecovery(file,source){
++ const entry=manifest.files[file];if(!entry)return source;
++ if(hash(source)!==entry.reviewedSha256)throw Error('Unreviewed recovery edit: '+file);
++ for(const edit of entry.edits){
++  if(source.split(edit.after).length-1!==edit.count)throw Error('Recovery scope mismatch: '+file);
++  source=source.split(edit.after).join(edit.before);
++ }
++ if(hash(source)!==entry.baseSha256)throw Error('Recovery did not restore protected source: '+file);
++ return source;
++}
+diff --git a/specs/125-document-request-classification/plan.md b/specs/125-document-request-classification/plan.md
+index 0151799..96183c5 100644
+--- a/specs/125-document-request-classification/plan.md
++++ b/specs/125-document-request-classification/plan.md
+@@ -5,3 +5,7 @@
+ وسّع مصنف الوقائع القائم، لا تستحدث مصنفاً ثانياً. افصل التخصص عن المرحلة والصيغة، وافحص تعارض الوقائع مع نوعٍ مختار قبل التوليد. أبقِ إشارات الجنحة والجناية والقطاع العام رهناً بالوصف الحالي وعدم التعارض.
+ 
+ أعد استخدام قاموس صيغ المستند وأسماء المحاكم. مرر الاختيارات الاختيارية للمساعد بشكل منفصل عن الوقائع والذاكرة، وللمحرك في الحقول الحالية دون تغيير قاعدة البيانات. افحص تعارض المحكمة والموضوع قبل الإقرار والتوليد؛ يبقى اعتماد الاختصاص مشروطاً بمراجعة المصادر كما كان.
++
++## تصحيح الاستئناف
++
++وسّع محلل الصفة المشترك بخيار سياق إعداد المستند؛ التحليل التاريخي الافتراضي يبقى كما هو. مرر السياق إلى المقابلة والتحضير والتحقق وشاشة المراجعة. صحح الصفة المنقولة فقط إذا طابقت الصفة الأصلية المستنتجة وكان صاحب الإجراء واضحاً. أصلح مطابقة الصيغة المؤنثة للمستأنف ضده في المحلل والمسار والقالب. لا تغيير لواجهة API أو التخزين أو المصادر. البديل المرفوض: تحويل كل ذكر للاستئناف إلى صحيفة؛ سيقلب مذكرات الرد والأمثلة السابقة إلى طعون جديدة. لا يلزم بحث قانوني خارجي أو قاعدة قانونية جديدة لهذا التصحيح البرمجي.
+diff --git a/specs/125-document-request-classification/protected-appeal-position.json b/specs/125-document-request-classification/protected-appeal-position.json
+new file mode 100644
+index 0000000..aa938f2
+--- /dev/null
++++ b/specs/125-document-request-classification/protected-appeal-position.json
+@@ -0,0 +1,141 @@
++{
++  "revision": "appeal-drafting-position-20261207",
++  "scope": "Exact reviewed appeal-role edits only. Original source snapshots and the earlier memo baseline hashes remain mandatory.",
++  "files": {
++    "lib/procedural-position.ts": {
++      "originalSha256": "20aa51d35e1e1e1b22b85a8949672348877ef588ad1a335d137937f7e726ad57",
++      "edits": [
++        {
++          "before": "  evidence: string[]; conflict: boolean; needsActor: boolean;\n",
++          "after": "  evidence: string[]; conflict: boolean; needsActor: boolean; intendedAppeal?: boolean;\n",
++          "count": 1
++        },
++        {
++          "before": "  [/^(?:ال)?مستانف ضدها/,\"مستأنف ضدها\"], [/^(?:ال)?مستانف ضده/,\"مستأنف ضده\"],\n",
++          "after": "  [/^(?:ال)?مستانف(?:ه)? ضدها/,\"مستأنف ضدها\"], [/^(?:ال)?مستانف(?:ه)? ضده/,\"مستأنف ضده\"],\n",
++          "count": 1
++        },
++        {
++          "before": "export function inferProceduralPosition(text: string, clientName = \"\", otherParty = \"\"): ProceduralPosition {\n",
++          "after": "export function inferProceduralPosition(text: string, clientName = \"\", otherParty = \"\", forDraft = false): ProceduralPosition {\n",
++          "count": 1
++        },
++        {
++          "before": "    const selfPattern = new RegExp(`(?:^|[\\\\s.؛])(?:انا|انني|موكلي|موكلتي)\\\\s+${escaped}\\\\s*[،,:：-]?\\\\s*((?:ال)?(?:مدعي?\\\\s+عليها|مدعي?\\\\s+عليه|مدعيه|مدعي?|متهمه|متهم|مستانف\\\\s+ضدها|مستانف\\\\s+ضده|مستانفه|مستانف|مطعون\\\\s+ضدها|مطعون\\\\s+ضده|طاعنه|طاعن))(?=$|[\\\\s،؛.!?])`, \"gu\");\n",
++          "after": "    const selfPattern = new RegExp(`(?:^|[\\\\s.؛])(?:انا|انني|موكلي|موكلتي)\\\\s+${escaped}\\\\s*[،,:：-]?\\\\s*((?:ال)?(?:مدعي?\\\\s+عليها|مدعي?\\\\s+عليه|مدعيه|مدعي?|متهمه|متهم|مستانف(?:ه)?\\\\s+ضدها|مستانف(?:ه)?\\\\s+ضده|مستانفه|مستانف|مطعون\\\\s+ضدها|مطعون\\\\s+ضده|طاعنه|طاعن))(?=$|[\\\\s،؛.!?])`, \"gu\");\n",
++          "count": 1
++        },
++        {
++          "before": "  const actions: Array<{level:Level;side:\"self\"|\"opponent\";raw:string}> = [];\n",
++          "after": "  const actions: Array<{level:Level;side:\"self\"|\"opponent\";raw:string;intended?:boolean}> = [];\n",
++          "count": 1
++        },
++        {
++          "before": "",
++          "after": "    // A requested document establishes its intended side, never an actual filing.\n    const unquoted=s.replace(/«[^»]*»|“[^”]*”|\"[^\"\\n]*\"/gu,\" \");\n    if (forDraft && !/^(?:هل|كيف|ما |مثال|قال |ذكر الخصم)/u.test(unquoted)) {\n      const prefix=\"(?:اريد|ارغب(?: في)?|ابي|ابغي|اود|اطلب|نطلب)\\\\s+(?:ان\\\\s+)?(?:(?:اعداد|كتابه|رفع|تقديم|صياغه|تجهيز)\\\\s+)?|(?:اعد|اكتب|جهز|صغ)\\\\s+(?:لي\\\\s+)?\";\n      const filing=new RegExp(`(?:^|\\\\s)و?(?:${prefix})(?:صحيفه\\\\s+)?(?:ال)?(?:استينافا?|استانف)(?=$|\\\\s)`,\"u\").exec(unquoted);\n      const reply=new RegExp(`(?:^|\\\\s)و?(?:${prefix})(?:مذكره\\\\s+)?(?:للرد|الرد|رد|دفاع|تعقيب)\\\\s+علي\\\\s+(?:صحيفه\\\\s+)?استيناف\\\\s+(?:الخصم|خصمي|الطرف الاخر)(?=$|\\\\s)`,\"u\").exec(unquoted);\n      const filingTail=filing?unquoted.slice(filing.index+filing[0].length).trim():\"\";\n      const intendedFiling=filing&&!/^(?:الخصم|خصمي|الطرف الاخر|العمل|النشاط|المفاوضات)(?=$|\\s)/u.test(filingTail)?filing:null;\n      const intent=intendedFiling||reply;\n      if(intent&&!negated(unquoted,intent.index+intent[0].search(/\\S/u))) {actions.push({level:\"appeal\",side:intendedFiling?\"self\":\"opponent\",raw,intended:true});addEvidence(raw);}\n    }\n",
++          "count": 1
++        },
++        {
++          "before": "  return { partyRole:conflict?\"\":partyRole,originalRole,courtCircuit:forum.conflict?\"\":forum.courtCircuit||(administrative?\"الدائرة الإدارية\":\"\"),specialization:administrative?\"administrative\":\"unknown\",court:level===\"unknown\"||conflict||forum.conflict?\"\":actions.length?courts[level]:forum.court||statedCourt||courts[level],level,evidence:evidence.slice(-4),conflict,needsActor:!conflict&&(level===\"appeal\"||level===\"cassation\")&&!partyRole };\n",
++          "after": "  return { partyRole:conflict?\"\":partyRole,originalRole,courtCircuit:forum.conflict?\"\":forum.courtCircuit||(administrative?\"الدائرة الإدارية\":\"\"),specialization:administrative?\"administrative\":\"unknown\",court:level===\"unknown\"||conflict||forum.conflict?\"\":actions.length?courts[level]:forum.court||statedCourt||courts[level],level,evidence:evidence.slice(-4),conflict,needsActor:!conflict&&(level===\"appeal\"||level===\"cassation\")&&!partyRole,intendedAppeal:level===\"appeal\"&&current.length>0&&current.every(action=>action.intended) };\n}\n\n/** Upgrade only a carried original role, not a reviewed opposing current role. */\nexport function memoPartyRole(stated: string, position: ProceduralPosition) {\n  return !position.conflict&&!position.needsActor&&position.partyRole&&position.originalRole&&normalize(stated)===normalize(position.originalRole)\n    ? position.partyRole : stated||position.partyRole;\n",
++          "count": 1
++        },
++        {
++          "before": "  const position=inferProceduralPosition(text,stated.clientName||state.memoPrefill.clientName,stated.otherParty||state.memoPrefill.otherParty);\n",
++          "after": "  const position=inferProceduralPosition(text,stated.clientName||state.memoPrefill.clientName,stated.otherParty||state.memoPrefill.otherParty,true);\n",
++          "count": 1
++        },
++        {
++          "before": "  const role=unresolved?\"\":stated.partyRole||position.partyRole||state.memoPrefill.partyRole;\n",
++          "after": "  const role=unresolved?\"\":stated.partyRole?memoPartyRole(stated.partyRole,position):position.partyRole||state.memoPrefill.partyRole;\n",
++          "count": 1
++        }
++      ]
++    },
++    "lib/memo-input.ts": {
++      "originalSha256": "053f895a06ae12d9ff0884f5d5ff96ed46085db360afa9d9e62e540a35bd22f9",
++      "edits": [
++        {
++          "before": "import { currentIntakeForum, intakeCourtDisagrees, inferProceduralPosition, inspectMatterType, statedIntakeFields, matterTypeDisagrees, criminalGradeDisagrees, refineMatterType } from \"@/lib/procedural-position\";\n",
++          "after": "import { currentIntakeForum, intakeCourtDisagrees, inferProceduralPosition, memoPartyRole, inspectMatterType, statedIntakeFields, matterTypeDisagrees, criminalGradeDisagrees, refineMatterType } from \"@/lib/procedural-position\";\n",
++          "count": 1
++        },
++        {
++          "before": "    const procedure = inferProceduralPosition(facts + \"\\n\" + requests, clientName, otherParty);\n",
++          "after": "    const procedure = inferProceduralPosition(facts + \"\\n\" + requests, clientName, otherParty,true);\n",
++          "count": 1
++        },
++        {
++          "before": "    const partyRole = cleanString(raw.partyRole || procedure.partyRole, \"الصفة\", { min: 2, max: 120 });\n",
++          "after": "    const partyRole = cleanString(memoPartyRole(typeof raw.partyRole===\"string\"?raw.partyRole:\"\",procedure), \"الصفة\", { min: 2, max: 120 });\n",
++          "count": 1
++        }
++      ]
++    },
++    "lib/memo-preparation.ts": {
++      "originalSha256": "7672fb499cd8ef3fbea8def38d875f12a9b6aba51aae5fa0616c6d84ff508127",
++      "edits": [
++        {
++          "before": "import { currentIntakeForum, intakeCourtDisagrees, inferProceduralPosition, inspectMatterType, matterTypeDisagrees, criminalGradeDisagrees, refineMatterType, statedIntakeFields } from \"./procedural-position\";\n",
++          "after": "import { currentIntakeForum, intakeCourtDisagrees, inferProceduralPosition, memoPartyRole, inspectMatterType, matterTypeDisagrees, criminalGradeDisagrees, refineMatterType, statedIntakeFields } from \"./procedural-position\";\n",
++          "count": 1
++        },
++        {
++          "before": "  const position = inferProceduralPosition(`${text(input.facts)}\\n${text(input.requests)}`, text(input.clientName), text(input.otherParty));\n  if (!position.conflict && !position.needsActor && !present(input.partyRole) && position.partyRole) input.partyRole=position.partyRole;\n",
++          "after": "  const position = inferProceduralPosition(`${text(input.facts)}\\n${text(input.requests)}`, text(input.clientName), text(input.otherParty),true);\n  if (!position.conflict && !position.needsActor) input.partyRole=memoPartyRole(present(input.partyRole)?text(input.partyRole):\"\",position);\n",
++          "count": 1
++        }
++      ]
++    },
++    "lib/memo-journey.ts": {
++      "originalSha256": "1d4cfdd5b8de4ac01e6b5a158ce695129d2d2cf551c79377e95e9a3f16ad7c4e",
++      "edits": [
++        {
++          "before": "import { inferProceduralPosition } from \"./procedural-position\";\n",
++          "after": "import { inferProceduralPosition, memoPartyRole } from \"./procedural-position\";\n",
++          "count": 1
++        },
++        {
++          "before": "  const position = inferProceduralPosition(`${fields.facts || \"\"}\\n${fields.requests || \"\"}`, fields.clientName, fields.otherParty);\n",
++          "after": "  const position = inferProceduralPosition(`${fields.facts || \"\"}\\n${fields.requests || \"\"}`, fields.clientName, fields.otherParty,true);\n",
++          "count": 1
++        },
++        {
++          "before": "    if (!next[key] || next[key] === previous[key]) {\n",
++          "after": "    if (!next[key] || next[key] === previous[key] || key===\"partyRole\"&&memoPartyRole(next[key],position)!==next[key]) {\n",
++          "count": 1
++        }
++      ]
++    },
++    "lib/legal-drafting-routes.ts": {
++      "originalSha256": "d5e508a65cf2ae828134eaa7d99704e68b9823a8aff334af0db94f77ac816252",
++      "edits": [
++        {
++          "before": " if(/مستانف ضد|respondent/.test(s))return \"respondent\";\n",
++          "after": " if(/مستانف(?:ه)? ضد|respondent/.test(s))return \"respondent\";\n",
++          "count": 1
++        }
++      ]
++    },
++    "lib/pleading-document.ts": {
++      "originalSha256": "c489ceb320b9ef501b3f2261c79fea7961b71cc944a2250e0e6f2d4eb99811c7",
++      "edits": [
++        {
++          "before": "  if (/مستانف ضد|مدعي عليه|متهم|تمييز|نياب|جنح|جنايات/.test(`${role} ${court}`)) return \"memorandum\";\n",
++          "after": "  if (/مستانف(?:ه)? ضد|مدعي عليه|متهم|تمييز|نياب|جنح|جنايات/.test(`${role} ${court}`)) return \"memorandum\";\n",
++          "count": 1
++        }
++      ]
++    },
++    "lib/openai.ts": {
++      "originalSha256": "a0197ceb26f71b265bd0aea0e58a37284bbccd5861c703e25aa7ce54c8b7cd07",
++      "edits": [
++        {
++          "before": "  const position = inferProceduralPosition(text, analysis.clientName, analysis.otherParty);\n",
++          "after": "  const position = inferProceduralPosition(text, analysis.clientName, analysis.otherParty,true);\n",
++          "count": 1
++        }
++      ]
++    }
++  }
++}
+diff --git a/specs/125-document-request-classification/spec.md b/specs/125-document-request-classification/spec.md
+index cb82b80..7f5c292 100644
+--- a/specs/125-document-request-classification/spec.md
++++ b/specs/125-document-request-classification/spec.md
+@@ -22,3 +22,11 @@
+ - ق١١: يحلل النظام كل حقل لم يُحدد من الوقائع الفعلية أو ورقة القضية. يميز المحكمة الحالية عن مصدر الحكم السابق، ولا يختلق اسم دائرة أو رقمها.
+ - ق١٢: تُنقل الاختيارات الحالية مع الطلب الصوتي والنصي، وعند المتابعة الصريحة من المساعد إلى المذكرة. بداية قضية جديدة تمحو اختيارات السابقة. اختلاف الاختيار مع الوقائع الحالية يظهر للمراجعة دون تلقين مرجع أو اعتماد الاختصاص.
+ - القبول: مدخل كامل بلا اختيار، اختيار ناقص، تغيير إلى تلقائي، تعارض محكمة ووقائع، حكم سابق، وعدم كفاية بيانات الدائرة، دون إجراء دفع أو رسالة أو معالجة قضية فعلية.
++
++## تصحيح فهم الاستئناف — 2026-12-07
++
++- ق١٣: طلب إعداد صحيفة استئناف للموكل يحدد صفته في المستند المطلوب دون الادعاء بأن الطعن قُيد فعلاً. تبقى الصفة أمام أول درجة منفصلة، ولا يثبت الاختصاص أو القبول أو الميعاد من التصنيف.
++- ق١٤: طلب الرد على استئناف الخصم لا ينشئ صحيفة طعن باسم الموكل. صيغة المستأنفة ضدها تصنف كطرف يرد على الطعن، لا كمستأنفة.
++- ق١٥: إذا بقي حقل الصفة على الصفة الأصلية نفسها مع وضوح صاحب الطعن، يتسق التحضير والتحقق والعرض مع الصفة الحالية. لا يستبدل تصحيح يدوي بصفة حالية مخالفة دون مراجعة التعارض.
++- ق١٦: النفي، الأسئلة، الاقتباس، مجرد اختيار قالب، والأمثلة من قضية أخرى لا تثبت صاحب الطعن. الاستئناف المقابل أو غياب صاحبه يبقى للمراجعة؛ لا تُختلق واقعة قيد أو تاريخ أو طلب.
++- القبول: حالات اصطناعية لطلب صحيفة استئناف، والرد على استئناف الخصم، والمستأنفة ضدها، والصفة الأصلية المنقولة، والتعارض والنفي والاقتباس، مع بقاء فحص المصادر والحفظ والدفع دون تجاوز.
+diff --git a/specs/125-document-request-classification/tasks.md b/specs/125-document-request-classification/tasks.md
+index 6a3062d..8a196a8 100644
+--- a/specs/125-document-request-classification/tasks.md
++++ b/specs/125-document-request-classification/tasks.md
+@@ -1,5 +1,11 @@
+ # المهام
+ 
++## تصحيح الاستئناف — 2026-12-07
++- [x] A01 إثبات الخلل باختبارات اصطناعية في التحضير والتحقق والتسليم قبل تعديل المحلل (ق١٣–ق١٦): فشلت أربع حالات دلالية قبل الإصلاح.
++- [x] A02 تطبيق فهم الطلب الحالي وفصل الصفة الأصلية والمؤنثة عن صاحب الطعن (ق١٣–ق١٥).
++- [x] A03 اختبار القالب وأسباب الاعتراض وعدم تجاوز النفي أو نقص المصادر أو المواعيد (ق١٦): 97 فحصاً مرتبطاً و24 فحصاً للتحضير/الاستقبال، دون استدعاء مزود مدفوع.
++- [ ] A04 تشغيل الفحوص والبناء، ثم توثيق النشر والتحقق وحدوده دون طلبات قضائية حقيقية.
++
+ - [x] اختبارات انحدار مصطنعة للصيغ وتعارضها.
+ - [x] طبّق القواعد المشتركة على طلب البوت، والتسليم والتحقق الخادمي قبل التوليد (ق١، ق٢).
+ - [x] اعرض الصيغة والتعارض في مكتبة الطلبات (ق٣).
+diff --git a/specs/126-memo-pipeline-recovery/plan.md b/specs/126-memo-pipeline-recovery/plan.md
+new file mode 100644
+index 0000000..05e9ffc
+--- /dev/null
++++ b/specs/126-memo-pipeline-recovery/plan.md
+@@ -0,0 +1,9 @@
++# Plan
++
++Use the existing encrypted `management_vault` for one primary recovery candidate per request; no schema migration and no public candidate output. Guard its insert against inactive requests and human output. Return its clearly unverified content only from the authenticated manager-detail path. Keep canonical output and legal checks unchanged.
++
++Extract bounded secondary-review state into a small testable helper. Run Meta after local source and quality correction, not before every correction. Rerun every mandatory gate on Meta's returned candidate. Keep an exact fingerprint and invalidate completion if a later model correction changes the reviewed candidate. Reserve time for mandatory checks. Record safe stage codes on active requests; distinguish checkpoint retention from approved/screened draft retention in error responses. Defer existing Gmail side effects using the supported Worker lifetime, not detached promises.
++
++Alternatives rejected: saving raw text as a final `output_text` would bypass legal gates and trigger mail; disabling Meta or source checks would mask errors; raising timeouts alone would prolong hangs. Private encrypted checkpoints cost storage and do not themselves make the candidate legally usable.
++
++Validation: synthetic SQLite/VM fixtures and mocked transports only, relevant regression suites, core-preservation reversible scoped manifest, full verified build. Publish native backend only if gates pass; identify the separate GitHub public frontend as a separate deployment boundary.
+diff --git a/specs/126-memo-pipeline-recovery/protected-recovery.json b/specs/126-memo-pipeline-recovery/protected-recovery.json
+new file mode 100644
+index 0000000..6e679bf
+--- /dev/null
++++ b/specs/126-memo-pipeline-recovery/protected-recovery.json
+@@ -0,0 +1,78 @@
++{
++  "baseCommit": "6f82d241dda9bb5bdf7192bd3e82104e610f1dd0",
++  "purpose": "Private recovery checkpoint and bounded secondary review; no legal gate or model instruction changes",
++  "files": {
++    "app/api/legal/memo/route.ts": {
++      "baseSha256": "0df56ef0a7faac5986e3c70f86e03aa2ab1a6ada9abb2370b86b487dfa7b8106",
++      "reviewedSha256": "70b8e20f78f3a7815c7ab6e64e8567582336b6e353380694f80994959ba1f8e5",
++      "edits": [
++        {
++          "before": "import { requireMemoUserOrGuest } from \"@/lib/public-auth\";\nimport { enforceUserServiceLimit, recordServiceActivity } from \"@/lib/service-records\";\nimport { startMemoRequest, finishMemoRequest } from \"@/lib/memo-requests\";\nimport { requireServiceEnabled } from \"@/lib/service-settings\";\nimport { reviewLegalCitations, citationFailureMessage, memoControlRevision } from \"@/lib/legal-citation-review\";\nimport { officialVerificationSummary } from \"@/lib/official-legislation\";\n",
++          "after": "import { requireMemoUserOrGuest } from \"@/lib/public-auth\";\nimport { enforceUserServiceLimit, recordServiceActivity } from \"@/lib/service-records\";\nimport { startMemoRequest, finishMemoRequest } from \"@/lib/memo-requests\";\nimport { saveMemoCheckpoint, markMemoStage } from \"@/lib/memo-pipeline-recovery\";\nimport { createMemoSecondarySession } from \"@/lib/memo-secondary-session\";\nimport { requireServiceEnabled } from \"@/lib/service-settings\";\nimport { reviewLegalCitations, citationFailureMessage, memoControlRevision } from \"@/lib/legal-citation-review\";\nimport { officialVerificationSummary } from \"@/lib/official-legislation\";\n",
++          "count": 1
++        },
++        {
++          "before": "\nexport async function POST(request: Request) {\n  let managementRequestId = \"\";\n  let paymentLease: PaymentLease | undefined;\n  let draftingInstructions = \"\";\n  let requestStage = \"access\";\n",
++          "after": "\nexport async function POST(request: Request) {\n  let managementRequestId = \"\";\n  let checkpointSaved = false;\n  let paymentLease: PaymentLease | undefined;\n  let draftingInstructions = \"\";\n  let requestStage = \"access\";\n",
++          "count": 1
++        },
++        {
++          "before": "  try {\n    assertSameOrigin(request);\n    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(240_000)]);\n    const generateText = (options: Parameters<typeof modelGenerateText>[0]) => {\n      signal.throwIfAborted();\n      return modelGenerateText({ ...options, primaryProvider: \"openai\", instructions:`${options.instructions}\\n${pleadingAuthorityInstructions}\\n${projectContextInstructions}\\n${draftingInstructions}`, signal });\n    };\n    const management = managementGenerationContext(request);\n",
++          "after": "  try {\n    assertSameOrigin(request);\n    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(240_000)]);\n    const generateText = async (options: Parameters<typeof modelGenerateText>[0]) => {\n      signal.throwIfAborted();\n      if (managementRequestId) await markMemoStage(managementRequestId, requestStage);\n      return modelGenerateText({ ...options, primaryProvider: \"openai\", instructions:`${options.instructions}\\n${pleadingAuthorityInstructions}\\n${projectContextInstructions}\\n${draftingInstructions}`, signal });\n    };\n    const management = managementGenerationContext(request);\n",
++          "count": 1
++        },
++        {
++          "before": "      report(\"blocked\", reasonCodes[0] || \"source_review\");\n      return privateJson({requestId:managementRequestId,error:\"لم تكتمل مراجعة أسانيد الدفوع ونصوص المواد. احتُفظ ببياناتك للمراجعة؛ لن تُسلّم مذكرة ناقصة.\",stage:\"source_review\",issues:[...new Set(reasonCodes)]},422);\n    }\n    let secondaryReview: { status: \"completed\"; model: string } | { status: \"pending\"; code: string } | undefined;\n    let primaryMemoInput = \"\";\n    async function reviewCandidate(content: PleadingContent): Promise<PleadingContent> {\n      signal.throwIfAborted();\n      // Secondary unavailability is not primary failure. Preserve this exact\n      // candidate for every mandatory gate; never pretend Meta reviewed it.\n      if (secondaryReview?.status === \"pending\") return content;\n      advance(\"meta_review\");\n      try {\n        const second = await reviewMetaMemo({ primaryInput: primaryMemoInput, originalInput: memoInput,\n          openaiDraft: content, primaryProvider, casePlan: checkedPlan, sources: formatEvidence(evidence) }, signal);\n        secondaryReview = { status: \"completed\", model: second.model };\n        console.info(\"Memo secondary review completed\", { requestId: managementRequestId, revision: sequentialMemoRevision });\n        return second.content;\n      } catch (error) {\n        signal.throwIfAborted();\n        if (!(error instanceof MetaMemoReviewError)) throw error;\n        secondaryReview = { status: \"pending\", code: error.code };\n        console.warn(\"Memo secondary review pending\", { requestId: managementRequestId, code: error.code });\n        return content;\n      } finally {\n        advance(\"source_review\");\n      }\n    }\n    async function finish(content: PleadingContent, qualityRetried = false): Promise<Response> {\n      content = await reviewCandidate(content);\n      const cleanProse=(text:string)=>preserveLegalQuotes(text,prose=>correctLegalProse(stripInternalMemoLanguage(removeDelegatedResearch(prose)),[clientName,otherParty,allParties]));\n      // Clean model prose before adding source-owned identity/text. Cleaning\n      // a prose fragment after a protected quote could erase its adjacent\n      // article identity or marker and strand otherwise exact legal wording.\n      content={...content,grounds:cleanProse(content.grounds),requests:cleanProse(content.requests)};\n      content=prepareBoundDraft(content,memoInput,evidence);\n      let citationReview=reviewLegalCitations(`${content.grounds}\\n${content.requests}`,evidence,{requireJudgmentAnalogy:true,courtDocument:true,requireArticleText:true});\n      let missingStatutes=missingPlannedStatutoryCitations(checkedPlan,evidence,content.grounds);\n      let missingJudgments=missingPlannedJudgmentCitations(checkedPlan,evidence,content.grounds);\n",
++          "after": "      report(\"blocked\", reasonCodes[0] || \"source_review\");\n      return privateJson({requestId:managementRequestId,error:\"لم تكتمل مراجعة أسانيد الدفوع ونصوص المواد. احتُفظ ببياناتك للمراجعة؛ لن تُسلّم مذكرة ناقصة.\",stage:\"source_review\",issues:[...new Set(reasonCodes)]},422);\n    }\n    let primaryMemoInput = \"\";\n    let screenedSecondaryContent = \"\";\n    const candidateFingerprint = (content: PleadingContent) => JSON.stringify({ facts: content.facts, grounds: content.grounds, requests: content.requests, fields: content.fields });\n    const secondarySession = createMemoSecondarySession({\n      remainingMs: () => 240_000 - (performance.now() - startedAt),\n      isReviewError: error => error instanceof MetaMemoReviewError,\n      review: async content => {\n        await markMemoStage(managementRequestId, \"meta_review\");\n        return reviewMetaMemo({ primaryInput: primaryMemoInput, originalInput: memoInput,\n          openaiDraft: content, primaryProvider, casePlan: checkedPlan, sources: formatEvidence(evidence) }, signal);\n      },\n    });\n    async function reviewCandidate(content: PleadingContent): Promise<PleadingContent> {\n      signal.throwIfAborted();\n      // Secondary unavailability is not primary failure. Preserve this exact\n      // candidate for every mandatory gate; never pretend Meta reviewed it.\n      advance(\"meta_review\");\n      try {\n        const reviewed = await secondarySession.review(content);\n        signal.throwIfAborted();\n        const state = secondarySession.state();\n        console.info(\"Memo secondary review state\", { requestId: managementRequestId, status: state?.status, ...(state?.status === \"pending\" ? { code: state.code } : {}), revision: sequentialMemoRevision });\n        return reviewed;\n      } finally {\n        advance(\"source_review\");\n      }\n    }\n    async function finish(content: PleadingContent, qualityRetried = false, secondaryApplied = false): Promise<Response> {\n      const cleanProse=(text:string)=>preserveLegalQuotes(text,prose=>correctLegalProse(stripInternalMemoLanguage(removeDelegatedResearch(prose)),[clientName,otherParty,allParties]));\n      // Clean model prose before adding source-owned identity/text. Cleaning\n      // a prose fragment after a protected quote could erase its adjacent\n      // article identity or marker and strand otherwise exact legal wording.\n      content={...content,grounds:cleanProse(content.grounds),requests:cleanProse(content.requests)};\n      content=prepareBoundDraft(content,memoInput,evidence);\n      if (secondaryApplied && !screenedSecondaryContent) screenedSecondaryContent = candidateFingerprint(content);\n      let citationReview=reviewLegalCitations(`${content.grounds}\\n${content.requests}`,evidence,{requireJudgmentAnalogy:true,courtDocument:true,requireArticleText:true});\n      let missingStatutes=missingPlannedStatutoryCitations(checkedPlan,evidence,content.grounds);\n      let missingJudgments=missingPlannedJudgmentCitations(checkedPlan,evidence,content.grounds);\n",
++          "count": 1
++        },
++        {
++          "before": "        });\n        const parsed=JSON.parse(corrected);\n        if(typeof parsed.grounds!==\"string\") throw new RequestError(citationFailureMessage,422);\n        const amended = await reviewCandidate({...content,grounds:parsed.grounds});\n        content=prepareBoundDraft({...amended,grounds:cleanProse(amended.grounds),requests:cleanProse(amended.requests)},memoInput,evidence);\n\n        citationReview=reviewLegalCitations(`${content.grounds}\\n${content.requests}`,evidence,{requireJudgmentAnalogy:true,courtDocument:true,requireArticleText:true});\n",
++          "after": "        });\n        const parsed=JSON.parse(corrected);\n        if(typeof parsed.grounds!==\"string\") throw new RequestError(citationFailureMessage,422);\n        const amended = {...content,grounds:parsed.grounds};\n        content=prepareBoundDraft({...amended,grounds:cleanProse(amended.grounds),requests:cleanProse(amended.requests)},memoInput,evidence);\n\n        citationReview=reviewLegalCitations(`${content.grounds}\\n${content.requests}`,evidence,{requireJudgmentAnalogy:true,courtDocument:true,requireArticleText:true});\n",
++          "count": 1
++        },
++        {
++          "before": "      // A locally rejected candidate cannot be delivered. Repair it before\n      // paying for its remote audit, then run every gate on the revision.\n      if (!qualityRetried && localQualityFailed && content.grounds.trim()) return reviseCandidate(null);\n      let caseAudit = null;\n      {\n          advance(\"defense_review\");\n",
++          "after": "      // A locally rejected candidate cannot be delivered. Repair it before\n      // paying for its remote audit, then run every gate on the revision.\n      if (!qualityRetried && localQualityFailed && content.grounds.trim()) return reviseCandidate(null);\n      // Review the locally corrected candidate once, then rerun all mandatory\n      // gates on Meta's edits before the independent audit or canonical save.\n      if (!secondaryApplied) {\n        const reviewed = await reviewCandidate(content);\n        if (secondarySession.state()?.status === \"completed\") return finish(reviewed, qualityRetried, true);\n      }\n      if (secondaryApplied) {\n        // Compare after the same deterministic cleanup and source decoration.\n        // An unchanged correction retains its review; changed prose does not.\n        const fingerprint = candidateFingerprint(content);\n        if (screenedSecondaryContent && screenedSecondaryContent !== fingerprint) secondarySession.invalidate();\n        screenedSecondaryContent ||= fingerprint;\n      }\n      let caseAudit = null;\n      {\n          advance(\"defense_review\");\n",
++          "count": 1
++        },
++        {
++          "before": "          const reviewDraftSaved = contentReview.ok && routeReview.ok && substanceReview?.ok !== false && finalCitations.ok && evidence.length > 0\n            && /【\\s*م\\d+\\s*】|\\[\\s*م\\d+\\s*\\]/u.test(content.grounds) && standaloneGrounds.replace(/\\s/gu,\"\").length >= 120;\n          const reviewDraft = reviewDraftSaved ? pleadingText(buildPleadingDocument(template.info,template.definition,kind,memoInput,content,referenceStyle.memorandumTitle)) : \"\";\n          await finishMemoRequest(managementRequestId,\"needs_review\",reviewDraft,\"defense_review\");\n          report(\"blocked\", \"defense_review\");\n          return privateJson({requestId:managementRequestId,error:reviewDraftSaved?\"حُفظت مسودة المذكرة للمراجعة في لوحة التحكم. لم تكتمل مراجعة اتساق الدفوع والوقائع؛ لم تُعتمد المسودة ولم يُصرف استحقاق الدفع.\":\"لم تكتمل مراجعة اتساق الدفوع والوقائع. احتفظ ببياناتك وأعد المحاولة.\",stage:\"defense_review\",reviewDraftSaved},422);\n        }\n",
++          "after": "          const reviewDraftSaved = contentReview.ok && routeReview.ok && substanceReview?.ok !== false && finalCitations.ok && evidence.length > 0\n            && /【\\s*م\\d+\\s*】|\\[\\s*م\\d+\\s*\\]/u.test(content.grounds) && standaloneGrounds.replace(/\\s/gu,\"\").length >= 120;\n          const reviewDraft = reviewDraftSaved ? pleadingText(buildPleadingDocument(template.info,template.definition,kind,memoInput,content,referenceStyle.memorandumTitle)) : \"\";\n          const retained = await finishMemoRequest(managementRequestId,\"needs_review\",reviewDraft,\"defense_review\");\n          if (reviewDraftSaved && retained === false) throw new RequestError(\"لم تُحفظ مسودة المراجعة؛ قد توجد نسخة أحدث. نسخة الاسترداد وبيانات الطلب باقية، راجع السجل قبل إعادة المحاولة.\",409);\n          report(\"blocked\", \"defense_review\");\n          return privateJson({requestId:managementRequestId,error:reviewDraftSaved?\"حُفظت مسودة المذكرة للمراجعة في لوحة التحكم. لم تكتمل مراجعة اتساق الدفوع والوقائع؛ لم تُعتمد المسودة ولم يُصرف استحقاق الدفع.\":\"لم تكتمل مراجعة اتساق الدفوع والوقائع. احتفظ ببياناتك وأعد المحاولة.\",stage:\"defense_review\",reviewDraftSaved},422);\n        }\n",
++          "count": 1
++        },
++        {
++          "before": "      async function reviseCandidate(caseAudit: ReturnType<typeof parseGroundedCaseAudit> | null): Promise<Response> {\n        advance(\"openai_revision\");\n        const revised=await generateText({instructions:`${caseReasoningInstructions}\\n${legalResearchInstructions}\\n${councilDefenseRevisionInstructions}\\nأصلح المذكرة كاملة بناء على مراجعة مستقلة وفحص contentReview وrouteReview وsubstanceReview؛ أصلح عنواناً يخص مساراً آخر دون تغيير المسار المعتمد أو تحويل نوع المستند. أعد صياغة كل قسم ناقص من الوقائع والطلبات المعتمدة دون تعويضه بعنوان أو نقاط فارغة؛ لا تحذف الدفوع القائمة أو تغير الأسماء والصفات والمبالغ والتواريخ وحدود الطلبات. لا تختصر الوقائع الطويلة إلى ملخص مبتور، ولا تزد كلمات إنشائية لا تعالج مسألة. الوقائع مرقمة بترتيبها الزمني، والطلبات الأصلية والاحتياطية منفصلة فقط إذا كانت مأذونة. لكل مسألة: عنوان دفع مرقم مستقل، ثم تطبيق مفصل يضم عبارة قصيرة حرفية من factQuote، ثم أقوى اعتراض محتمل والرد المسبب عليه. يجب أن يكون تحليل الدفوع أعمق من سرد الطلبات، وأن يبقى لكل مسألة تطبيق واعتراض ورد متميزون. حافظ على الوقائع المعتمدة والصفات والطلبات. ضع 【م1】 مباشرة بعد السند المطابق فقط من sourceMarkers المسألة. عند غياب السند حلل الوقائع دون قاعدة قانونية مختلقة، وسجل النقص خارج المتن. لا تكتف بتحفظ عام ولا تكرر التطبيق ذاته لعدة مسائل. النواقص خارج المتن في factualNotes وlegalResearchNotes. لا تضف طلباً جوهرياً غير مأذون؛ ضع المقترحات في factualNotes. أعد المحتوى المنظم فقط دون ديباجة.`,input:JSON.stringify({approvedFacts:approvedCaseFacts(memoInput),input:memoInput,plan:checkedPlan,content,contentReview,routeReview,substanceReview,legalRoute:legalRouteSummary(legalRoute),audit:caseAudit??{status:\"not_run\",reason:\"local_quality_failed\"},sources:formatEvidence(evidence)}),schema:pleadingContentSchema,maxOutputTokens:24000});\n        return finish(parsePleadingContent(revised),true);\n      }\n      const citedContent=`${content.grounds}\\n${content.requests}`;\n      const document = buildPleadingDocument(template.info,template.definition,kind,memoInput,content,referenceStyle.memorandumTitle);\n",
++          "after": "      async function reviseCandidate(caseAudit: ReturnType<typeof parseGroundedCaseAudit> | null): Promise<Response> {\n        advance(\"openai_revision\");\n        const revised=await generateText({instructions:`${caseReasoningInstructions}\\n${legalResearchInstructions}\\n${councilDefenseRevisionInstructions}\\nأصلح المذكرة كاملة بناء على مراجعة مستقلة وفحص contentReview وrouteReview وsubstanceReview؛ أصلح عنواناً يخص مساراً آخر دون تغيير المسار المعتمد أو تحويل نوع المستند. أعد صياغة كل قسم ناقص من الوقائع والطلبات المعتمدة دون تعويضه بعنوان أو نقاط فارغة؛ لا تحذف الدفوع القائمة أو تغير الأسماء والصفات والمبالغ والتواريخ وحدود الطلبات. لا تختصر الوقائع الطويلة إلى ملخص مبتور، ولا تزد كلمات إنشائية لا تعالج مسألة. الوقائع مرقمة بترتيبها الزمني، والطلبات الأصلية والاحتياطية منفصلة فقط إذا كانت مأذونة. لكل مسألة: عنوان دفع مرقم مستقل، ثم تطبيق مفصل يضم عبارة قصيرة حرفية من factQuote، ثم أقوى اعتراض محتمل والرد المسبب عليه. يجب أن يكون تحليل الدفوع أعمق من سرد الطلبات، وأن يبقى لكل مسألة تطبيق واعتراض ورد متميزون. حافظ على الوقائع المعتمدة والصفات والطلبات. ضع 【م1】 مباشرة بعد السند المطابق فقط من sourceMarkers المسألة. عند غياب السند حلل الوقائع دون قاعدة قانونية مختلقة، وسجل النقص خارج المتن. لا تكتف بتحفظ عام ولا تكرر التطبيق ذاته لعدة مسائل. النواقص خارج المتن في factualNotes وlegalResearchNotes. لا تضف طلباً جوهرياً غير مأذون؛ ضع المقترحات في factualNotes. أعد المحتوى المنظم فقط دون ديباجة.`,input:JSON.stringify({approvedFacts:approvedCaseFacts(memoInput),input:memoInput,plan:checkedPlan,content,contentReview,routeReview,substanceReview,legalRoute:legalRouteSummary(legalRoute),audit:caseAudit??{status:\"not_run\",reason:\"local_quality_failed\"},sources:formatEvidence(evidence)}),schema:pleadingContentSchema,maxOutputTokens:24000});\n        return finish(parsePleadingContent(revised),true,secondaryApplied);\n      }\n      const citedContent=`${content.grounds}\\n${content.requests}`;\n      const document = buildPleadingDocument(template.info,template.definition,kind,memoInput,content,referenceStyle.memorandumTitle);\n",
++          "count": 1
++        },
++        {
++          "before": "      if(caseQuality.status===\"incomplete\") return pendingSourceReview([\"incomplete_defense_coverage\"]);\n      signal.throwIfAborted();\n      advance(\"saving\");\n      const secondaryPending = secondaryReview?.status === \"pending\";\n      if (await finishMemoRequest(managementRequestId, \"needs_review\", finalMemo, secondaryPending ? \"meta_review_pending\" : \"draft_generated\") === false) {\n        throw new RequestError(\"لم تُحفظ هذه النسخة. قد تكون هناك نسخة أخرى محفوظة؛ راجع الطلب قبل إعادة التوليد.\", 409);\n",
++          "after": "      if(caseQuality.status===\"incomplete\") return pendingSourceReview([\"incomplete_defense_coverage\"]);\n      signal.throwIfAborted();\n      advance(\"saving\");\n      const secondaryReview = secondarySession.state();\n      const secondaryPending = secondaryReview?.status === \"pending\";\n      if (await finishMemoRequest(managementRequestId, \"needs_review\", finalMemo, secondaryPending ? \"meta_review_pending\" : \"draft_generated\") === false) {\n        throw new RequestError(\"لم تُحفظ هذه النسخة. قد تكون هناك نسخة أخرى محفوظة؛ راجع الطلب قبل إعادة التوليد.\", 409);\n",
++          "count": 1
++        },
++        {
++          "before": "    let content: PleadingContent;\n    try { content = parsePleadingContent(generatedContent); }\n    catch { throw new RequestError(\"لم يكتمل ملء القالب المعتمد. احتفظ ببياناتك وأعد المحاولة؛ لم تُعرض صحيفة ناقصة كأنها مكتملة.\",503); }\n    return await finish(content);\n  } catch (error) {\n    const providerError = openAIErrorResponse(error, \"تعذر توليد المذكرة حالياً.\");\n    const code = error instanceof MetaMemoReviewError ? `meta_${error.code}` : providerError ? `openai_${providerError.code}` : error instanceof MemoInputLanguageError ? \"input_language_review\" : error instanceof RequestError ? `request_${error.status}` : error instanceof Error && error.name === \"TimeoutError\" ? \"pipeline_timeout\" : \"generation_failed\";\n    report(request.signal.aborted ? \"cancelled\" : \"failed\", code);\n    if (managementRequestId) await finishMemoRequest(managementRequestId, request.signal.aborted ? \"cancelled\" : \"failed\", \"\", code).catch(() => undefined);\n    if (error instanceof MemoInputLanguageError) return privateJson({error:\"تعذر التحقق من حفظ الأسماء والأرقام عند تحويل لغة المدخلات. بيانات الطلب محفوظة للمراجعة.\",requestId:managementRequestId,stage:\"input_language_review\"},422);\n    if (error instanceof MetaMemoReviewError) {\n      console.error(\"Memo secondary review failed\", { requestId: managementRequestId, code: error.code, upstreamStatus: error.upstreamStatus });\n      return privateJson({ error: error.code === \"configuration\" ? \"ربط مراجع Meta غير مكتمل على خادم المذكرات. احتُفظ ببيانات الطلب؛ يلزم حفظ مفتاح المراجع في إعدادات الربط.\" : \"تعذرت مراجعة Meta للمسودة. احتُفظ ببيانات الطلب للمراجعة دون اعتمادها أو استهلاك الدفع.\", requestId: managementRequestId, stage: \"meta_review\", serviceCode: `meta_${error.code}`, ...(error.upstreamStatus ? {upstreamStatus:error.upstreamStatus} : {}) }, 503);\n    }\n    const openAIError = openAIErrorResponse(error, \"تعذر توليد المذكرة حالياً. يرجى المحاولة لاحقاً.\");\n    if (openAIError) return privateJson({ error: openAIError.message, ...(managementRequestId ? { requestId: managementRequestId } : {}), stage: requestStage, serviceCode: openAIError.code, upstreamStatus: openAIError.upstreamStatus }, openAIError.status);\n    if (error instanceof RequestError && \"stage\" in error && \"missingFacts\" in error) return privateJson({ error: error.message, stage: error.stage, missingFacts: error.missingFacts, ...(managementRequestId ? {requestId:managementRequestId} : {}), ...(\"legalRoute\" in error ? {legalRoute:error.legalRoute} : {}), ...(\"conflictingFields\" in error ? {conflictingFields:error.conflictingFields} : {}) }, error.status);\n    if (error instanceof RequestError) return privateJson({ error: error.message, stage: requestStage, ...(managementRequestId ? {requestId:managementRequestId} : {}) }, error.status);\n    return privateJson({ error: \"تعذر توليد المذكرة حالياً. يرجى المحاولة لاحقاً.\", stage: requestStage, ...(managementRequestId ? {requestId:managementRequestId} : {}) }, 503);\n  } finally {\n    await releaseMemoPayment(paymentLease).catch(() => undefined);\n  }\n",
++          "after": "    let content: PleadingContent;\n    try { content = parsePleadingContent(generatedContent); }\n    catch { throw new RequestError(\"لم يكتمل ملء القالب المعتمد. احتفظ ببياناتك وأعد المحاولة؛ لم تُعرض صحيفة ناقصة كأنها مكتملة.\",503); }\n    advance(\"checkpoint_save\");\n    checkpointSaved = await saveMemoCheckpoint(managementRequestId, { documentKind, content });\n    if (!checkpointSaved) throw new RequestError(\"لم تُحفظ نسخة الاسترداد؛ لم يبدأ تسليم المذكرة. الطلب الأصلي باقٍ، راجع حالة الحفظ قبل إعادة المحاولة.\", 409);\n    return await finish(content);\n  } catch (error) {\n    const providerError = openAIErrorResponse(error, \"تعذر توليد المذكرة حالياً.\");\n    const code = error instanceof MetaMemoReviewError ? `meta_${error.code}` : providerError ? `openai_${providerError.code}` : error instanceof MemoInputLanguageError ? \"input_language_review\" : error instanceof RequestError ? `request_${error.status}` : error instanceof Error && error.name === \"TimeoutError\" ? \"pipeline_timeout\" : \"generation_failed\";\n    report(request.signal.aborted ? \"cancelled\" : \"failed\", code);\n    if (managementRequestId) await finishMemoRequest(managementRequestId, request.signal.aborted ? \"cancelled\" : checkpointSaved ? \"needs_review\" : \"failed\", \"\", checkpointSaved ? `checkpoint_${code}` : code).catch(() => undefined);\n    const failureJson = (data: Record<string, unknown>, status: number) => privateJson({ ...data, ...(checkpointSaved ? { checkpointSaved: true } : {}) }, status);\n    if (error instanceof MemoInputLanguageError) return failureJson({error:\"تعذر التحقق من حفظ الأسماء والأرقام عند تحويل لغة المدخلات. بيانات الطلب محفوظة للمراجعة.\",requestId:managementRequestId,stage:\"input_language_review\"},422);\n    if (error instanceof MetaMemoReviewError) {\n      console.error(\"Memo secondary review failed\", { requestId: managementRequestId, code: error.code, upstreamStatus: error.upstreamStatus });\n      return failureJson({ error: error.code === \"configuration\" ? \"ربط مراجع Meta غير مكتمل على خادم المذكرات. احتُفظ ببيانات الطلب؛ يلزم حفظ مفتاح المراجع في إعدادات الربط.\" : \"تعذرت مراجعة Meta للمسودة. احتُفظ ببيانات الطلب للمراجعة دون اعتمادها أو استهلاك الدفع.\", requestId: managementRequestId, stage: \"meta_review\", serviceCode: `meta_${error.code}`, ...(error.upstreamStatus ? {upstreamStatus:error.upstreamStatus} : {}) }, 503);\n    }\n    const openAIError = openAIErrorResponse(error, \"تعذر توليد المذكرة حالياً. يرجى المحاولة لاحقاً.\");\n    if (openAIError) return failureJson({ error: openAIError.message, ...(managementRequestId ? { requestId: managementRequestId } : {}), stage: requestStage, serviceCode: openAIError.code, upstreamStatus: openAIError.upstreamStatus }, openAIError.status);\n    if (error instanceof RequestError && \"stage\" in error && \"missingFacts\" in error) return failureJson({ error: error.message, stage: error.stage, missingFacts: error.missingFacts, ...(managementRequestId ? {requestId:managementRequestId} : {}), ...(\"legalRoute\" in error ? {legalRoute:error.legalRoute} : {}), ...(\"conflictingFields\" in error ? {conflictingFields:error.conflictingFields} : {}) }, error.status);\n    if (error instanceof RequestError) return failureJson({ error: error.message, stage: requestStage, ...(managementRequestId ? {requestId:managementRequestId} : {}) }, error.status);\n    return failureJson({ error: code === \"pipeline_timeout\" ? (checkpointSaved ? \"انتهت مهلة المعالجة. حُفظ النص الأولي للاسترداد داخل سجل المكتب، لكنه لم يجتز كل الفحوص ولم يُعتمد؛ لا تعِد الطلب قبل مراجعة النسخة المحفوظة.\" : \"انتهت مهلة المعالجة قبل حفظ نص مذكرة. الطلب الأصلي محفوظ؛ راجع مرحلة التوقف قبل إعادة المحاولة.\") : (checkpointSaved ? \"توقفت المعالجة بعد كتابة النص الأولي. نسخة الاسترداد الخاصة محفوظة للمكتب ولم تُعتمد أو تُسلّم. راجع المرحلة ورمز السبب قبل إعادة المحاولة.\" : \"توقفت معالجة الطلب قبل حفظ مذكرة. راجع مرحلة التوقف ورمز السبب؛ بيانات الطلب المحفوظة باقية.\"), serviceCode: code, stage: requestStage, ...(managementRequestId ? {requestId:managementRequestId} : {}) }, 503);\n  } finally {\n    await releaseMemoPayment(paymentLease).catch(() => undefined);\n  }\n",
++          "count": 1
++        }
++      ]
++    },
++    "lib/management-data.ts": {
++      "baseSha256": "e684e1758b5b821e1c3c2afd08511a3d76fdee81f87abaf1e59df9b573f16611",
++      "reviewedSha256": "3de2e6ec95fc6226ad182ded7be5f6c223f64998d640ec5fa74f7b649233898f",
++      "edits": [
++        {
++          "before": "import { memoProjectFile } from \"@/lib/memo-project\";\nimport { memoEditState } from \"@/lib/management-memo-revisions\";\nimport { classifyStoredDocument } from \"@/lib/document-classification\";\n\nexport const OFFICIAL_BACKEND = \"https://sabeq-legal-research-api.onrender.com\";\ntype SigningKeys = { privateKey: JsonWebKey; publicKey: JsonWebKey };\n",
++          "after": "import { memoProjectFile } from \"@/lib/memo-project\";\nimport { memoEditState } from \"@/lib/management-memo-revisions\";\nimport { classifyStoredDocument } from \"@/lib/document-classification\";\nimport { readMemoCheckpoint } from \"@/lib/memo-pipeline-recovery\";\n\nexport const OFFICIAL_BACKEND = \"https://sabeq-legal-research-api.onrender.com\";\ntype SigningKeys = { privateKey: JsonWebKey; publicKey: JsonWebKey };\n",
++          "count": 1
++        },
++        {
++          "before": "    if (!row) throw new RequestError(\"المذكرة غير موجودة.\", 404);\n    const edit = id.startsWith(\"legacy:\") ? { editable: false } : await memoEditState(id, String(row.output_text || \"\"), String(row.status));\n    const projectFile = id.startsWith(\"legacy:\") ? null : await memoProjectFile(id, Number(url.searchParams.get(\"historyOffset\") || 0));\n    return { memo: classifyMemoRow({ ...row, id, source: \"hosted\", edit, projectFile }) };\n  }\n  const { offset, limit, query, status } = pagination(url);\n  const generatedOnly = url.searchParams.get(\"view\") === \"generated\";\n  const rows = await getD1().prepare(`SELECT * FROM (\n    SELECT id, client_name, email, case_type, case_number, status, error_code, created_at, updated_at, CASE WHEN user_id IS NULL THEN 'guest' ELSE 'user' END AS visitor_type, CASE WHEN length(trim(COALESCE(output_text,''), char(9)||char(10)||char(13)||' ')) > 0 THEN 1 ELSE 0 END AS has_output,\n    CASE WHEN json_valid(input_json) THEN json_object('documentKind',json_extract(input_json,'$.documentKind'),'requests',substr(json_extract(input_json,'$.requests'),1,8000),'legalRoute',json_extract(input_json,'$.legalRoute')) END AS classification_input,\n    substr(output_text,1,1800) AS classification_heading FROM management_memo_requests\n    UNION ALL\n    SELECT 'legacy:' || r.id, r.title, COALESCE(u.email,''), 'مذكرة محفوظة سابقاً', '', r.status, '', r.created_at, r.created_at, 'user', CASE WHEN length(trim(COALESCE(r.output_text,''), char(9)||char(10)||char(13)||' ')) > 0 THEN 1 ELSE 0 END,\n    CASE WHEN json_valid(r.metadata_json) THEN json_object('documentKind',json_extract(r.metadata_json,'$.documentKind')) END,\n    substr(r.output_text,1,1800) FROM service_records r LEFT JOIN public_users u ON r.user_id = u.id WHERE r.service_type IN ('memo','memo_archive') AND r.metadata_json NOT LIKE '%\"managementRequestId\"%'\n    ) WHERE (? = '' OR client_name LIKE ? OR email LIKE ? OR case_number LIKE ?) AND (? = '' OR status = ?) AND (? = 0 OR has_output = 1) ORDER BY COALESCE(julianday(NULLIF(updated_at,'')),julianday(created_at)) DESC, julianday(created_at) DESC, id LIMIT ? OFFSET ?`)\n",
++          "after": "    if (!row) throw new RequestError(\"المذكرة غير موجودة.\", 404);\n    const edit = id.startsWith(\"legacy:\") ? { editable: false } : await memoEditState(id, String(row.output_text || \"\"), String(row.status));\n    const projectFile = id.startsWith(\"legacy:\") ? null : await memoProjectFile(id, Number(url.searchParams.get(\"historyOffset\") || 0));\n    const generationCheckpoint = id.startsWith(\"legacy:\") ? null : await readMemoCheckpoint(id);\n    return { memo: classifyMemoRow({ ...row, id, source: \"hosted\", edit, projectFile, generationCheckpoint }) };\n  }\n  const { offset, limit, query, status } = pagination(url);\n  const generatedOnly = url.searchParams.get(\"view\") === \"generated\";\n  const rows = await getD1().prepare(`SELECT * FROM (\n    SELECT id, client_name, email, case_type, case_number, status, error_code, created_at, updated_at, CASE WHEN user_id IS NULL THEN 'guest' ELSE 'user' END AS visitor_type, CASE WHEN length(trim(COALESCE(output_text,''), char(9)||char(10)||char(13)||' ')) > 0 THEN 1 ELSE 0 END AS has_output,\n    EXISTS(SELECT 1 FROM management_vault v WHERE v.integration='memo-checkpoint:' || management_memo_requests.id) AS has_checkpoint,\n    CASE WHEN json_valid(input_json) THEN json_object('documentKind',json_extract(input_json,'$.documentKind'),'requests',substr(json_extract(input_json,'$.requests'),1,8000),'legalRoute',json_extract(input_json,'$.legalRoute')) END AS classification_input,\n    substr(output_text,1,1800) AS classification_heading FROM management_memo_requests\n    UNION ALL\n    SELECT 'legacy:' || r.id, r.title, COALESCE(u.email,''), 'مذكرة محفوظة سابقاً', '', r.status, '', r.created_at, r.created_at, 'user', CASE WHEN length(trim(COALESCE(r.output_text,''), char(9)||char(10)||char(13)||' ')) > 0 THEN 1 ELSE 0 END, 0,\n    CASE WHEN json_valid(r.metadata_json) THEN json_object('documentKind',json_extract(r.metadata_json,'$.documentKind')) END,\n    substr(r.output_text,1,1800) FROM service_records r LEFT JOIN public_users u ON r.user_id = u.id WHERE r.service_type IN ('memo','memo_archive') AND r.metadata_json NOT LIKE '%\"managementRequestId\"%'\n    ) WHERE (? = '' OR client_name LIKE ? OR email LIKE ? OR case_number LIKE ?) AND (? = '' OR status = ?) AND (? = 0 OR has_output = 1) ORDER BY COALESCE(julianday(NULLIF(updated_at,'')),julianday(created_at)) DESC, julianday(created_at) DESC, id LIMIT ? OFFSET ?`)\n",
++          "count": 1
++        }
++      ]
++    }
++  }
++}
+diff --git a/specs/126-memo-pipeline-recovery/spec.md b/specs/126-memo-pipeline-recovery/spec.md
+new file mode 100644
+index 0000000..606dc7b
+--- /dev/null
++++ b/specs/126-memo-pipeline-recovery/spec.md
+@@ -0,0 +1,15 @@
++# Memo pipeline recovery — 2026-12-07
++
++## Scope and evidence
++The writer's structured candidate exists only in request memory until all gates finish. A later source, audit, timeout or secondary-review failure can leave an intact original request but no recoverable candidate. `finish` can call Meta repeatedly after corrections. Gmail delivery is awaited after the canonical save. Notification events already catch their own failures; they are not established as this incident's cause.
++
++## Requirements
++- R1: Save an encrypted, private recovery checkpoint immediately after parsing the primary candidate and before Meta. Keep the original input and canonical output unchanged. A checkpoint is unverified, not a completed memorandum, not eligible for reminders, delivery, archive success or payment completion.
++- R2: A manager may read that checkpoint with the existing authenticated memo-detail API. The public status API exposes no candidate text. No real case data or secrets enter source, tests or logs. Never claim recovery of a candidate that was never produced or persisted.
++- R3: Limit secondary review to one remote attempt per generation. If later corrections change its reviewed content, explicitly mark Meta pending (`draft_changed`), not completed. If less than 90 seconds remain for required checks, record `time_budget` without starting Meta. Keep zero-retention policy and primary writer unchanged.
++- R4: All source, role, relief, document-type, substance, independent-audit and payment gates remain mandatory. A checkpoint cannot bypass any gate. A provider or save failure must remain a real error with request ID and stage. No empty draft or success-like response.
++- R5: Publish stage metadata with allowlisted codes, never text. Preserve final drafts against empty late failures and human revisions against automatic writes. On interrupted execution with a saved checkpoint keep a reviewable recovery state, not endless running.
++- R6: Run already-authorized Gmail delivery under the Worker's `waitUntil` lifetime after saving, outside the response critical path; local runtimes await it. Catch notification exceptions without losing the created ID. Do not change recipients or reminder settings or send real mail in tests.
++
++## Acceptance and limits
++Synthetic tests must fail before the repair: checkpoint exactness/private encryption/input immutability; checkpoint forbidden for delivery; missing primary output creates none; reviewer failure and changed revisions; bounded reviewer calls; background delivery; save failure remains an error; original requests do not get overwritten. Full existing gates must pass. Unit tests do not prove paid provider availability or actual production latency. Old failed records are not automatically regenerated, deleted or relabelled.
+diff --git a/specs/126-memo-pipeline-recovery/tasks.md b/specs/126-memo-pipeline-recovery/tasks.md
+new file mode 100644
+index 0000000..0d91300
+--- /dev/null
++++ b/specs/126-memo-pipeline-recovery/tasks.md
+@@ -0,0 +1,9 @@
++# Tasks
++
++- [x] Add failing synthetic checkpoint, secondary-review budget and background-notification tests.
++- [x] Implement encrypted checkpoint retention and authenticated manager-detail retrieval.
++- [x] Wire checkpoint/stage/error recovery without bypassing any legal or payment gate.
++- [x] Bound Meta attempts and classify timeout correctly, retaining ZDR.
++- [x] Remove Gmail network delivery from the save response's critical path using waitUntil.
++- [ ] Validate regressions, protected-source allowlist and verified build; record evidence.
++- [ ] Package and deploy verified native change; do not retry actual cases or send test emails.
+diff --git a/tests/admin-memo-display.test.mjs b/tests/admin-memo-display.test.mjs
+index 40cd162..7265ff4 100644
+--- a/tests/admin-memo-display.test.mjs
++++ b/tests/admin-memo-display.test.mjs
+@@ -18,6 +18,11 @@ function fixture(record,status=200,role=null) {
+   return {open:async(id='synthetic-record')=>{await click({memo:id});return node('detail-content').innerHTML;},list:()=>listHTML,close:()=>click({action:'close-dialog'}),node,calls};
+ }
+ const base={client_name:'طلب اصطناعي',case_type:'مدني',status:'needs_review',created_at:'2026-10-29 01:00:00'};
++test('a private unverified checkpoint is labelled separately and never offers an approval action or executes HTML',async()=>{
++ const record={...base,id:'synthetic-checkpoint',error_code:'source_review',output_text:'',has_checkpoint:1,generationCheckpoint:{verified:false,documentKind:'claim',savedAt:'2026-12-07T10:00:00Z',content:{facts:'وقائع اصطناعية <img src=x onerror=alert(1)>',grounds:'أسباب اصطناعية غير متحققة',requests:'طلبات اصطناعية'}}};
++ const f=fixture(record,200,'administrator');assert.match(f.list(),/نص أولي محفوظ للاسترداد/);
++ const html=await f.open();assert.match(html,/نسخة استرداد أولية — غير معتمدة/);assert.match(html,/لا تُقدّم للمحكمة/);assert.match(html,/أسباب اصطناعية غير متحققة/);assert.match(html,/&lt;img/);assert.doesNotMatch(html,/<img|data-memo-reviewed/);assert.equal(record.output_text,'');assert.ok(f.calls.every(call=>!call.init?.method||call.init.method==='GET'));
++});
+ test('the request library renders its document type separately from the case subject',async()=>{
+  const row={...base,id:'synthetic-type',documentClassification:{type:'reply',label:'مذكرة رد أو تعقيب',needsReview:true}};
+  const f=fixture(row,200,'administrator');
+diff --git a/tests/agent-pipeline.test.mjs b/tests/agent-pipeline.test.mjs
+index 04480a8..6ba89e9 100644
+--- a/tests/agent-pipeline.test.mjs
++++ b/tests/agent-pipeline.test.mjs
+@@ -242,9 +242,9 @@ function controlledMemoModel(correction,onCorrection=()=>{}) {
+  };
+ }
+ for(const kind of ['claim','memorandum'])test(kind+' drafting and correction use the applicable stored rules without extra model calls',async t=>{
+- const h=templateHarness();t.after(h.cleanup);let calls=0,audits=0;const drafting=[];
++ const h=templateHarness();t.after(h.cleanup);let calls=0,audits=0;const drafting=[],saved=[];
+  const baseline=controlledMemoModel('');
+- const route=memoRoute(h,{sources:[controlSource],pipeline:{agentPipelineEnabled:()=>false},model:async options=>{
++ const route=memoRoute(h,{sources:[controlSource],ledger:{startMemoRequest:async()=> 'synthetic-corrected-review',finishMemoRequest:async(...row)=>{saved.push(row);return true;}},pipeline:{agentPipelineEnabled:()=>false},model:async options=>{
+   calls++;
+   if(options.schema?.properties?.facts){
+    drafting.push(options.instructions);
+@@ -256,19 +256,20 @@ for(const kind of ['claim','memorandum'])test(kind+' drafting and correction use
+   }
+   return baseline(options);
+  }});
+- const response=await route.POST(request({documentKind:kind,caseStage:'تعقيب على تقرير الخبير'}));const value=await response.json();assert.equal(response.status,200,JSON.stringify(value));
+- assert.equal(value.document.title,kind==='memorandum'?'مذكرة تعقيب':'صحيفة الدعوى');
+- if(kind==='memorandum')assert.match(value.memo,/أوجه التعقيب/);
++ const response=await route.POST(request({documentKind:kind,caseStage:'تعقيب على تقرير الخبير'}));const value=await response.json();assert.equal(response.status,422,JSON.stringify(value));
++ assert.equal(value.reviewDraftSaved,true);assert.equal(value.modelReview.secondary.code,'draft_changed');assert.equal(value.memo,undefined);
++ const memo=saved.at(-1)[2];assert.equal(saved.at(-1)[1],'needs_review');
++ assert.ok(memo.includes(kind==='memorandum'?'مذكرة تعقيب':'صحيفة الدعوى'));
++ if(kind==='memorandum')assert.match(memo,/أوجه التعقيب/);
+  assert.equal(drafting.length,2);assert.equal(audits,2);assert.equal(calls,5);
+  for(const instructions of drafting){
+   assert.ok(instructions.includes(pleadingAuthorityInstructions));
+   assert.equal(instructions.includes('قواعد صياغة المذكرة'),kind==='memorandum');
+   assert.equal(instructions.includes('رتّب التعقيب في حدود المأمورية'),kind==='memorandum');
+  }
+- assert.ok(value.memo.includes(caseData.facts));assert.ok(value.memo.includes(caseData.requests));
+- assert.ok(value.memo.includes(controlSource.text));
+- assert.equal(value.caseQuality.humanReviewRequired,true);
+- assert.doesNotMatch(value.memo,/ست قواعد لتحرير|factualNotes|legalResearchNotes|ملاحظات تقنية/);
++ assert.ok(memo.includes(caseData.facts));assert.ok(memo.includes(caseData.requests));
++ assert.ok(memo.includes(controlSource.text));
++ assert.doesNotMatch(memo,/ست قواعد لتحرير|factualNotes|legalResearchNotes|ملاحظات تقنية/);
+ });
+ 
+ test('sequential finalization retains statutory wording through language cleanup and success archiving',async t=>{
+diff --git a/tests/appeal-preservation.test.mjs b/tests/appeal-preservation.test.mjs
+new file mode 100644
+index 0000000..a19b11e
+--- /dev/null
++++ b/tests/appeal-preservation.test.mjs
+@@ -0,0 +1,18 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {readFileSync} from 'node:fs';
++import {restoreAppealPosition} from '../scripts/restore-appeal-position.mjs';
++import {checkMemoCore} from '../scripts/check-memo-core-preserved.mjs';
++const manifest=JSON.parse(readFileSync(new URL('../specs/125-document-request-classification/protected-appeal-position.json',import.meta.url),'utf8'));
++test('the appeal amendment preserves all earlier memo baseline hashes',()=>{
++ assert.equal(checkMemoCore().instructionsUnchanged,true);
++});
++test('unreviewed changes cannot hide inside or outside an allowed appeal substitution',()=>{
++ for(const file of Object.keys(manifest.files)){
++  const source=readFileSync(new URL('../'+file,import.meta.url),'utf8');
++  assert.doesNotThrow(()=>restoreAppealPosition(file,source));
++  assert.throws(()=>restoreAppealPosition(file,source+'\n// synthetic unauthorized alteration'),/Unreviewed source/);
++  const {after}=manifest.files[file].edits[0];
++  assert.throws(()=>restoreAppealPosition(file,source.replace(after,after+'\n'+after)),/Unexpected scoped appeal edit/);
++ }
++});
+diff --git a/tests/appeal-understanding.test.mjs b/tests/appeal-understanding.test.mjs
+new file mode 100644
+index 0000000..a15de6b
+--- /dev/null
++++ b/tests/appeal-understanding.test.mjs
+@@ -0,0 +1,77 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {load,templateHarness} from './template-harness.mjs';
++const procedure=load('../lib/procedural-position.ts');
++const {prepareMemoDraft}=load('../lib/memo-preparation.ts');
++const {validateMemoInput}=load('../lib/memo-input.ts',{'@/lib/request-security':load('../lib/request-security.ts')});
++const {recogniseMemoProcedure}=load('../lib/memo-journey.ts');
++const {resolveLegalDraftingRoute}=load('../lib/legal-drafting-routes.ts');
++const {selectPleadingKind}=load('../lib/pleading-document.ts');
++const base={caseType:'مدني',clientName:'طرف الاختبار أ',otherParty:'طرف الاختبار ب',facts:'أنا المدعى عليه. صدر حكم ابتدائي افتراضي بإلزامي بمبلغ الاختبار دون فحص الدفع بالسداد.',requests:'أريد إعداد صحيفة استئناف على الحكم وإلغاء الجزء المقضي به مع رفض المطالبة في هذا الجزء.'};
++test('a requested appeal resolves its actor without claiming an appeal was filed',()=>{
++ const prepared=prepareMemoDraft(base);
++ assert.equal(prepared.input.partyRole,'مستأنف');assert.equal(prepared.input.court,'محكمة الاستئناف');
++ assert.equal(prepared.input.documentKind,'appeal');assert.equal(prepared.legalRoute.status,'ready');
++ assert.equal(prepared.input.facts,base.facts);assert.equal(prepared.input.requests,base.requests);
++ const historical=procedure.inferProceduralPosition(base.facts+'\n'+base.requests);
++ assert.notEqual(historical.level,'appeal','a drafting request is not evidence of a filed appeal');
++ const journey=recogniseMemoProcedure({...base});
++ assert.equal(journey.fields.partyRole,'مستأنف');assert.equal(journey.position.court,'محكمة الاستئناف');
++ assert.equal(journey.position.intendedAppeal,true);
++});
++test('original first-instance role is not reused as the current appeal role',()=>{
++ const input={...base,partyRole:'مدعى عليه',court:'محكمة الاستئناف',documentKind:'appeal',draftMode:'available_evidence'};
++ const prepared=prepareMemoDraft(input);assert.equal(prepared.input.partyRole,'مستأنف');
++ const validated=validateMemoInput(input);assert.equal(validated.partyRole,'مستأنف');assert.equal(validated.legalRoute.kind,'appeal');
++ assert.equal(selectPleadingKind({...validated}), 'appeal');
++});
++test('a reply to the opponents appeal is a memorandum, not an appeal on their behalf',()=>{
++ const prepared=prepareMemoDraft({...base,requests:'أريد إعداد مذكرة للرد على استئناف الخصم ورفض استئنافه وتأييد الحكم.'});
++ assert.equal(prepared.input.partyRole,'مستأنف ضده');assert.equal(prepared.input.court,'محكمة الاستئناف');
++ assert.equal(prepared.legalRoute.kind,'memorandum');assert.equal(prepared.legalRoute.status,'ready');
++});
++test('female appeal respondents keep their side in recognition, routing and rendering',()=>{
++ const input={...base,facts:'أنا المستأنفة ضدها في الاستئناف المدني الحالي.',partyRole:'مستأنفة ضدها',court:'محكمة الاستئناف',documentKind:'memorandum',requests:'رفض الاستئناف وتأييد الحكم.'};
++ assert.equal(procedure.inferProceduralPosition(input.facts).partyRole,'مستأنف ضدها');
++ assert.equal(procedure.inferProceduralPosition('أنا طرف الاختبار أ، المستأنفة ضدها في الاستئناف.',base.clientName).partyRole,'مستأنف ضدها');
++ assert.equal(resolveLegalDraftingRoute(input).role,'respondent');assert.equal(selectPleadingKind(input),'memorandum');
++});
++test('negated, quoted, hypothetical and ambiguous appeals never supply an actor',()=>{
++ for(const requests of ['لا أريد إعداد صحيفة استئناف.','هل أريد إعداد صحيفة استئناف؟','ذكر الخصم «أريد إعداد صحيفة استئناف».','إذا أردت إعداد صحيفة استئناف فسأراجع المكتب.','أريد استئناف العمل.','أريد استئناف الخصم لقراءته.']){
++  const result=recogniseMemoProcedure({...base,facts:'أنا المدعى عليه في دعوى مدنية افتراضية.',requests});
++  assert.notEqual(result.position.level,'appeal',requests);
++ }
++ const ambiguous=prepareMemoDraft({...base,facts:'القضية الحالية منظورة أمام محكمة الاستئناف دون بيان مقدم الطعن.',requests:'أريد مذكرة في الاستئناف القائم.',documentKind:'memorandum'});
++ assert.notEqual(ambiguous.legalRoute.status,'ready');
++});
++test('conflicting current roles cannot silently file an appeal for its respondent',()=>{
++ const input={...base,facts:'أنا المستأنف ضده. استأنف الخصم الحكم.',partyRole:'مستأنف ضده',court:'محكمة الاستئناف',documentKind:'appeal'};
++ assert.throws(()=>validateMemoInput(input),error=>error.status===422);
++});
++test('appeal intent is bounded by actual wording, not a dropdown or unrelated precedent',()=>{
++ for(const requests of ['أرغب في استئناف الحكم.','جهز لي صحيفة استئناف على الحكم.','أريد تقديم استئناف على الحكم.']){
++  const result=recogniseMemoProcedure({...base,requests});assert.equal(result.fields.partyRole,'مستأنف',requests);
++ }
++ const dropdown=prepareMemoDraft({...base,facts:'القضية أمام محكمة الاستئناف دون تحديد صاحب الطعن.',requests:'مراجعة المستند المطلوب.',documentKind:'appeal'});
++ assert.notEqual(dropdown.legalRoute.status,'ready');
++ const quoted=recogniseMemoProcedure({...base,facts:'أنا المدعى عليه. أستشهد باستئناف في قضية أخرى.',requests:'أريد مذكرة دفاع.'});
++ assert.notEqual(quoted.position.level,'appeal');
++ const both=recogniseMemoProcedure({...base,facts:'أنا المدعى عليه. استأنف الخصم الحكم.',requests:base.requests});
++ assert.equal(both.position.conflict,true);assert.equal(both.fields.partyRole,'');
++});
++test('the prepared appellant reaches the appeal template with judgment and relief kept distinct',async t=>{
++ const h=templateHarness();t.after(h.cleanup);
++ const prepared=prepareMemoDraft({...base,judgmentCourt:'المحكمة الكلية',judgmentNumber:'SYNTHETIC-JUDGMENT',judgmentOperative:'منطوق افتراضي يلزم الطرف أ بمبلغ الاختبار.'});
++ const validated=validateMemoInput(prepared.input);
++ const renderer=load('../lib/pleading-document.ts');
++ const template=await h.templates.loadApprovedTemplate(validated.legalRoute.kind);
++ const input={...validated,...validated.extraFields};
++ const grounds='1- النعي على الحكم لعدم فحص السداد المدعى به: لم يناقش المنطوق الافتراضي دفع السداد المذكور. لم ترفع مستندات فعلية؛ أثر الاعتراض مشروط بثبوت الدليل ولا يفترض تقديمه. هذا نص اصطناعي لا ينسب مادة أو حكماً إلى مصدر.';
++ const doc=renderer.buildPleadingDocument(template.info,template.definition,'appeal',input,{facts:base.facts,grounds,requests:base.requests,fields:validated.extraFields,factualNotes:[],legalResearchNotes:'لا تتوفر أسانيد قانونية في هذه العينة؛ يلزم فحصها قبل الاعتماد.'});
++ const text=renderer.pleadingText(doc);
++ assert.equal(doc.kind,'appeal');assert.match(text,/أسباب الاستئناف/);assert.ok(text.includes(grounds));
++ assert.ok(text.includes('منطوق افتراضي يلزم الطرف أ بمبلغ الاختبار.'));assert.ok(text.includes(base.requests));
++ assert.equal(doc.reviewNotes.some(note=>note.includes('لا تتوفر أسانيد قانونية')),true);
++ assert.doesNotMatch(text,/المادة\s+\d|قبول الاستئناف شكلاً لرفعه في الميعاد/);
++ assert.equal(prepared.input.judgmentDate,undefined);assert.equal(prepared.input.notificationDate,undefined);
++});
+diff --git a/tests/case-reasoning.test.mjs b/tests/case-reasoning.test.mjs
+index 9470d94..7aebe1f 100644
+--- a/tests/case-reasoning.test.mjs
++++ b/tests/case-reasoning.test.mjs
+@@ -38,7 +38,7 @@ test('every output path is audited before archive and source correction preserve
+  const route=readFileSync(new URL('../app/api/legal/memo/route.ts',import.meta.url),'utf8');
+  const audit=route.indexOf('const auditText = await generateText'),parse=route.indexOf('parseGroundedCaseAudit(auditText'),saved=route.indexOf('await finishMemoRequest(managementRequestId, "needs_review", finalMemo'),archive=route.indexOf('await recordServiceActivity(');
+  assert.ok(audit>=0&&parse>audit&&saved>parse&&archive>saved);
+- assert.match(route,/return finish\(parsePleadingContent\(revised\),true\)/);
++ assert.match(route,/return finish\(parsePleadingContent\(revised\),true,secondaryApplied\)/);
+  assert.doesNotMatch(route,/content.requests=memoInput.requests/);
+  assert.match(route,/casePlan:\s*checkedPlan/);assert.match(route,/caseQuality,[^\n]*sourceCoverage/);
+ });
+diff --git a/tests/management-source-connection.test.mjs b/tests/management-source-connection.test.mjs
+index 1d3b06e..b0154f4 100644
+--- a/tests/management-source-connection.test.mjs
++++ b/tests/management-source-connection.test.mjs
+@@ -15,6 +15,8 @@ function harness({authenticated=false}={}){
+   const db={prepare(sql){let args=[];return{bind(...values){args=values;return this;},async first(){return sqlite.prepare(sql).get(...args)||null;},async all(){return{results:sqlite.prepare(sql).all(...args)};},async run(){const result=sqlite.prepare(sql).run(...args);return{success:true,meta:{changes:Number(result.changes)}};}};}};
+   // Authentication routes and encrypted-vault isolation are covered by the full native management suite.
+   const dependencies={'@/lib/notification-email':{notifyMemoEvent:async()=>{}},'@/db':{getD1:()=>db},'@/lib/gmail':{sendSavedDraft:async()=>{}},'@/lib/management-auth':{digest:async value=>createHash('sha256').update(value).digest('hex'),base64url:value=>Buffer.from(value).toString('base64url'),sealConfig:async value=>JSON.stringify(value),openConfig:async value=>JSON.parse(value)},'@/lib/management-integrations':{SERVICE_ORIGIN:'https://sabeq-legal-public.centrino.chatgpt.site'},'@/lib/request-security':{RequestError:class extends Error{}}};
++  dependencies['cloudflare:workers']={};
++  Object.defineProperty(dependencies,'@/lib/memo-pipeline-recovery',{get:()=>load('lib/memo-pipeline-recovery.ts')});
+   function load(file){const exports={};vm.runInNewContext(ts.transpileModule(readFileSync(new URL(file,root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:name=>{if(name==='@/lib/document-classification')return load('lib/document-classification.ts');if(name==='@/lib/memo-project')return load('lib/memo-project.ts');if(name==='@/lib/management-data')return load('lib/management-data.ts');if(name==='@/lib/management-memo-revisions')return load('lib/management-memo-revisions.ts');if(!dependencies[name])throw Error('Unexpected test dependency: '+name);return dependencies[name];},crypto:webcrypto,TextEncoder,URL,URLSearchParams,AbortSignal,Request,Response,Headers,fetch:async url=>authenticated&&String(url)==='https://tuhxdirrffnxtosqaoiq.supabase.co/functions/v1/admin-verify'?Response.json({valid:true,role:'admin',must_change_password:false}):new Response('Not found',{status:404})});return exports;}
+   return{sqlite,load,close:()=>sqlite.close()};
+ }
+@@ -32,6 +34,16 @@ test('a current storage failure rejects the snapshot instead of returning connec
+   h.sqlite.exec('DROP TABLE consultation_requests');
+   await assert.rejects(h.load('lib/management-data.ts').managerSnapshot('synthetic@example.test'));
+ }finally{h.close();}});
++test('manager details expose a clearly unverified recovery copy while list metadata never includes its private text',async()=>{const h=harness();try{
++ const ledger=h.load('lib/memo-requests.ts'),recovery=h.load('lib/memo-pipeline-recovery.ts'),data=h.load('lib/management-data.ts');
++ const id=await ledger.startMemoRequest({documentKind:'claim',facts:'أصل اصطناعي محفوظ'},null,'https://example.test');
++ const content={facts:'وقائع اختبار خاصة',grounds:'نص اختبار خاص غير معتمد',requests:'طلبات اختبار',factualNotes:[],legalResearchNotes:'',fields:{}};
++ await recovery.saveMemoCheckpoint(id,{documentKind:'claim',content});await ledger.finishMemoRequest(id,'needs_review','','source_review');
++ const row=(await data.managerMemos(new URL('https://example.invalid/api/management/memos?source=current'))).memos[0];
++ assert.equal(row.has_checkpoint,1);assert.equal(row.has_output,0);assert.ok(!JSON.stringify(row).includes(content.grounds));
++ const detail=(await data.managerMemos(new URL('https://example.invalid/api/management/memos?id='+id))).memo;
++ assert.equal(detail.generationCheckpoint.verified,false);assert.equal(detail.generationCheckpoint.content.grounds,content.grounds);assert.equal(detail.output_text,'');assert.equal(JSON.parse(detail.input_json).facts,'أصل اصطناعي محفوظ');
++}finally{h.close();}});
+ test('library returns the detected form and mismatch marker without leaking classification inputs',async()=>{const h=harness();try{
+  const insert=h.sqlite.prepare("INSERT INTO management_memo_requests(id,client_name,case_type,input_json,output_text,status) VALUES(?,?,'مدني',?,?,'needs_review')");
+  insert.run('synthetic-form-a','اختبار أ',JSON.stringify({documentKind:'reply',facts:'وقائع اصطناعية خاصة'}),'مذكرة تعقيب\n\nأولاً: الوقائع');
+diff --git a/tests/memo-pipeline-recovery.test.mjs b/tests/memo-pipeline-recovery.test.mjs
+new file mode 100644
+index 0000000..3d04ba2
+--- /dev/null
++++ b/tests/memo-pipeline-recovery.test.mjs
+@@ -0,0 +1,118 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import { emailHarness } from './fixtures/user-email-harness.mjs';
++import { load } from './template-harness.mjs';
++
++// Software fixtures only: no actual case, law, credential or provider request.
++const content={facts:'وقائع اصطناعية فقط.',grounds:'تحليل اصطناعي يحتاج التحقق ولا يعد سنداً قانونياً.',requests:'طلب اصطناعي.',factualNotes:[],legalResearchNotes:'',fields:{}};
++test('a private encrypted checkpoint preserves the exact candidate without creating a deliverable draft',async()=>{
++ const h=emailHarness();try{
++  const ledger=h.load('lib/memo-requests.ts'),recovery=h.load('lib/memo-pipeline-recovery.ts');
++  const input={documentKind:'claim',facts:'مدخلات اصطناعية أصلية',requests:'طلب أصلي'};
++  const id=await ledger.startMemoRequest(input,null,'https://example.test');
++  assert.equal(await recovery.saveMemoCheckpoint(id,{documentKind:'claim',content}),true);
++  const stored=h.sqlite.prepare('SELECT sealed FROM management_vault WHERE integration=?').get('memo-checkpoint:'+id);
++  assert.ok(stored);assert.ok(!stored.sealed.includes(content.grounds));
++  const checkpoint=await recovery.readMemoCheckpoint(id);
++  assert.deepEqual(JSON.parse(JSON.stringify(checkpoint.content)),content);
++  assert.equal(checkpoint.verified,false);assert.equal(checkpoint.documentKind,'claim');
++  assert.equal(await recovery.saveMemoCheckpoint(id,{documentKind:'appeal',content:{...content,facts:'نسخة متأخرة'}}),false);
++  await ledger.finishMemoRequest(id,'needs_review','','source_review');
++  const row=h.sqlite.prepare('SELECT * FROM management_memo_requests WHERE id=?').get(id);
++  assert.equal(row.input_json,JSON.stringify(input));assert.equal(row.output_text,'');assert.equal(row.status,'needs_review');
++  assert.equal((await recovery.readMemoCheckpoint(id)).content.facts,content.facts);
++  assert.equal(h.network.length,0);
++ }finally{h.close();}
++});
++test('missing text, absent requests and human-edited requests cannot acquire a checkpoint',async()=>{
++ const h=emailHarness();try{
++  const ledger=h.load('lib/memo-requests.ts'),recovery=h.load('lib/memo-pipeline-recovery.ts');
++  const id=await ledger.startMemoRequest({facts:'اصطناعي'},null,'https://example.test');
++  assert.equal(await recovery.saveMemoCheckpoint(id,{documentKind:'claim',content:{...content,facts:'',grounds:'',requests:''}}),false);
++  h.sqlite.prepare("UPDATE management_memo_requests SET output_text='human',error_code='manual_revision',status='needs_review' WHERE id=?").run(id);
++  assert.equal(await recovery.saveMemoCheckpoint(id,{documentKind:'claim',content}),false);
++  assert.equal(await recovery.readMemoCheckpoint(id),null);
++  assert.equal(await recovery.saveMemoCheckpoint('00000000-0000-4000-8000-000000000001',{documentKind:'claim',content}),false);
++  assert.equal(h.network.length,0);
++ }finally{h.close();}
++});
++test('checkpoint failure never creates an empty canonical draft or loses the original request',async()=>{
++ const h=emailHarness();try{
++  const ledger=h.load('lib/memo-requests.ts'),recovery=h.load('lib/memo-pipeline-recovery.ts');
++  const id=await ledger.startMemoRequest({documentKind:'claim',facts:'أصل اصطناعي'},null,'https://example.test');
++  await assert.rejects(recovery.saveMemoCheckpoint(id,{documentKind:'claim',content:{...content,grounds:'ض'.repeat(400000)}}),e=>e.status===413);
++  const row=h.sqlite.prepare('SELECT input_json,output_text FROM management_memo_requests WHERE id=?').get(id);
++  assert.equal(row.output_text,'');assert.equal(JSON.parse(row.input_json).facts,'أصل اصطناعي');
++  assert.equal(await recovery.readMemoCheckpoint(id),null);
++ }finally{h.close();}
++});
++test('stage writes carry no case content and never overwrite a saved result',async()=>{
++ const h=emailHarness();try{
++  const ledger=h.load('lib/memo-requests.ts'),recovery=h.load('lib/memo-pipeline-recovery.ts');
++  const id=await ledger.startMemoRequest({facts:'PRIVATE-SYNTHETIC'},null,'https://example.test');
++  await recovery.markMemoStage(id,'meta_review');
++  assert.equal(h.sqlite.prepare('SELECT error_code FROM management_memo_requests WHERE id=?').get(id).error_code,'stage_meta_review');
++  await assert.rejects(recovery.markMemoStage(id,'PRIVATE-SYNTHETIC'));
++  await ledger.finishMemoRequest(id,'needs_review','نتيجة اصطناعية محفوظة','draft_generated');
++  await recovery.markMemoStage(id,'saving');
++  assert.equal(h.sqlite.prepare('SELECT error_code FROM management_memo_requests WHERE id=?').get(id).error_code,'draft_generated');
++ }finally{h.close();}
++});
++const secondary=()=>load('../lib/memo-secondary-session.ts');
++test('a secondary failure retains the candidate and makes exactly one attempt across corrections',async()=>{
++ const {createMemoSecondarySession}=secondary();let calls=0;
++ const session=createMemoSecondarySession({review:async()=>{calls++;const error=new Error('synthetic');error.code='configuration';throw error;},isReviewError:e=>e.code==='configuration',remainingMs:()=>180000});
++ assert.equal(await session.review(content),content);
++ assert.equal(await session.review({...content,grounds:'تصحيح اصطناعي'}).then(c=>c.grounds),'تصحيح اصطناعي');
++ assert.equal(calls,1);assert.deepEqual(JSON.parse(JSON.stringify(session.state())),{status:'pending',code:'configuration'});
++});
++test('a correction cannot inherit a completed Meta review from an earlier candidate',async()=>{
++ const {createMemoSecondarySession}=secondary();let calls=0;
++ const checked={...content,grounds:'تصحيح المراجع الاصطناعي'};
++ const session=createMemoSecondarySession({review:async()=>{calls++;return {content:checked,model:'synthetic-meta'};},isReviewError:()=>false,remainingMs:()=>180000});
++ assert.deepEqual(await session.review(content),checked);
++ assert.equal(session.state().status,'completed');
++ assert.deepEqual(await session.review(checked),checked);assert.equal(calls,1);
++ const revised={...checked,grounds:'تصحيح مستقل أحدث'};assert.deepEqual(await session.review(revised),revised);
++ assert.deepEqual(JSON.parse(JSON.stringify(session.state())),{status:'pending',code:'draft_changed'});assert.equal(calls,1);
++});
++test('insufficient remaining budget skips secondary transport, not mandatory legal gates',async()=>{
++ const {createMemoSecondarySession}=secondary();let calls=0;
++ const session=createMemoSecondarySession({review:async()=>{calls++;},isReviewError:()=>false,remainingMs:()=>89999});
++ assert.equal(await session.review(content),content);assert.equal(calls,0);
++ assert.deepEqual(JSON.parse(JSON.stringify(session.state())),{status:'pending',code:'time_budget'});
++});
++test('route checkpoints before secondary review and keeps public status free of private candidates',()=>{
++ const source=readFileSync(new URL('../app/api/legal/memo/route.ts',import.meta.url),'utf8');
++ assert.match(source,/await saveMemoCheckpoint\(managementRequestId/);
++ assert.ok(source.indexOf('await saveMemoCheckpoint(managementRequestId')<source.lastIndexOf('return await finish(content)'));
++ assert.match(source,/createMemoSecondarySession/);
++ const get=source.slice(source.indexOf('export async function GET'),source.indexOf('export async function POST'));
++ assert.doesNotMatch(get,/readMemoCheckpoint|checkpoint\.content/);
++ const management=readFileSync(new URL('../lib/management-data.ts',import.meta.url),'utf8');
++ assert.match(management,/generationCheckpoint/);assert.match(management,/readMemoCheckpoint/);
++});
++test('Worker delivery is lifetime-tracked but does not hold the saved-draft response open',async()=>{
++ const tasks=[];let release,started=0;
++ const pending=new Promise(resolve=>{release=resolve;});
++ const ledger=load('../lib/memo-requests.ts',{
++  '@/db':{getD1:()=>({prepare:()=>({bind(){return this;},first:async()=>({id:'synthetic-id'})})})},
++  '@/lib/gmail':{sendSavedDraft:async()=>{started++;await pending;}},
++  '@/lib/notification-email':{notifyMemoEvent:async()=>{}},
++  '@/lib/request-security':{RequestError:class extends Error{}},
++  'cloudflare:workers':{waitUntil:task=>tasks.push(task)},
++ });
++ assert.equal(await Promise.race([ledger.finishMemoRequest('synthetic-id','needs_review','نص اصطناعي','draft_generated'),new Promise(resolve=>setTimeout(()=>resolve('blocked'),30))]),true);
++ assert.equal(started,1);assert.equal(tasks.length,1);release();await Promise.all(tasks);
++});
++test('a creation-notification exception cannot strand an otherwise saved request ID',async()=>{
++ let inserted=0;
++ const ledger=load('../lib/memo-requests.ts',{
++  '@/db':{getD1:()=>({prepare:()=>({bind(){return this;},run:async()=>{inserted++;}})})},
++  '@/lib/gmail':{},'@/lib/notification-email':{notifyMemoEvent:async()=>{throw Error('synthetic notification failure');}},
++  '@/lib/request-security':{RequestError:class extends Error{}},'cloudflare:workers':{},
++ });
++ const id=await ledger.startMemoRequest({facts:'اصطناعي'},null,'https://example.test');
++ assert.match(id,/^[a-f0-9-]{36}$/);assert.equal(inserted,1);
++});
+diff --git a/tests/meta-pipeline-route.test.mjs b/tests/meta-pipeline-route.test.mjs
+index 79f2845..33317a8 100644
+--- a/tests/meta-pipeline-route.test.mjs
++++ b/tests/meta-pipeline-route.test.mjs
+@@ -2,6 +2,8 @@ import test from 'node:test';
+ import assert from 'node:assert/strict';
+ import {readFileSync} from 'node:fs';
+ import {load} from './template-harness.mjs';
++import {execFileSync} from 'node:child_process';
++const baselineSource=process.env.SABEQ_RECOVERY_BASELINE==='1'?execFileSync('git',['show','HEAD:app/api/legal/memo/route.ts'],{encoding:'utf8'}):undefined;
+ 
+ // Invented authority identifiers below are software fixtures, never real law.
+ const input={...JSON.parse(readFileSync(new URL('./fixtures/synthetic-loan.json',import.meta.url),'utf8')),contactEmail:'reply@example.test',contactPhone:'80000000',informationConfirmed:true};
+@@ -15,10 +17,10 @@ const strongGrounds=(prefix='')=>`${prefix}\n1- الدفع الاختباري ف
+ ويطبق النص الاصطناعي المرتبط بالمصدر على المسألة في حدود الاختبار البرمجي وحده، من غير اعتباره قانوناً حقيقياً أو نقله إلى قضية فعلية، وتبقى أي نتيجة قانونية مرهونة بمصدر رسمي تمت مراجعته فعلاً 【م1】`;
+ const original={facts:input.facts,grounds:strongGrounds(),requests:input.requests,factualNotes:[],legalResearchNotes:'',fields:Object.fromEntries(Object.keys(pleading.pleadingFields).map(k=>[k,'']))};
+ function pipeline(review,runtime={},fixture={}){
+- const events=[],stages=[],saved=[];let completed=0,primaryInput='';
++ const events=[],stages=[],saved=[],checkpoints=[];let completed=0,primaryInput='';
+  class MetaError extends Error{constructor(code){super(code);this.code=code;}}
+  const security=load('../lib/request-security.ts',{'@/db':{}});
+- const reasoning={caseReasoningInstructions:'تعليمات اختبار',caseResearchQueries:()=>[],approvedCaseFacts:()=>input.facts,buildCheckedCasePlan:async()=>({issues:[],missingFacts:[],researchGaps:[]}),applyCheckedJudgmentMatches:e=>e,CasePlanValidationError:class extends Error{},caseAuditRequestForContent:()=>({schema:{}}),parseGroundedCaseAudit:()=>({ok:true,complete:true}),reviewCaseContent:()=>({ok:true}),caseQualitySummary:()=>({status:'review_required'})};
++ const reasoning={caseReasoningInstructions:'تعليمات اختبار',caseResearchQueries:()=>[],approvedCaseFacts:()=>input.facts,buildCheckedCasePlan:async()=>({issues:[],missingFacts:[],researchGaps:[]}),applyCheckedJudgmentMatches:e=>e,CasePlanValidationError:class extends Error{},caseAuditRequestForContent:()=>({schema:{}}),parseGroundedCaseAudit:()=>{if(fixture.auditMalformed)throw Error('synthetic malformed audit');return {ok:true,complete:true};},reviewCaseContent:()=>({ok:true}),caseQualitySummary:()=>({status:'review_required'})};
+  const api=load('../app/api/legal/memo/route.ts',{
+   'cloudflare:workers':{env:runtime},
+   '@/lib/text-runtime':{resolveTextEnvironment:async()=>runtime},
+@@ -33,11 +35,13 @@ function pipeline(review,runtime={},fixture={}){
+   '@/lib/service-records':{},
+   '@/lib/request-security':{...security,enforceRateLimit:async()=>{}},
+   '@/lib/memo-requests':{startMemoRequest:async data=> {assert.equal(data.documentKind,input.documentKind);assert.equal(data.facts,input.facts);assert.equal(data.requests,input.requests);return 'synthetic-route-request';},finishMemoRequest:async(...args)=>{saved.push(args);return !(fixture.rejectSave&&args[2]);}},
++  '@/lib/memo-pipeline-recovery':{markMemoStage:async()=>{},saveMemoCheckpoint:async(id,data)=>{checkpoints.push({id,...data});events.push('checkpoint');if(fixture.checkpointFailure)throw Error('synthetic checkpoint failure');return true;}},
++  '@/lib/memo-secondary-session':load('../lib/memo-secondary-session.ts'),
+   '@/lib/sadad-payments':{reserveMemoPayment:async()=>({}),releaseMemoPayment:async()=>{},completeMemoPayment:async()=>completed++},
+-  '@/lib/openai':{deriveLegalResearchPlan:async(_i,_s,provider)=>{assert.equal(provider,'openai');return{searchQueries:[],legalIssues:[]};},generateText:async options=>{events.push('openai');if(fixture.primaryFailure)throw Error('synthetic primary failure');stages.push(options.instructions.includes('أنت مراجع مستقل لا الكاتب')?'audit':options.instructions.includes('أصلح المذكرة كاملة')?'revise':'write');assert.equal(options.primaryProvider,'openai');primaryInput ||= options.input;return JSON.stringify({...original,...(fixture.inventedCitation?{grounds:'المادة 99 من القانون رقم 98765 لسنة 2000 【م1】'}:{})});},openAIErrorResponse:()=>null},
++  '@/lib/openai':{deriveLegalResearchPlan:async(_i,_s,provider)=>{assert.equal(provider,'openai');return{searchQueries:[],legalIssues:[]};},generateText:async options=>{events.push('openai');if(fixture.primaryFailure)throw Error('synthetic primary failure');const stage=options.instructions.includes('أنت مراجع مستقل لا الكاتب')?'audit':options.instructions.includes('أصلح المذكرة كاملة')?'revise':'write';stages.push(stage);if(stage==='audit'&&fixture.auditFailure)throw Error('synthetic audit failure');assert.equal(options.primaryProvider,'openai');primaryInput ||= options.input;return JSON.stringify({...original,...(fixture.inventedCitation?{grounds:'المادة 99 من القانون رقم 98765 لسنة 2000 【م1】'}:{})});},openAIErrorResponse:()=>null},
+   '@/lib/meta-memo-review':{MetaMemoReviewError:MetaError,sequentialMemoRevision:'test-sequential',reviewMetaMemo:async data=>{events.push('meta');stages.push('meta');assert.equal(data.primaryInput,primaryInput);assert.equal(data.openaiDraft.facts,original.facts);return {content:await review(data,MetaError),model:'synthetic-meta'};}},
+- });
+- return {events,stages,saved,get completed(){return completed;},async run(){const response=await api.POST(new Request('https://sabeq.example/api/legal/memo',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://sabeq.example'},body:JSON.stringify(input)}));return {status:response.status,body:await response.json()};}};
++ },baselineSource);
++ return {events,stages,saved,checkpoints,get completed(){return completed;},async run(){const response=await api.POST(new Request('https://sabeq.example/api/legal/memo',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://sabeq.example'},body:JSON.stringify(input)}));return {status:response.status,body:await response.json()};}};
+ }
+ test('lack of eligible sources never drafts, charges, or publishes a substitute',async()=>{
+  const p=pipeline(async()=>{throw Error('unexpected review');},{},{noSources:true});
+@@ -52,20 +56,21 @@ test('an atomic save rejected by the ledger cannot return a success or complete
+ });
+ test('the real memo route sends OpenAI input and draft to Meta and uses the reviewed content',async()=>{
+  const p=pipeline(async data=>({...data.openaiDraft,grounds:strongGrounds('META-CORRECTED — مراجعة اصطناعية للمسودة')}));
+- const result=await p.run();assert.equal(result.status,200);assert.match(result.body.memo,/META-CORRECTED/);assert.equal(result.body.modelReview.primary,'openai');assert.equal(result.body.modelReview.secondary.status,'completed');assert.deepEqual(p.events,['openai','meta','openai']);assert.equal(p.completed,1);
++ const result=await p.run();assert.equal(result.status,200);assert.match(result.body.memo,/META-CORRECTED/);assert.equal(result.body.modelReview.primary,'openai');assert.equal(result.body.modelReview.secondary.status,'completed');assert.deepEqual(p.events,['openai','checkpoint','meta','openai']);assert.equal(p.completed,1);
+ });
+ test('a structurally weak memo is repaired before the only semantic audit',async()=>{
+  let reviews=0;
+  const p=pipeline(async data=>++reviews===1?{...data.openaiDraft,grounds:'1- الدفع الاصطناعي\nتحليل قصير للغاية 【م1】'}:data.openaiDraft);
+  const result=await p.run();
+- assert.equal(result.status,200,JSON.stringify(result.body));
+- assert.deepEqual(p.stages,['write','meta','revise','meta','audit']);
+- assert.equal(p.completed,1);
+- assert.match(result.body.memo,/فصل أصل الالتزام/);
++ assert.equal(result.status,422,JSON.stringify(result.body));
++ assert.deepEqual(p.stages,['write','meta','revise','audit']);
++ assert.equal(p.completed,0);
++ assert.equal(result.body.reviewDraftSaved,true);assert.equal(result.body.modelReview.secondary.code,'draft_changed');
++ assert.match(p.saved.at(-1)[2],/فصل أصل الالتزام/);
+ });
+-test('a Meta edit containing an invented article cannot pass source review or consume payment',async()=>{
++test('an invented Meta article must be repaired and rechecked, never delivered or charged as reviewed',async()=>{
+  const p=pipeline(async data=>({...data.openaiDraft,grounds:'المادة 99 من القانون رقم 98765 لسنة 2000 【م1】'}));
+- const result=await p.run();assert.equal(result.status,422);assert.equal(result.body.stage,'source_review');assert.ok(result.body.issues.includes('unverified_article'));assert.equal(result.body.memo,undefined);assert.equal(p.completed,0);assert.ok(p.saved.every(row=>!row[2]));
++ const result=await p.run();assert.equal(result.status,422);assert.equal(result.body.stage,'meta_review');assert.equal(result.body.modelReview.secondary.code,'draft_changed');assert.equal(result.body.memo,undefined);assert.equal(p.completed,0);assert.ok(p.saved.filter(row=>row[2]).every(row=>!row[2].includes('المادة 99')));assert.equal(p.events.filter(e=>e==='meta').length,1);
+ });
+ test('a missing Meta key retains one screened office draft, never marks Meta reviewed or consumes payment',async()=>{
+  const p=pipeline(async(_data,MetaError)=>{throw new MetaError('configuration');});
+@@ -76,14 +81,34 @@ for(const code of ['unavailable','rate_limit','authentication','timeout','incomp
+  const p=pipeline(async(_data,E)=>{throw new E(code);});const r=await p.run();assert.equal(r.status,422);assert.equal(r.body.reviewDraftSaved,true);assert.equal(r.body.modelReview.secondary.code,code);assert.equal(p.saved.filter(row=>row[2]).length,1);assert.equal(p.completed,0);
+ });
+ test('primary failure creates no draft and never calls the secondary',async()=>{
+- const p=pipeline(async()=>{throw Error('unexpected reviewer');},{},{primaryFailure:true});const r=await p.run();assert.equal(r.status,503);assert.equal(p.events.includes('meta'),false);assert.equal(p.saved.filter(row=>row[2]).length,0);assert.equal(p.saved.at(-1)[1],'failed');assert.equal(p.completed,0);
++ const p=pipeline(async()=>{throw Error('unexpected reviewer');},{},{primaryFailure:true});const r=await p.run();assert.equal(r.status,503);assert.equal(p.events.includes('meta'),false);assert.equal(p.checkpoints.length,0);assert.equal(p.saved.filter(row=>row[2]).length,0);assert.equal(p.saved.at(-1)[1],'failed');assert.equal(p.completed,0);
++});
++test('the exact parsed primary draft is checkpointed before Meta and preserved when source review rejects it',async()=>{
++ const p=pipeline(async data=>({...data.openaiDraft,grounds:'المادة 99 من القانون رقم 98765 لسنة 2000 【م1】'}));
++ const r=await p.run();assert.equal(r.status,422);assert.equal(r.body.memo,undefined);assert.equal(p.completed,0);
++ assert.equal(p.checkpoints.length,1);assert.equal(p.checkpoints[0].documentKind,input.documentKind);
++ assert.equal(p.checkpoints[0].content.facts,original.facts);assert.equal(p.checkpoints[0].content.grounds,original.grounds);
++ assert.ok(p.events.indexOf('checkpoint')<p.events.indexOf('meta'));
++});
++test('a failed checkpoint write blocks review and delivery without claiming a saved draft',async()=>{
++ const p=pipeline(async()=>{throw Error('must not review');},{},{checkpointFailure:true});
++ const r=await p.run();assert.equal(r.status,503);assert.equal(r.body.stage,'checkpoint_save');assert.equal(p.events.includes('meta'),false);assert.equal(r.body.checkpointSaved,undefined);assert.equal(r.body.reviewDraftSaved,undefined);assert.equal(p.completed,0);assert.ok(p.saved.every(row=>!row[2]));
++});
++test('an audit transport failure preserves the primary checkpoint for office recovery, never a false success',async()=>{
++ const p=pipeline(async data=>data.openaiDraft,{},{auditFailure:true});
++ const r=await p.run();assert.equal(r.status,503);assert.equal(r.body.stage,'defense_review');assert.equal(r.body.checkpointSaved,true);assert.equal(r.body.memo,undefined);assert.equal(r.body.reviewDraftSaved,undefined);assert.equal(p.completed,0);
++ assert.equal(p.checkpoints.length,1);assert.equal(p.saved.at(-1)[1],'needs_review');assert.equal(p.saved.at(-1)[3],'checkpoint_generation_failed');assert.ok(p.saved.every(row=>!row[2]));
+ });
+ test('failed secondary never bypasses the primary draft citation gate',async()=>{
+- const p=pipeline(async(_data,E)=>{throw new E('configuration');},{},{inventedCitation:true});const r=await p.run();assert.equal(r.status,422);assert.equal(r.body.stage,'source_review');assert.equal(r.body.memo,undefined);assert.ok(p.saved.every(row=>!row[2]));assert.equal(p.events.filter(e=>e==='meta').length,1);assert.equal(p.completed,0);
++ const p=pipeline(async(_data,E)=>{throw new E('configuration');},{},{inventedCitation:true});const r=await p.run();assert.equal(r.status,422);assert.equal(r.body.stage,'source_review');assert.equal(r.body.memo,undefined);assert.ok(p.saved.every(row=>!row[2]));assert.equal(p.events.filter(e=>e==='meta').length,0);assert.equal(p.completed,0);
+ });
+ test('failed saving of a pending secondary draft cannot report draft saved',async()=>{
+  const p=pipeline(async(_data,E)=>{throw new E('configuration');},{},{rejectSave:true});const r=await p.run();assert.equal(r.status,409);assert.equal(r.body.stage,'saving');assert.notEqual(r.body.reviewDraftSaved,true);assert.equal(p.completed,0);
+ });
++test('a rejected malformed-audit retention save cannot claim reviewDraftSaved',async()=>{
++ const p=pipeline(async data=>data.openaiDraft,{},{rejectSave:true,auditMalformed:true});const r=await p.run();
++ assert.equal(r.status,409);assert.notEqual(r.body.reviewDraftSaved,true);assert.equal(r.body.memo,undefined);assert.equal(p.completed,0);
++});
+ 
+ test('an explicitly selected Magnitude writer is identified accurately and still passes through Meta and source review',async()=>{
+  const p=pipeline(async data=>{assert.equal(data.primaryProvider,'magnitude');return data.openaiDraft;},{LEGAL_AI_PROVIDER:'magnitude',MAGNITUDE_ENABLED:'enabled',MAGNITUDE_SCOPE:'memo-and-assistant'});
+diff --git a/tests/template-harness.mjs b/tests/template-harness.mjs
+index 1dec2ed..f52f995 100644
+--- a/tests/template-harness.mjs
++++ b/tests/template-harness.mjs
+@@ -4,8 +4,9 @@ import { join } from 'node:path';
+ import vm from 'node:vm';
+ import ts from 'typescript';
+ import { spawnSync } from 'node:child_process';
+-export function load(path,deps={}) {
+- const exports={};const source=readFileSync(new URL(path,import.meta.url),'utf8');
++export function load(path,deps={},sourceOverride) {
++ if(path.endsWith('/memo/route.ts'))deps={'@/lib/memo-secondary-session':load('../lib/memo-secondary-session.ts'),'@/lib/memo-pipeline-recovery':{markMemoStage:async()=>{},saveMemoCheckpoint:async()=>true},...deps};
++ const exports={};const source=sourceOverride??readFileSync(new URL(path,import.meta.url),'utf8');
+  const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
+  vm.runInNewContext(js,{exports,require:name=>{if(Object.hasOwn(deps,name))return deps[name];if(name==='cloudflare:workers')return {env:{}};if(name==='@/db')return {getD1(){throw Error('Unexpected database access in route unit test');}};if(name.endsWith("/memo-case-context"))return load("../lib/memo-case-context.ts");if(name.endsWith("/management-generation-context"))return deps[name]||load("../lib/management-generation-context.ts");if(name==="./text-runtime"||name==="@/lib/text-runtime")return load("../lib/text-runtime.ts");
+   if(name === "./ready-forms" || name === "@/lib/ready-forms") return load("../lib/ready-forms.ts",deps);

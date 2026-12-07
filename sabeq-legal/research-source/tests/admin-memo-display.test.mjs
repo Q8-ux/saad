@@ -18,6 +18,11 @@ function fixture(record,status=200,role=null) {
   return {open:async(id='synthetic-record')=>{await click({memo:id});return node('detail-content').innerHTML;},list:()=>listHTML,close:()=>click({action:'close-dialog'}),node,calls};
 }
 const base={client_name:'طلب اصطناعي',case_type:'مدني',status:'needs_review',created_at:'2026-10-29 01:00:00'};
+test('a recovery checkpoint is separate, unverified and escaped, with no approval action',async()=>{
+ const record={...base,id:'synthetic-checkpoint',has_checkpoint:1,has_output:0,output_text:'',error_code:'source_review',generationCheckpoint:{verified:false,savedAt:'2026-12-07T10:00:00Z',content:{facts:'وقائع اصطناعية <img src=x onerror=alert(1)>',grounds:'نص أولي اصطناعي غير معتمد',requests:'طلب اصطناعي'}}};
+ const f=fixture(record,200,'administrator');assert.match(f.list(),/نص أولي غير معتمد/);assert.doesNotMatch(f.list(),/محفوظ بلا مسودة/);
+ const html=await f.open();assert.match(html,/نسخة استرداد أولية — غير معتمدة/);assert.match(html,/نص أولي اصطناعي غير معتمد/);assert.match(html,/&lt;img/);assert.doesNotMatch(html,/<img|data-memo-reviewed/);assert.equal(record.output_text,'');assert.ok(f.calls.every(call=>!call.init?.method||call.init.method==='GET'));
+});
 test('billing failures show the saved cause in the list and actionable detail without changing a request',async()=>{
  const record={...base,id:'synthetic-billing-request',status:'failed',error_code:'openai_billing',input_json:'{}',output_text:''},f=fixture(record,200,'administrator');
  assert.match(f.list(),/رصيد OpenAI أو حد الإنفاق/);
