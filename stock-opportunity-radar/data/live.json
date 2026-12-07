@@ -1,8 +1,24 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-07T08:27:41.275679Z",
+  "generated_at": "2026-12-07T10:21:13.227733Z",
   "refresh_interval_minutes": 30,
   "records": [
+    {
+      "id": "045d1049141d58feb666",
+      "country": "om",
+      "kind": "investment_project",
+      "title": "Sustainable Marble Waste Management Facility",
+      "agency": "Invest Oman",
+      "posted_at": null,
+      "closes_at": null,
+      "value": "1,847,595 OMR",
+      "source_id": "om-invest",
+      "source_name": "Invest Oman",
+      "source_url": "https://investoman.om/investment-opportunities/1923",
+      "link_scope": "detail",
+      "basis": "Official individual investment project page; availability and capital require re-verification",
+      "observed_at": "2026-12-07T10:21:13.227733Z"
+    },
     {
       "id": "6f1142d349428993f73d",
       "country": "om",
@@ -17,7 +33,7 @@
       "source_url": "https://investoman.om/investment-opportunities/1978",
       "link_scope": "detail",
       "basis": "Official individual investment project page; availability and capital require re-verification",
-      "observed_at": "2026-12-07T08:27:41.275679Z"
+      "observed_at": "2026-12-07T10:21:13.227733Z"
     },
     {
       "id": "afe35ccd11bc2f407ec9",
@@ -33,7 +49,7 @@
       "source_url": "https://investoman.om/investment-opportunities/1850",
       "link_scope": "detail",
       "basis": "Official individual investment project page; availability and capital require re-verification",
-      "observed_at": "2026-12-07T08:27:41.275679Z"
+      "observed_at": "2026-12-07T10:21:13.227733Z"
     },
     {
       "id": "e263f01ca4f3ac73dc8d",
@@ -49,23 +65,7 @@
       "source_url": "https://investoman.om/investment-opportunities/2064",
       "link_scope": "detail",
       "basis": "Official individual investment project page; availability and capital require re-verification",
-      "observed_at": "2026-12-07T08:27:41.275679Z"
-    },
-    {
-      "id": "be4ddb2ec4c9c469f4fe",
-      "country": "om",
-      "kind": "investment_project",
-      "title": "Marine Docks Equipment Factory",
-      "agency": "Invest Oman",
-      "posted_at": null,
-      "closes_at": null,
-      "value": "6,200,000 OMR",
-      "source_id": "om-invest",
-      "source_name": "Invest Oman",
-      "source_url": "https://investoman.om/investment-opportunities/1849",
-      "link_scope": "detail",
-      "basis": "Official individual investment project page; availability and capital require re-verification",
-      "observed_at": "2026-12-07T08:27:41.275679Z"
+      "observed_at": "2026-12-07T10:21:13.227733Z"
     },
     {
       "id": "dc7d597802a2d2f13aaf",
@@ -81,7 +81,7 @@
       "source_url": "https://investoman.om/investment-opportunities/1862",
       "link_scope": "detail",
       "basis": "Official individual investment project page; availability and capital require re-verification",
-      "observed_at": "2026-12-07T08:27:41.275679Z"
+      "observed_at": "2026-12-07T10:21:13.227733Z"
     },
     {
       "id": "111f723392b84b959da9",
@@ -97,7 +97,7 @@
       "source_url": "https://investoman.om/investment-opportunities/1881",
       "link_scope": "detail",
       "basis": "Official individual investment project page; availability and capital require re-verification",
-      "observed_at": "2026-12-07T08:27:41.275679Z"
+      "observed_at": "2026-12-07T10:21:13.227733Z"
     }
   ],
   "sources": [
@@ -109,7 +109,7 @@
       "status": "unavailable",
       "records": 0,
       "last_success_at": null,
-      "last_checked_at": "2026-12-07T08:27:41.275679Z",
+      "last_checked_at": "2026-12-07T10:21:13.227733Z",
       "details": "No verified current records; source may require JavaScript, authorized API or a markup update",
       "attempts": [
         {
@@ -131,8 +131,8 @@
       "url": "https://investoman.om/investment-opportunities",
       "status": "ok",
       "records": 6,
-      "last_success_at": "2026-12-07T08:27:41.275679Z",
-      "last_checked_at": "2026-12-07T08:27:41.275679Z",
+      "last_success_at": "2026-12-07T10:21:13.227733Z",
+      "last_checked_at": "2026-12-07T10:21:13.227733Z",
       "details": "Verified from rendered official public webpage"
     },
     {
