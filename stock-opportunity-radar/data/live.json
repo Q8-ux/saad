@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-07T10:21:13.227733Z",
+  "generated_at": "2026-12-07T12:28:16.105161Z",
   "refresh_interval_minutes": 30,
   "records": [
     {
@@ -17,7 +17,7 @@
       "source_url": "https://investoman.om/investment-opportunities/1923",
       "link_scope": "detail",
       "basis": "Official individual investment project page; availability and capital require re-verification",
-      "observed_at": "2026-12-07T10:21:13.227733Z"
+      "observed_at": "2026-12-07T12:28:16.105161Z"
     },
     {
       "id": "6f1142d349428993f73d",
@@ -33,7 +33,7 @@
       "source_url": "https://investoman.om/investment-opportunities/1978",
       "link_scope": "detail",
       "basis": "Official individual investment project page; availability and capital require re-verification",
-      "observed_at": "2026-12-07T10:21:13.227733Z"
+      "observed_at": "2026-12-07T12:28:16.105161Z"
     },
     {
       "id": "afe35ccd11bc2f407ec9",
@@ -49,7 +49,7 @@
       "source_url": "https://investoman.om/investment-opportunities/1850",
       "link_scope": "detail",
       "basis": "Official individual investment project page; availability and capital require re-verification",
-      "observed_at": "2026-12-07T10:21:13.227733Z"
+      "observed_at": "2026-12-07T12:28:16.105161Z"
     },
     {
       "id": "e263f01ca4f3ac73dc8d",
@@ -65,7 +65,7 @@
       "source_url": "https://investoman.om/investment-opportunities/2064",
       "link_scope": "detail",
       "basis": "Official individual investment project page; availability and capital require re-verification",
-      "observed_at": "2026-12-07T10:21:13.227733Z"
+      "observed_at": "2026-12-07T12:28:16.105161Z"
     },
     {
       "id": "dc7d597802a2d2f13aaf",
@@ -81,7 +81,7 @@
       "source_url": "https://investoman.om/investment-opportunities/1862",
       "link_scope": "detail",
       "basis": "Official individual investment project page; availability and capital require re-verification",
-      "observed_at": "2026-12-07T10:21:13.227733Z"
+      "observed_at": "2026-12-07T12:28:16.105161Z"
     },
     {
       "id": "111f723392b84b959da9",
@@ -97,7 +97,7 @@
       "source_url": "https://investoman.om/investment-opportunities/1881",
       "link_scope": "detail",
       "basis": "Official individual investment project page; availability and capital require re-verification",
-      "observed_at": "2026-12-07T10:21:13.227733Z"
+      "observed_at": "2026-12-07T12:28:16.105161Z"
     }
   ],
   "sources": [
@@ -109,7 +109,7 @@
       "status": "unavailable",
       "records": 0,
       "last_success_at": null,
-      "last_checked_at": "2026-12-07T10:21:13.227733Z",
+      "last_checked_at": "2026-12-07T12:28:16.105161Z",
       "details": "No verified current records; source may require JavaScript, authorized API or a markup update",
       "attempts": [
         {
@@ -131,8 +131,8 @@
       "url": "https://investoman.om/investment-opportunities",
       "status": "ok",
       "records": 6,
-      "last_success_at": "2026-12-07T10:21:13.227733Z",
-      "last_checked_at": "2026-12-07T10:21:13.227733Z",
+      "last_success_at": "2026-12-07T12:28:16.105161Z",
+      "last_checked_at": "2026-12-07T12:28:16.105161Z",
       "details": "Verified from rendered official public webpage"
     },
     {
