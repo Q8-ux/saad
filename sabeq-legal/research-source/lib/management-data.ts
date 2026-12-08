@@ -49,7 +49,7 @@ export async function managerMemos(url: URL) {
   }
   if (id) {
     let row;
-    if (id.startsWith("legacy:")) row = await getD1().prepare("SELECT r.id, r.title AS client_name, u.email, r.service_type AS case_type, '' AS case_number, r.input_text AS input_json, r.output_text, r.status, r.created_at, r.created_at AS updated_at, '' AS error_code FROM service_records r LEFT JOIN public_users u ON u.id = r.user_id WHERE r.id = ? AND r.service_type IN ('memo','memo_archive')").bind(id.slice(7)).first();
+    if (id.startsWith("legacy:")) row = await getD1().prepare("SELECT r.id, r.title AS client_name, u.email, r.service_type AS case_type, '' AS case_number, r.input_text AS input_json, r.output_text, r.status, 'save' AS workflow_stage, r.created_at, r.created_at AS updated_at, '' AS error_code FROM service_records r LEFT JOIN public_users u ON u.id = r.user_id WHERE r.id = ? AND r.service_type IN ('memo','memo_archive')").bind(id.slice(7)).first();
     else row = await getD1().prepare("SELECT * FROM management_memo_requests WHERE id = ?").bind(id).first();
     if (!row) throw new RequestError("المذكرة غير موجودة.", 404);
     const edit = id.startsWith("legacy:") ? { editable: false } : await memoEditState(id, String(row.output_text || ""), String(row.status));
@@ -58,9 +58,9 @@ export async function managerMemos(url: URL) {
   const { offset, limit, query, status } = pagination(url);
   const generatedOnly = url.searchParams.get("view") === "generated";
   const rows = await getD1().prepare(`SELECT * FROM (
-    SELECT id, client_name, email, case_type, case_number, status, error_code, created_at, updated_at, CASE WHEN user_id IS NULL THEN 'guest' ELSE 'user' END AS visitor_type, CASE WHEN length(trim(COALESCE(output_text,''), char(9)||char(10)||char(13)||' ')) > 0 THEN 1 ELSE 0 END AS has_output FROM management_memo_requests
+    SELECT id, client_name, email, case_type, case_number, status, workflow_stage, error_code, created_at, updated_at, CASE WHEN user_id IS NULL THEN 'guest' ELSE 'user' END AS visitor_type, CASE WHEN length(trim(COALESCE(output_text,''), char(9)||char(10)||char(13)||' ')) > 0 THEN 1 ELSE 0 END AS has_output FROM management_memo_requests
     UNION ALL
-    SELECT 'legacy:' || r.id, r.title, COALESCE(u.email,''), 'مذكرة محفوظة سابقاً', '', r.status, '', r.created_at, r.created_at, 'user', CASE WHEN length(trim(COALESCE(r.output_text,''), char(9)||char(10)||char(13)||' ')) > 0 THEN 1 ELSE 0 END FROM service_records r LEFT JOIN public_users u ON r.user_id = u.id WHERE r.service_type IN ('memo','memo_archive') AND r.metadata_json NOT LIKE '%"managementRequestId"%'
+    SELECT 'legacy:' || r.id, r.title, COALESCE(u.email,''), 'مذكرة محفوظة سابقاً', '', r.status, 'save', '', r.created_at, r.created_at, 'user', CASE WHEN length(trim(COALESCE(r.output_text,''), char(9)||char(10)||char(13)||' ')) > 0 THEN 1 ELSE 0 END FROM service_records r LEFT JOIN public_users u ON r.user_id = u.id WHERE r.service_type IN ('memo','memo_archive') AND r.metadata_json NOT LIKE '%"managementRequestId"%'
     ) WHERE (? = '' OR client_name LIKE ? OR email LIKE ? OR case_number LIKE ?) AND (? = '' OR status = ?) AND (? = 0 OR has_output = 1) ORDER BY created_at DESC, id LIMIT ? OFFSET ?`)
     .bind(query, `%${query}%`, `%${query}%`, `%${query}%`, status, status, generatedOnly ? 1 : 0, limit, offset).all();
   const official = url.searchParams.get("source") === "current"

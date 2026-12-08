@@ -161,6 +161,11 @@ test('memo route uses OpenAI after auth and retains the approved document and so
  const route=memoRoute(h,{auth:async()=>{authorized=true;return{id:'test-user'};},limits:async()=>{limited=true;},onDraft:()=>{assert.ok(authorized&&limited);}});
  const response=await route.POST(request());assert.equal(response.status,200);const value=await response.json();assert.equal(value.document.kind,'claim');assert.equal(value.analysis.sources[0].sourceUrl,evidence[0].sourceUrl);assert.equal(value.template.sourceFilename,(await h.templates.loadApprovedTemplate('claim')).info.sourceFilename);assert.doesNotMatch(value.memo,/المساعد|ملاحظات المراجعة|نتيجة التحليل/);
 });
+test('memo generation persists the real workflow order and accepts only its preallocated request capability',async t=>{
+ const h=templateHarness();t.after(h.cleanup);const stages=[];const requestId='11111111-1111-4111-8111-111111111111';
+ const route=memoRoute(h,{ledger:{startMemoRequest:async(_input,_user,_origin,preferredId)=>{assert.equal(preferredId,requestId);return preferredId;},advanceMemoRequestStage:async(id,stage)=>{assert.equal(id,requestId);stages.push(stage);return true;},finishMemoRequest:async()=>{}}});
+ const response=await route.POST(request({memoRequestId:requestId}));assert.equal(response.status,200);const value=await response.json();assert.equal(value.requestId,requestId);assert.deepEqual(stages,['sources','generate','review','save']);
+});
 test('secondary archive failure cannot discard an already saved memorandum',async t=>{
  const h=templateHarness();t.after(h.cleanup);const saved=[];let completed=0;
  const route=memoRoute(h,{auth:async()=>({id:'synthetic-user'}),record:async()=>{throw Error('synthetic archive outage');},complete:async()=>{completed++;},draft:{...content},ledger:{startMemoRequest:async()=> 'synthetic-saved-memo',finishMemoRequest:async(...row)=>saved.push(row)}});

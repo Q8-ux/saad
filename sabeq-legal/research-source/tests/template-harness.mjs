@@ -8,6 +8,7 @@ export function load(path,deps={}) {
  const exports={};const source=readFileSync(new URL(path,import.meta.url),'utf8');
  const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
  vm.runInNewContext(js,{exports,require:name=>{if(Object.hasOwn(deps,name))return deps[name];if(name==='cloudflare:workers')return {env:{}};if(name==='@/db')return {getD1(){throw Error('Unexpected database access in route unit test');}};if(name.endsWith("/memo-case-context"))return load("../lib/memo-case-context.ts");if(name.endsWith("/management-generation-context"))return deps[name]||load("../lib/management-generation-context.ts");if(name==="./text-runtime"||name==="@/lib/text-runtime")return load("../lib/text-runtime.ts");
+  if(name === "./memo-workflow" || name === "@/lib/memo-workflow") return load("../lib/memo-workflow.ts");
   if(name === "./ready-forms" || name === "@/lib/ready-forms") return load("../lib/ready-forms.ts",deps);
   if (name === "./memorandum-reference-style" || name === "@/lib/memorandum-reference-style") return load("../lib/memorandum-reference-style.ts");
   if (name === "./appeal-reference-style" || name === "@/lib/appeal-reference-style") return load("../lib/appeal-reference-style.ts");

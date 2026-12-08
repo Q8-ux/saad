@@ -43,6 +43,7 @@ function route({ row, user }) {
       if (name === "@/db") return { getD1: () => database };
       if (name === "@/lib/public-auth") return { requireMemoUserOrGuest: async () => user };
       if (name === "@/lib/request-security") return security;
+      if (name === "@/lib/memo-workflow") return { publicMemoWorkflowStage: value => ["init", "sources", "generate", "review", "save"].includes(value) ? value : "unknown" };
       return generic;
     },
     Request, Response, URL, AbortSignal, crypto, console,
@@ -59,13 +60,14 @@ function statusRequest(id = requestId) {
 test("memo status returns only the allowlisted state and draft-presence flag", async () => {
   const { GET, calls } = route({
     user: { id: "user-1" },
-    row: { user_id: "user-1", status: "needs_review", has_draft: 1, output_text: "PRIVATE DRAFT", error_code: "PRIVATE ERROR" },
+    row: { user_id: "user-1", status: "needs_review", workflow_stage: "save", has_draft: 1, output_text: "PRIVATE DRAFT", error_code: "PRIVATE ERROR" },
   });
   const response = await GET(statusRequest());
   assert.equal(response.status, 200);
   assert.deepEqual(JSON.parse(JSON.stringify(await response.json())), {
     requestId,
     status: "needs_review",
+    workflowStage: "save",
     hasDraft: true,
   });
   assert.deepEqual(calls.bound, [[requestId]]);
@@ -85,11 +87,11 @@ test("memo status hides an account-bound request from a different user", async (
 test("guest memo status requires the exact UUID capability and returns no private record data", async () => {
   const { GET, calls } = route({
     user: null,
-    row: { user_id: null, status: "running", has_draft: 0, input_json: "PRIVATE CASE" },
+    row: { user_id: null, status: "running", workflow_stage: "review", has_draft: 0, input_json: "PRIVATE CASE" },
   });
   const response = await GET(statusRequest());
   assert.equal(response.status, 200);
-  assert.deepEqual(JSON.parse(JSON.stringify(await response.json())), { requestId, status: "running", hasDraft: false });
+  assert.deepEqual(JSON.parse(JSON.stringify(await response.json())), { requestId, status: "running", workflowStage: "review", hasDraft: false });
   assert.deepEqual(calls.bound, [[requestId]]);
 });
 
