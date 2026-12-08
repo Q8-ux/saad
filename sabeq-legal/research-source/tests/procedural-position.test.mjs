@@ -67,3 +67,23 @@ test('current party roles stay consistent in all transferred party fields',()=>{
  const value=apply(state,'أنا المدعى عليه واستأنفت الحكم.');
  assert.equal(value.parties[0].role,'مستأنف');assert.equal(value.parties[1].role,'مستأنف ضده');assert.equal(value.memoPrefill.allParties,'طرف اصطناعي: مستأنف\nخصم اصطناعي: مستأنف ضده');
 });
+test('express appeal role beside the transaction role is kept when the company appealed',()=>{
+ const result=infer('أنا المشتري والمستأنف ضده، والمستأنفة هي المورد. استأنفت الشركة الحكم وقدمت فاتورة غير موقعة. هذه مذكرة دفاع أمام محكمة الاستئناف، الدائرة المدنية. أطلب رفض الاستئناف.','شركة الورق التجريبية','شركة المدار التجريبية');
+ assert.equal(result.partyRole,'مستأنف ضده');assert.equal(result.conflict,false);assert.equal(result.level,'appeal');
+ assert.equal(infer('أنا المشتري والمستأنف   ضده.').partyRole,'مستأنف ضده');
+});
+test('unnamed company filing is not rewritten into the speaker filing',()=>{
+ for(const text of ['استأنفت الشركة الحكم.','استأنفت شركة المدار الحكم.','الشركة استأنفت الحكم.','طعنت الشركة بالتمييز على الحكم.']){
+  const result=infer(text);assert.equal(result.partyRole,'');assert.equal(result.needsActor,true);
+ }
+});
+test('named party, genuine first person, and self pronoun stay precise',()=>{
+ assert.equal(infer('استأنفت الحكم.').partyRole,'مستأنف');
+ assert.equal(infer('استأنفت أنا الحكم.').partyRole,'مستأنف');
+ assert.equal(infer('استأنفت شركة المدار الحكم.','شركة الورق','شركة المدار').partyRole,'مستأنف ضده');
+ assert.equal(infer('استأنفت شركة الورق الحكم.','شركة الورق','شركة المدار').partyRole,'مستأنف');
+});
+test('negated, conditional, hypothetical or competing role assertions do not pick a side',()=>{
+ for(const text of ['أنا لست المشتري والمستأنف ضده.','لو كنت أنا المشتري والمستأنف ضده.','أنا المشتري والمستأنف ضده أو المستأنف.','لست أنا المشتري والمستأنف ضده.']) assert.equal(infer(text).partyRole,'');
+ assert.equal(infer('أنا المشتري والمستأنف ضده. أنا مستأنف.').conflict,true);
+});

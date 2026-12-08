@@ -27,7 +27,10 @@ export function inferProceduralPosition(text: string, clientName = "", otherPart
   const addEvidence = (raw: string) => { if (!evidence.includes(raw)) evidence.push(raw.slice(0,400)); };
   for (const {raw,s} of clauses) {
     const self = /(?:^|\s)(?:انا|انني|بصفتي|صفتي|موكلي|موكلتي|الطرف الذي امثله)\s+(?:(?:هو|هي|في الدعوي|بصفه)\s+)?((?:ال)?(?:مدعي?|مدعيه|مستانف|مستانفه|طاعن|طاعنه|مطعون)[^،؛.!?\n]{0,18})/.exec(s);
-    const role = self && !negated(s,self.index) ? roleOf(self[1]) : "";
+    // "أنا المشتري والمستأنف ضده" declares two roles for the same person.
+    const combinedAppealRole = /(?:^|\s)(?:انا|انني|موكلي|موكلتي)\s+(?:ال)?(?:مشتري(?:ه)?|مورد(?:ه)?|بائع(?:ه)?|مقاول(?:ه)?|شريك(?:ه)?)\s+و\s*((?:ال)?مستانف(?:ه)?(?:\s+ضد(?:ها|ه))?)\s*(?:في (?:هذه )?(?:القضيه|الدعوي))?$/.exec(s);
+    const role = self && !negated(s,self.index) ? roleOf(self[1])
+      : combinedAppealRole && !/(?:^|\s)(?:لو|اذا|لست|ليس|لم|لن|لا|في حال)(?:\s+[^،؛.!?\n]{0,24})?\s*$/.test(s.slice(0,combinedAppealRole.index)) ? roleOf(combinedAppealRole[1].replace(/\s+/g, " ")) : "";
     if (role && /^(?:تصحيح|للتصحيح|الصحيح)\s*[:：]/.test(s)) { originals.clear(); explicit.clear(); }
     if (role) { (firstRole(role) ? originals : explicit).add(role); addEvidence(raw); }
     const filedBySelf = /(?:اقمت|رفعت|قدمت)\s+(?:انا\s+)?دعوي\s+(?:علي|ضد)\s+(?!من\s)\S+/.test(s) && !/(?:لم|لن|اذا|لو)\s+(?:اقمت|رفعت|قدمت)/.test(s);
@@ -64,6 +67,15 @@ export function inferProceduralPosition(text: string, clientName = "", otherPart
         const actors=["المدعي عليها","المدعي عليه","المدعيه","المدعي","الخصم","خصمي","الطرف الاخر",normalize(clientName),normalize(otherParty)].filter(Boolean).sort((a,b)=>b.length-a.length);
         const named=actors.find(actor=>before.endsWith(actor)||after.startsWith(actor+" ")||after===actor||match[0].includes(" "+actor+" "));
         if (named) side=actorSide(named);
+        const ambiguousVerb=/^(?:استانفت|طعنت)(?!نا)/.exec(match[0]);
+        // Written "استأنفت" / "طعنت" is either first person or feminine third person.
+        // An institution is not the speaker unless it matches a known party above.
+        if (!named && ambiguousVerb &&
+          (/^(?:و?هي|(?:ال)?(?:شركه|مؤسسه|جمعيه|هيئه|وزاره|محكمه|نيابه|مستانفه|مدعيه))(?:\s|$)/.test(s.slice(match.index!+ambiguousVerb[0].length).trim()) ||
+           /(?:^|\s)(?:هي|الشركه|المؤسسه|الجمعيه|الهيئه|الوزاره|المحكمه|النيابه|المستانفه|المدعيه)$/.test(before))) {
+          statedLevel=level;
+          side=null;
+        }
         if (side) { actions.push({level,side,raw}); addEvidence(raw); }
       }
     }
