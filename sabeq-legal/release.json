@@ -1,6 +1,6 @@
 {
-  "release": "2026-12-01-assistant-launcher-label",
-  "clientSource": "bcac14d1fe60e406d983fb8fdc2a2ba0e79aff6e",
+  "release": "2026-12-08-appeal-role-client-hotfix",
+  "clientSource": "ed699c2f17ccf218a7dd91001f92a95d091b0282",
   "backendSource": "bcac14d1fe60e406d983fb8fdc2a2ba0e79aff6e",
   "assistant": "indirect-intake-completeness-1",
   "voice": "gulf-male-voice-4",
@@ -21,7 +21,7 @@
   "finalMemo": "clean-no-review-notes-1",
   "memoResultTools": "bottom-vector-actions-1",
   "memoPreview": "document-derived-clean-text-1",
-  "githubPagesAsset": "index-DpzBqPu6.js",
+  "githubPagesAsset": "index-appeal-role-ac63cae8.js",
   "memoLanguage": "ar-KW",
   "memoDirection": "rtl",
   "memoAlignment": "right",
@@ -380,5 +380,13 @@
     "publicPayload": "compiled-public-client-and-admin-diagnostics-only"
   },
   "assistantLauncherLabel": "المساعد القانوني",
-  "assistantLauncherValidation": "focused-tests-passed-and-local-browser-opened-separate-assistant-dialog"
+  "assistantLauncherValidation": "focused-tests-passed-and-local-browser-opened-separate-assistant-dialog",
+  "clientHotfix": {
+    "priorClientSource": "bcac14d1fe60e406d983fb8fdc2a2ba0e79aff6e",
+    "baseAsset": "index-DpzBqPu6.js",
+    "baseSha256": "ec4571cd0ff5a6b8f540b844d913d70b50a8a3787f50f7b69bb917b88ff6e60b",
+    "sha256": "ac63cae8114437fae5b383f42ca6e90f3d6c0fa0b27fc37f1c1c63329231d180",
+    "checks": "46 source regressions;isolated Chromium observed correct review and preserved later manual correction;no production generation",
+    "backendChanged": false
+  }
 }
