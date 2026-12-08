@@ -152,13 +152,14 @@ async function readServiceJson<T extends { error?: string }>(response: Response)
 }
 
 type MemoLedgerStatus = "running" | "needs_information" | "needs_review" | "generated" | "failed" | "cancelled" | "unknown";
-type MemoRequestStatusResponse = { error?: string; requestId: string; status: MemoLedgerStatus; hasDraft: boolean };
+type MemoRequestStatusResponse = { error?: string; requestId: string; status: MemoLedgerStatus; hasDraft: boolean; processingDelayed?: boolean };
 
 const memoRequestRefreshCopy = {
   ar: {
     repaired: "تم تحديث حالة الطلب: المسودة محفوظة للمراجعة ولم تُرسل للعميل.",
     needsInformation: "الطلب محفوظ ويحتاج استكمال الوقائع قبل اعتماده.",
     running: "طلبك ما زال قيد المعالجة. سنحدّث حالته هنا دون إعادة الإرسال.",
+    delayed: "تأخرت معالجة الطلب. بياناتك محفوظة، ولم يثبت اكتمال المذكرة. حدّث الحالة دون إرسال طلب جديد.",
     cancelled: "أُلغي هذا الطلب ولم يُعد إرساله تلقائيًا.",
     refresh: "تحديث حالة الطلب",
     checking: "جارٍ تحديث الحالة...",
@@ -168,6 +169,7 @@ const memoRequestRefreshCopy = {
     repaired: "Request status updated: the draft is saved for review and was not sent to the client.",
     needsInformation: "The request is saved and needs more facts before approval.",
     running: "Your request is still processing. Its status will update here without resubmission.",
+    delayed: "Processing is delayed. Your request is saved, but the draft is not confirmed. Refresh the status without resubmitting.",
     cancelled: "This request was cancelled and was not resubmitted automatically.",
     refresh: "Refresh request status",
     checking: "Refreshing status...",
@@ -177,6 +179,7 @@ const memoRequestRefreshCopy = {
     repaired: "درخواست کی حالت تازہ ہو گئی: مسودہ جائزے کے لیے محفوظ ہے اور مؤکل کو نہیں بھیجا گیا۔",
     needsInformation: "درخواست محفوظ ہے اور منظوری سے پہلے مزید حقائق درکار ہیں۔",
     running: "درخواست زیرِ کارروائی ہے۔ دوبارہ بھیجے بغیر حالت یہاں تازہ ہو گی۔",
+    delayed: "کارروائی میں تاخیر ہے۔ درخواست محفوظ ہے لیکن مسودے کی تکمیل کی تصدیق نہیں ہوئی۔ دوبارہ بھیجے بغیر حالت تازہ کریں۔",
     cancelled: "یہ درخواست منسوخ ہو گئی اور خودکار طور پر دوبارہ نہیں بھیجی گئی۔",
     refresh: "درخواست کی حالت تازہ کریں",
     checking: "حالت تازہ کی جا رہی ہے...",
@@ -1107,7 +1110,7 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
       setStatus("review");
       return;
     }
-    if (requestStatus.status === "running") setMemoError(ui.running);
+    if (requestStatus.status === "running") setMemoError(requestStatus.processingDelayed ? ui.delayed : ui.running);
     if (requestStatus.status === "cancelled") setMemoError(ui.cancelled);
   }, [language]);
   const refreshMemoRequestStatus = useMemo(() => async (requestId: string, signal?: AbortSignal, manual = false) => {
