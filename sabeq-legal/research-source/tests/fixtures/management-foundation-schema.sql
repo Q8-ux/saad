@@ -281,6 +281,7 @@ CREATE TABLE `management_memo_requests` (
 	`input_json` text NOT NULL,
 	`output_text` text DEFAULT '' NOT NULL,
 	`status` text NOT NULL,
+	`workflow_stage` text DEFAULT 'init' NOT NULL CHECK (`workflow_stage` IN ('init', 'sources', 'generate', 'review', 'save')),
 	`error_code` text DEFAULT '' NOT NULL,
 	`origin` text DEFAULT '' NOT NULL,
 	`created_at` text DEFAULT CURRENT_TIMESTAMP NOT NULL,

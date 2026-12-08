@@ -77,6 +77,17 @@ test('reasoning model retains low effort and incomplete drafting remains an erro
   await assert.rejects(incomplete.api.generateText({ instructions: 'synthetic', input: 'synthetic' }), error => error.kind === 'incomplete');
 });
 
+test('research planning uses the configured fast intake model while legal drafting keeps the full model', async () => {
+  const requests = [];
+  const { api } = client('gpt-5.6', upstream(requests), { OPENAI_INTAKE_MODEL: 'gpt-4.1-mini' });
+  await api.deriveLegalResearchPlan('وقائع اصطناعية للاختبار فقط.');
+  await api.generateText({ instructions: 'صياغة اصطناعية فقط', input: 'بيانات اصطناعية' });
+  assert.equal(requests[0].model, 'gpt-4.1-mini');
+  assert.equal(requests[1].model, 'gpt-5.6');
+  assert.equal(requests[0].reasoning, undefined);
+  assert.deepEqual(requests[1].reasoning, { effort: 'low' });
+});
+
 test('unsupported parameter diagnostics omit raw messages and credentials', async () => {
   const { api, logs } = client('gpt-4.1-mini', async () => Response.json({ error: {
     code: 'unsupported_parameter', type: 'invalid_request_error', param: 'reasoning.effort',

@@ -158,7 +158,7 @@ export async function chatMemoTool(name: string, args: Record<string, unknown>, 
     const id = crypto.randomUUID();
     // The journal triggers preserve this new request and add a private dashboard
     // notification atomically. No existing case, entitlement or mail is changed. The content has no model/substantive approval.
-    await getD1().prepare("INSERT INTO management_memo_requests (id, user_id, client_name, email, case_type, case_number, input_json, output_text, status, error_code, origin) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, 'needs_review', 'chat_assisted_draft', 'chatgpt-mcp')")
+    await getD1().prepare("INSERT INTO management_memo_requests (id, user_id, client_name, email, case_type, case_number, input_json, output_text, status, workflow_stage, error_code, origin) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, 'needs_review', 'save', 'chat_assisted_draft', 'chatgpt-mcp')")
       .bind(id, checked.clientName, "", checked.caseType, checked.caseNumber, JSON.stringify({ ...input, chatSourceIds: args.sourceIds, chatBridgeRevision: chatMemoBridgeRevision, chatActor: actor.userId }), memo).run();
     return { requestId: id, status: "needs_review", reviewMode: "chat_assisted_draft", memo, sourceCount: evidence.length, humanReviewRequired: true, automaticModelReview: false, notice: "حُفظت مسودة المحادثة في لوحة سابق للمراجعة. لم تُعتمد للتقديم، ولم تُرسل بالبريد، ولم تُستهلك دفعة مالية." };
   }

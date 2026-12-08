@@ -605,7 +605,10 @@ export async function analyzeLegalDocuments(files: File[], includeReviewText = f
 }
 
 export async function deriveLegalResearchPlan(caseContext: string, signal?: AbortSignal): Promise<LegalResearchPlan> {
-  const { apiKey, model } = await getTextEnvironment();
+  // Search phrases are a bounded classification task, not the legal draft.
+  // Use the configured intake/fast model so the full drafting model is
+  // reserved for the case plan, memorandum and independent audit.
+  const { apiKey, model } = await getTextEnvironment(true);
   const response = await textModelFetch({
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
@@ -626,8 +629,8 @@ export async function deriveLegalResearchPlan(caseContext: string, signal?: Abor
       max_output_tokens: 4_000,
       store: false,
     }),
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(75_000)]) : AbortSignal.timeout(75_000),
-  });
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000),
+  }, 3, true, true);
   if (!response.ok) await throwHttpError(response, "responses");
   const payload = await response.json() as OpenAIResponsePayload;
   const text = extractOutputText(payload);

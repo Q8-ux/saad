@@ -47,7 +47,7 @@ export async function POST(request: Request) {
         return json({ success: false, error: "Invalid offset" }, 400);
       }
       const rows = await db.prepare(`
-        SELECT id, client_name, case_type, case_number, status, created_at,
+        SELECT id, client_name, case_type, case_number, status, workflow_stage, created_at,
           CASE WHEN length(trim(coalesce(output_text, ''))) > 0 THEN 1 ELSE 0 END AS has_output
         FROM management_memo_requests ORDER BY created_at DESC, id DESC LIMIT 51 OFFSET ?
       `).bind(offset).all();
@@ -63,7 +63,7 @@ export async function POST(request: Request) {
       }
       const normalized = id.startsWith("official:") ? id.slice(9) : id;
       const row = await db.prepare(`
-        SELECT id, client_name, case_type, case_number, status, created_at, output_text
+        SELECT id, client_name, case_type, case_number, status, workflow_stage, created_at, output_text
         FROM management_memo_requests WHERE id = ?
       `).bind(normalized).first<Record<string, unknown>>();
       if (!row) return json({ success: false, error: "Memo not found" }, 404);

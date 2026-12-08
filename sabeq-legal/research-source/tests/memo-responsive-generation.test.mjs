@@ -26,8 +26,13 @@ test('native confirmation removed, cancel/unmount wired, memo POST excluded from
  assert.doesNotMatch(ui,/window.confirm\(memoApprovalNotice/);assert.doesNotMatch(submit,/window.confirm/);assert.match(submit,/generationRequest.current/);assert.match(submit,/runMemoGeneration/);assert.match(submit,/method: "POST", signal/);
  assert.match(ui,/generationRequest.current\?\.abort\(\)/);assert.match(ui,/memo-generation-approval/);assert.match(ui,/generationMounted.current = false/);
  assert.match(ui,/retryableResponse = path === "\/api\/legal\/analyze-documents"/);
+ assert.match(submit,/submittedRequestId = crypto\.randomUUID\(\)/);
+ assert.match(submit,/input\.memoRequestId = submittedRequestId/);
+ assert.match(ui,/readMemoRequestStatus\(generationRequestId/);
+ assert.match(ui,/className="memo-workflow-stages"/);
  const route=readFileSync(new URL('../app/api/legal/memo/route.ts',import.meta.url),'utf8');
  assert.ok(route.indexOf('signal.throwIfAborted();',route.indexOf('const finalMemo'))<route.indexOf('recordServiceActivity({'));
+ for(const stage of ['sources','generate','review','save'])assert.match(route,new RegExp(`advanceWorkflow\\("${stage}"\\)`));
 });
 
 test('browser timeout leaves a response margin beyond the server timeout',()=>{

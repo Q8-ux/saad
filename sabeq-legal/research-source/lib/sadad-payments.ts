@@ -28,7 +28,9 @@ export async function paymentInputHash(input: Record<string, unknown>) {
     if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)]));
     return value;
   }
-  const { paymentId: _id, paymentToken: _token, ...data } = input;
+  // The memo UUID is a transport capability used to recover progress. It is
+  // not case or price data and may be created only when generation begins.
+  const { paymentId: _id, paymentToken: _token, memoRequestId: _memoRequestId, ...data } = input;
   return digest(JSON.stringify(canonical(data)));
 }
 async function configuration(): Promise<Config> {

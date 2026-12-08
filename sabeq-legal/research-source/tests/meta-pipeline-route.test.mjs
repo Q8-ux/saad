@@ -34,7 +34,7 @@ function pipeline(review,runtime={}){
   '@/lib/request-security':{...security,enforceRateLimit:async()=>{}},
   '@/lib/memo-requests':{startMemoRequest:async()=> 'synthetic-route-request',finishMemoRequest:async(...args)=>saved.push(args)},
   '@/lib/sadad-payments':{reserveMemoPayment:async()=>({}),releaseMemoPayment:async()=>{},completeMemoPayment:async()=>completed++},
-  '@/lib/openai':{deriveLegalResearchPlan:async(_i,_s,provider)=>{assert.equal(provider,'openai');return{searchQueries:[],legalIssues:[]};},generateText:async options=>{events.push('openai');assert.equal(options.primaryProvider,'openai');primaryInput ||= options.input;return JSON.stringify(original);},openAIErrorResponse:()=>null},
+  '@/lib/openai':{deriveLegalResearchPlan:async()=>({searchQueries:[],legalIssues:[]}),generateText:async options=>{events.push('openai');assert.equal(options.primaryProvider,'openai');primaryInput ||= options.input;return JSON.stringify(original);},openAIErrorResponse:()=>null},
   '@/lib/meta-memo-review':{MetaMemoReviewError:MetaError,sequentialMemoRevision:'test-sequential',reviewMetaMemo:async data=>{events.push('meta');assert.equal(data.primaryInput,primaryInput);assert.equal(data.openaiDraft.facts,original.facts);return {content:await review(data,MetaError),model:'synthetic-meta'};}},
  });
  return {events,saved,get completed(){return completed;},async run(){const response=await api.POST(new Request('https://sabeq.example/api/legal/memo',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://sabeq.example'},body:JSON.stringify(input)}));return {status:response.status,body:await response.json()};}};

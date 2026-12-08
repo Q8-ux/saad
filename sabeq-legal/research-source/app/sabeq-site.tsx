@@ -9,6 +9,7 @@ import type { SitePublicSettings } from "@/lib/site-controls";
 
 import { ASSISTANT_MESSAGE_LIMIT, assistantInputCopy, validateAssistantInput } from "@/lib/assistant-input";
 import { runMemoGeneration, MemoGenerationStopped, memoGenerationCopy } from "@/lib/memo-generation";
+import { memoWorkflowStages, memoWorkflowCopy, publicMemoWorkflowStage, type PublicMemoWorkflowStage } from "@/lib/memo-workflow";
 import { MemoSubmissionSession, MemoSubmissionError, readMemoServiceJson, memoSubmissionCopy, type MemoRequestStage } from "@/lib/memo-submission";
 import { newPaymentAttempt, loadPaymentAttempt, rememberPaymentAttempt, clearPaymentAttempt, paymentCopy, type SadadCheckout } from "@/lib/sadad-client";
 import { readSSE } from "@/lib/intake-stream";
@@ -152,7 +153,7 @@ async function readServiceJson<T extends { error?: string }>(response: Response)
 }
 
 type MemoLedgerStatus = "running" | "needs_information" | "needs_review" | "generated" | "failed" | "cancelled" | "unknown";
-type MemoRequestStatusResponse = { error?: string; requestId: string; status: MemoLedgerStatus; hasDraft: boolean };
+type MemoRequestStatusResponse = { error?: string; requestId: string; status: MemoLedgerStatus; workflowStage: PublicMemoWorkflowStage; hasDraft: boolean };
 
 const memoRequestRefreshCopy = {
   ar: {
@@ -1084,6 +1085,8 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
   const [memoError, setMemoError] = useState("");
   const [memoFailure, setMemoFailure] = useState<MemoSubmissionError | null>(null);
   const [checkingRequestStatus, setCheckingRequestStatus] = useState(false);
+  const [generationRequestId, setGenerationRequestId] = useState("");
+  const [workflowStage, setWorkflowStage] = useState<PublicMemoWorkflowStage>("unknown");
   const submissionSession = useRef(new MemoSubmissionSession());
   const [memoApproved, setMemoApproved] = useState(false);
   const [generationSeconds, setGenerationSeconds] = useState(0);
@@ -1092,9 +1095,12 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
   const storyRequest = useRef<AbortController | null>(null);
   const generationMounted = useRef(true);
   const generationUi = memoGenerationCopy(language);
+  const workflowUi = memoWorkflowCopy(language);
+  const workflowIndex = memoWorkflowStages.indexOf(workflowStage as typeof memoWorkflowStages[number]);
   useEffect(() => { generationMounted.current = true; return () => { generationMounted.current = false; generationRequest.current?.abort(); storyRequest.current?.abort(); }; }, []);
   const applyMemoRequestStatus = useMemo(() => (requestStatus: MemoRequestStatusResponse) => {
     const ui = memoRequestRefreshCopy[language];
+    setWorkflowStage(publicMemoWorkflowStage(requestStatus.workflowStage));
     if ((requestStatus.status === "needs_review" || requestStatus.status === "generated") && requestStatus.hasDraft) {
       setMemoFailure(new MemoSubmissionError("", "document_review", requestStatus.requestId, 422));
       setMemoError(ui.repaired);
@@ -1140,6 +1146,26 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
       window.clearTimeout(timer);
     };
   }, [active, memoFailure?.requestId, refreshMemoRequestStatus, status]);
+  useEffect(() => {
+    if (!active || status !== "loading" || checkingPayment || !generationRequestId) return;
+    const controller = new AbortController();
+    let stopped = false;
+    let timer = 0;
+    const check = async () => {
+      if (stopped) return;
+      try {
+        const requestStatus = await readMemoRequestStatus(generationRequestId, token, controller.signal);
+        if (!stopped) setWorkflowStage(publicMemoWorkflowStage(requestStatus.workflowStage));
+      } catch { /* The row may not exist during the first validation milliseconds. */ }
+      if (!stopped) timer = window.setTimeout(check, 5_000);
+    };
+    timer = window.setTimeout(check, 750);
+    return () => {
+      stopped = true;
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [active, checkingPayment, generationRequestId, status, token]);
   useEffect(() => {
     if (status !== "loading") return;
     const start = Date.now(); setGenerationSeconds(0);
@@ -1189,6 +1215,7 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
     setAnalysisStatus("idle"); setAnalysisNotice(""); setAnalysisWarnings([]);
     setMemoAnalysis(null); setMemoQuality(null); setMemoDocument(null); setMemo("");
     setMemoApproved(false); setMemoFailure(null); setMemoError(""); setResultNotice(null);
+    setGenerationRequestId(""); setWorkflowStage("unknown");
     setStatus("idle"); setStoryBusy(false); setVoiceEntryBusy(false);
     if (documentInputRef.current) documentInputRef.current.value = "";
   }
@@ -1575,6 +1602,7 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
     event.preventDefault();
     if (!active || voiceEntryBusy || storyBusy || generationRequest.current || !submissionSession.current.begin()) return;
     let failureStage: MemoRequestStage = "preparation";
+    let submittedRequestId = "";
     setStatus("idle"); setMemoError(""); setMemoFailure(null);
     try {
     const stepData = Object.fromEntries(Array.from(new FormData(event.currentTarget).entries(), ([key, value]) => [key, String(value)]));
@@ -1705,6 +1733,10 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
         }
       }
       setCheckingPayment(false);
+      submittedRequestId = crypto.randomUUID();
+      input.memoRequestId = submittedRequestId;
+      setGenerationRequestId(submittedRequestId);
+      setWorkflowStage("init");
       failureStage = "generation";
       const data = await runMemoGeneration(async (signal) => {
       const response = await memoFetch("/api/legal/memo", token, {
@@ -1725,7 +1757,9 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
     } catch (error) {
       if (!generationMounted.current || generationRequest.current !== controller) return;
       if (error instanceof MemoGenerationStopped) {
-        setStatus("error"); setMemoError(error.reason === "timeout" ? generationUi.timeout : generationUi.cancelled);
+        const message = error.reason === "timeout" ? generationUi.timeout : generationUi.cancelled;
+        setMemoFailure(new MemoSubmissionError(message, "generation", submittedRequestId));
+        setStatus("error"); setMemoError(message);
       } else reportSubmissionFailure(error, failureStage);
     } finally {
       setCheckingPayment(false);
@@ -1739,6 +1773,7 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
   function reportSubmissionFailure(error: unknown, stage: MemoRequestStage) {
     const failure = error instanceof MemoSubmissionError ? error : new MemoSubmissionError(error instanceof Error ? error.message : "", stage);
     setMemoFailure(failure);
+    if (failure.requestId) setGenerationRequestId(failure.requestId);
     setStatus(failure.savedForReview ? "review" : "error");
     setMemoError(interfaceError(failure, language, memoSubmissionCopy(language, failure.stage).failure));
   }
@@ -1857,7 +1892,7 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
             <label className="memo-generation-approval"><input type="checkbox" name="informationConfirmed" checked={memoApproved} onChange={event => setMemoApproved(event.target.checked)} disabled={status === "loading"} required />{generationUi.approval}</label></div>}
         </div>
         <div className="memo-actions">{step > 0 && !assistantReview ? <button type="button" className="button button-outline" disabled={status === "loading"} onClick={() => { captureDraft(); setMemoApproved(false); setStep(step - 1); }}>{t.previous}</button> : <span />}<button className="button button-primary" disabled={voiceEntryBusy || status === "loading" || analysisStatus === "loading" || storyBusy}>{storyBusy ? (language === "ar" ? "جارٍ فهم الوقائع والطلبات…" : language === "en" ? "Understanding facts and requests…" : "حقائق اور مطالبات سمجھ رہا ہوں…") : status === "loading" ? (checkingPayment ? payUi.checking : t.loading) : assistantReview ? (language === "ar" ? ((paymentPolicy?.required || checkout) ? "أوافق وأتابع للدفع والتوليد" : "أوافق وأولّد المذكرة") : language === "en" ? "Approve and generate memorandum" : "منظور کرکے یادداشت تیار کریں") : step === 2 ? (paymentPolicy?.publicCheckoutEnabled && paymentPolicy.required) || checkout ? checkout ? payUi.verify : payUi.pay : t.generate : step === 0 && documents.length === 0 ? ui.continueManual : t.next}<ArrowLeft size={17} /></button></div>
-        {status === "loading" && <div className="memo-generation-pending"><p role="status" aria-live="polite">{checkingPayment ? payUi.checking : generationUi.pending}</p><span>{generationSeconds} {generationUi.seconds}</span><small>{checkingPayment ? payUi.safety : generationUi.limit}</small><button type="button" className="button button-outline" onClick={() => generationRequest.current?.abort()}>{generationUi.cancel}</button></div>}
+        {status === "loading" && <div className="memo-generation-pending"><p role="status" aria-live="polite">{checkingPayment ? payUi.checking : workflowIndex >= 0 ? `${workflowUi.stageLabel}: ${workflowUi.labels[memoWorkflowStages[workflowIndex]]}` : generationUi.pending}</p>{!checkingPayment && generationRequestId && <><ol className="memo-workflow-stages" aria-label={workflowUi.stageLabel}>{memoWorkflowStages.map((item, index) => <li key={item} className={index < workflowIndex ? "completed" : index === workflowIndex ? "active" : ""} aria-current={index === workflowIndex ? "step" : undefined}>{workflowUi.labels[item]}</li>)}</ol><small className="memo-workflow-reference">{workflowUi.reference}: <bdi>{generationRequestId}</bdi></small></>}<span>{generationSeconds} {generationUi.seconds}</span><small>{checkingPayment ? payUi.safety : generationUi.limit}</small><button type="button" className="button button-outline" onClick={() => generationRequest.current?.abort()}>{generationUi.cancel}</button></div>}
         {(status === "error" || status === "review") && <div className={`form-notice${status === "error" ? " error" : ""}`} role={status === "error" ? "alert" : "status"}>{status === "review" && <strong>{memoSubmissionCopy(language, memoFailure?.stage || "source_review").review}</strong>}<p>{memoError || t.error}</p>{memoFailure && <p>{memoSubmissionCopy(language, memoFailure.stage).stageLabel}: {memoSubmissionCopy(language, memoFailure.stage).stage}{memoFailure.requestId && <><br />{memoSubmissionCopy(language, memoFailure.stage).reference}: <bdi>{memoFailure.requestId}</bdi></>}</p>}{status === "error" && memoFailure?.requestId && <button type="button" className="button button-outline" disabled={checkingRequestStatus} onClick={() => refreshMemoRequestStatus(memoFailure.requestId, undefined, true)}>{checkingRequestStatus ? memoRequestRefreshCopy[language].checking : memoRequestRefreshCopy[language].refresh}</button>}</div>}
       </form>
       {active && paymentOpen && checkout && paymentAttempt.current && <MemoPaymentDialog payment={checkout} paymentToken={paymentAttempt.current.paymentToken} language={language} request={memoFetch} onPayment={setCheckout} onClose={() => setPaymentOpen(false)} />}

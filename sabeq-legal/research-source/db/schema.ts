@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { check, index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 export const legislationReviews = sqliteTable("legislation_reviews", {
   id: text("id").primaryKey(), sourceId: text("source_id").notNull().references(() => legislationImports.id),
@@ -322,9 +322,13 @@ export const managementMemoRequests = sqliteTable("management_memo_requests", {
   id: text("id").primaryKey(), userId: text("user_id"), clientName: text("client_name").notNull(),
   email: text("email").notNull().default(""), caseType: text("case_type").notNull(), caseNumber: text("case_number").notNull().default(""),
   inputJson: text("input_json").notNull(), outputText: text("output_text").notNull().default(""),
-  status: text("status").notNull(), errorCode: text("error_code").notNull().default(""), origin: text("origin").notNull().default(""),
+  status: text("status").notNull(), workflowStage: text("workflow_stage").notNull().default("init"),
+  errorCode: text("error_code").notNull().default(""), origin: text("origin").notNull().default(""),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`), updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
-}, t => [index("management_memos_created_idx").on(t.createdAt)]);
+}, t => [
+  index("management_memos_created_idx").on(t.createdAt),
+  check("management_memos_workflow_stage_check", sql`${t.workflowStage} IN ('init', 'sources', 'generate', 'review', 'save')`),
+]);
 export const managementMemoRevisions = sqliteTable("management_memo_revisions", {
   id: text("id").primaryKey(), requestId: text("request_id").notNull().references(() => managementMemoRequests.id),
   revision: integer("revision").notNull(), beforeText: text("before_text").notNull(), afterText: text("after_text").notNull(),
