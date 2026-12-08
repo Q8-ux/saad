@@ -27,7 +27,7 @@ import { readMemoContact, memoContactCopy } from "@/lib/memo-contact";
 import MemoOfficeReviewNotice from "./memo-office-review-notice";
 import ProceduralPositionView from "./procedural-position-view";
 import { inferProceduralPosition } from "@/lib/procedural-position";
-import { recogniseMemoProcedure, initialMemoStep, nextMemoStep } from "@/lib/memo-journey";
+import { recogniseMemoProcedure, initialMemoStep, nextMemoStep, retainExplicitAppealRole } from "@/lib/memo-journey";
 import PleadingPreview from "./pleading-preview";
 import { pleadingFields, renderPleadingHtml, renderArabicMemoHtml, type PleadingDocument } from "@/lib/pleading-document";
 import { exportPleadingDocx } from "@/lib/pleading-docx";
@@ -1637,6 +1637,9 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
         return readMemoServiceJson<{ input?: Record<string, string>; error?: string }>(response, "preparation");
       }, step === 2);
       if (preparationController.signal.aborted || !generationMounted.current) return;
+      const reviewedRole = retainExplicitAppealRole(nextData, nextFacts, step);
+      if (reviewedRole !== nextData) automaticProcedure.current = { ...automaticProcedure.current, partyRole: reviewedRole.partyRole };
+      nextData = reviewedRole;
       setMemoData(nextData); setFacts(nextData.facts || ""); setRequests(nextData.requests || "");
     } catch (error) {
       if (!preparationController.signal.aborted) reportSubmissionFailure(error, "preparation");

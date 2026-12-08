@@ -11,3 +11,6 @@ React/TypeScript/Vinext الحاليان دون اعتماد جديد أو تغ�
 
 ## Touchpoints
 `lib/procedural-position.ts`, `lib/memo-journey.ts`, `lib/memo-input.ts`, `lib/openai.ts`, `app/api/legal/assistant/route.ts`, `app/sabeq-site.tsx`, `app/intake-analysis-view.tsx`, `app/memo-voice-input.tsx`, `app/memo-payment-dialog.tsx`, `lib/sadad-client.ts`, `app/globals.css` والاختبارات وبوابة الإصدار.
+
+## تصحيح لبس الفاعل في الاستئناف
+إضافة فرع محدود للتصريح المباشر بالصفة الإجرائية مع صفة التعاقد، ومنع إسناد الفعل ذي التاء إلى المتكلم عندما تدل الجملة على جهة ثالثة غير محددة. لا تغيير في نموذج البيانات أو الدفع أو المحرك. نفحص كلا المسارين: فعل المتكلم الصريح والفاعل المسمى أو المجهول، ثم نثبت النتيجة في النسخة التجريبية قبل النشر.
