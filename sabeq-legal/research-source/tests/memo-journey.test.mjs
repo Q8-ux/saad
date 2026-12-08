@@ -10,7 +10,7 @@ function load(path, dependencies={}) {
 }
 const procedure=load('../lib/procedural-position.ts');
 const {importMemoFacts,importMemoDraft}=load('../lib/memo-handoff.ts');
-const {recogniseMemoProcedure}=load('../lib/memo-journey.ts',{'./procedural-position':procedure});
+const {recogniseMemoProcedure,retainExplicitAppealRole}=load('../lib/memo-journey.ts',{'./procedural-position':procedure});
 const {safeSadadCheckoutUrl,readExistingSadadCheckout}=load('../lib/sadad-client.ts');
 const facts='أنا المدعى عليه في دعوى مطالبة. استأنف المدعي الحكم.';
 test('opening a memo imports structured case facts before the raw conversation',()=>{
@@ -119,3 +119,15 @@ test('unstructured conversation retains visitor text and leaves unknown fields m
  assert.equal(importMemoDraft({},null,[{role:'assistant',content:'رد فقط'}]).conversationTranscript,undefined);
 });
 
+test("prepared metadata cannot override an explicit appeal role on first review",()=>{
+ const raw={clientName:'شركة الورق',otherParty:'شركة المدار',partyRole:'مستأنف',allParties:'شركة الورق — مستأنف\nشركة المدار — مستأنف'};
+ const story='أنا المشتري والمستأنف ضده. استأنفت الشركة الحكم. أمام محكمة الاستئناف.';
+ const out=retainExplicitAppealRole(raw,story,0);
+ assert.equal(out.partyRole,'مستأنف ضده');
+ assert.equal(out.allParties,'شركة الورق — مستأنف ضده\nشركة المدار — مستأنف');
+ assert.equal(retainExplicitAppealRole({...raw,allParties:'شركة الورق — مستأنف ضده\nشركة المدار — مستأنف ضده'},story,0).allParties,'شركة الورق — مستأنف ضده\nشركة المدار — مستأنفة');
+ assert.equal(retainExplicitAppealRole(raw,story,1),raw);
+ assert.equal(retainExplicitAppealRole(raw,story,2),raw);
+ assert.equal(retainExplicitAppealRole(raw,'أنا لست المشتري والمستأنف ضده. استأنفت الشركة الحكم.',0),raw);
+ assert.equal(retainExplicitAppealRole(raw,story+' أنا مستأنف.',0),raw);
+});
