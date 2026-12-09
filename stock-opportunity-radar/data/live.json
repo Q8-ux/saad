@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-09T04:27:59.594047Z",
+  "generated_at": "2026-12-09T06:36:02.601027Z",
   "refresh_interval_minutes": 30,
   "records": [
     {
@@ -17,7 +17,7 @@
       "source_url": "https://investoman.om/investment-opportunities/1923",
       "link_scope": "detail",
       "basis": "Official individual investment project page; availability and capital require re-verification",
-      "observed_at": "2026-12-09T04:27:59.594047Z"
+      "observed_at": "2026-12-09T06:36:02.601027Z"
     },
     {
       "id": "6f1142d349428993f73d",
@@ -33,23 +33,7 @@
       "source_url": "https://investoman.om/investment-opportunities/1978",
       "link_scope": "detail",
       "basis": "Official individual investment project page; availability and capital require re-verification",
-      "observed_at": "2026-12-09T04:27:59.594047Z"
-    },
-    {
-      "id": "afe35ccd11bc2f407ec9",
-      "country": "om",
-      "kind": "investment_project",
-      "title": "Smart Agricultural Cluster",
-      "agency": "Invest Oman",
-      "posted_at": null,
-      "closes_at": null,
-      "value": "17,000,000 OMR",
-      "source_id": "om-invest",
-      "source_name": "Invest Oman",
-      "source_url": "https://investoman.om/investment-opportunities/1850",
-      "link_scope": "detail",
-      "basis": "Official individual investment project page; availability and capital require re-verification",
-      "observed_at": "2026-12-09T04:27:59.594047Z"
+      "observed_at": "2026-12-09T06:36:02.601027Z"
     },
     {
       "id": "e263f01ca4f3ac73dc8d",
@@ -65,23 +49,7 @@
       "source_url": "https://investoman.om/investment-opportunities/2064",
       "link_scope": "detail",
       "basis": "Official individual investment project page; availability and capital require re-verification",
-      "observed_at": "2026-12-09T04:27:59.594047Z"
-    },
-    {
-      "id": "dc7d597802a2d2f13aaf",
-      "country": "om",
-      "kind": "investment_project",
-      "title": "Livestock Fattening and Dairy Farm in Al Najd Agricultural Zone",
-      "agency": "Invest Oman",
-      "posted_at": null,
-      "closes_at": null,
-      "value": "4,448,963 OMR",
-      "source_id": "om-invest",
-      "source_name": "Invest Oman",
-      "source_url": "https://investoman.om/investment-opportunities/1862",
-      "link_scope": "detail",
-      "basis": "Official individual investment project page; availability and capital require re-verification",
-      "observed_at": "2026-12-09T04:27:59.594047Z"
+      "observed_at": "2026-12-09T06:36:02.601027Z"
     },
     {
       "id": "111f723392b84b959da9",
@@ -97,7 +65,39 @@
       "source_url": "https://investoman.om/investment-opportunities/1881",
       "link_scope": "detail",
       "basis": "Official individual investment project page; availability and capital require re-verification",
-      "observed_at": "2026-12-09T04:27:59.594047Z"
+      "observed_at": "2026-12-09T06:36:02.601027Z"
+    },
+    {
+      "id": "471158a95a079206a3c6",
+      "country": "om",
+      "kind": "investment_project",
+      "title": "Blood Vacuum Tubes Manufacturing Plant",
+      "agency": "Invest Oman",
+      "posted_at": null,
+      "closes_at": null,
+      "value": "1,310,000 OMR",
+      "source_id": "om-invest",
+      "source_name": "Invest Oman",
+      "source_url": "https://investoman.om/investment-opportunities/2130",
+      "link_scope": "detail",
+      "basis": "Official individual investment project page; availability and capital require re-verification",
+      "observed_at": "2026-12-09T06:36:02.601027Z"
+    },
+    {
+      "id": "8ee316e35fa00e5a6628",
+      "country": "om",
+      "kind": "investment_project",
+      "title": "Biosimilar Injectables Manufacturing Facility",
+      "agency": "Invest Oman",
+      "posted_at": null,
+      "closes_at": null,
+      "value": "45,060,000 OMR",
+      "source_id": "om-invest",
+      "source_name": "Invest Oman",
+      "source_url": "https://investoman.om/investment-opportunities/2129",
+      "link_scope": "detail",
+      "basis": "Official individual investment project page; availability and capital require re-verification",
+      "observed_at": "2026-12-09T06:36:02.601027Z"
     }
   ],
   "sources": [
@@ -109,7 +109,7 @@
       "status": "unavailable",
       "records": 0,
       "last_success_at": null,
-      "last_checked_at": "2026-12-09T04:27:59.594047Z",
+      "last_checked_at": "2026-12-09T06:36:02.601027Z",
       "details": "No verified current records; source may require JavaScript, authorized API or a markup update",
       "attempts": [
         {
@@ -131,8 +131,8 @@
       "url": "https://investoman.om/investment-opportunities",
       "status": "ok",
       "records": 6,
-      "last_success_at": "2026-12-09T04:27:59.594047Z",
-      "last_checked_at": "2026-12-09T04:27:59.594047Z",
+      "last_success_at": "2026-12-09T06:36:02.601027Z",
+      "last_checked_at": "2026-12-09T06:36:02.601027Z",
       "details": "Verified from rendered official public webpage"
     },
     {
