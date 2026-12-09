@@ -15,3 +15,12 @@ dialog::backdrop { background: rgb(9 47 61 / 65%); }
 @keyframes sabeq-control-dialog { from { opacity: .8; transform: translateY(6px) scale(.985); } to { opacity: 1; transform: none; } }
 @media(prefers-reduced-motion:reduce) { dialog[open] { animation: none; } }
 
+
+/* Mobile notification cards: reserve a full row for the message and date. */
+@media (max-width:800px){
+ .notification{display:grid;grid-template-columns:12px minmax(0,1fr);align-items:start;gap:10px 12px;min-width:0;}
+ .notification>.dot{grid-column:1;grid-row:1;margin-block-start:10px;}
+ .notification>.notification-body{grid-column:2;min-width:0;width:100%;overflow-wrap:break-word;word-break:normal;}
+ .notification .notification-body p{white-space:normal;word-break:normal;overflow-wrap:break-word;line-height:1.7;}
+ .notification>button{grid-column:2;justify-self:stretch;min-width:0;max-width:100%;margin:0;white-space:normal;line-height:1.5;}
+}
