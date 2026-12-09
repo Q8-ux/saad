@@ -10,7 +10,7 @@ on:
     branches: [main]
 permissions:
   contents: read
-  actions: read
+  actions: write
   deployments: read
   pages: write
   id-token: write
@@ -65,6 +65,15 @@ jobs:
         run: |
           export GITHUB_SHA="$(git rev-parse HEAD)"
           python kuwait-fiqh/deployment/publish.py
+      - name: Remove github-pages artifacts left by earlier attempts of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+            --jq '.artifacts[] | select(.name == "github-pages") | .id' |
+          while read -r id; do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+          done
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
