@@ -71,7 +71,7 @@ export async function deployedShell() {
 }
 
 function siteRoutes(sqlite, emptyEditor) {
-  for (const path of ['tests/fixtures/management-source-tables.sql', 'drizzle/0005_icy_dark_phoenix.sql', 'drizzle/0011_saved_memo_revisions.sql']) {
+  for (const path of ['tests/fixtures/management-source-tables.sql', 'drizzle/0005_icy_dark_phoenix.sql', 'drizzle/0011_saved_memo_revisions.sql', 'drizzle/0012_memo_workflow_stage.sql']) {
     sqlite.exec(readFileSync(new URL(path, client), 'utf8'));
   }
   const db = { prepare(sql) {
