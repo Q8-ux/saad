@@ -12,7 +12,8 @@ permissions:
   id-token: write
 concurrency:
   group: pages-v2
-  cancel-in-progress: true
+  cancel-in-progress: false
+  queue: max
 jobs:
   deploy:
     environment:
