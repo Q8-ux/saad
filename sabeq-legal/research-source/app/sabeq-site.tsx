@@ -1426,6 +1426,13 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
     setMemoApproved(false); setStatus("idle"); setMemoError("");
   }
 
+  function applyManualCaseFields(facts: string, requests: string, story: string) {
+    setFacts(facts); setRequests(requests);
+    setMemoData(current => ({ ...current, facts, requests, caseStory: story }));
+    lastUnderstoodStory.current = story;
+    setMemoApproved(false); setStatus("idle"); setMemoError(""); setMemoFailure(null);
+  }
+
   async function analyzeDocuments() {
     if (!documents.length) {
       setAnalysisStatus("error");
@@ -1770,7 +1777,7 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
             {assistantReview && facts.trim() && requests.trim() && <dl className="memo-handoff-details"><div><dt>{t.facts}</dt><dd>{facts}</dd></div><div><dt>{t.requests}</dt><dd>{requests}</dd></div></dl>}
             <details open={assistantReview && facts.trim() && requests.trim() ? undefined : true}>
               <summary>{language === "ar" ? "تعديل الوقائع والطلبات" : language === "en" ? "Edit facts and requests" : "حقائق اور مطالبات میں ترمیم"}</summary>
-              <MemoVoiceInput language={language} active={active} disabled={!active || storyBusy || status === "loading" || analysisStatus === "loading"} initialText={memoData.caseStory || memoStoryText(facts, requests)} facts={facts} requests={requests} onBusy={setVoiceEntryBusy} request={(path, init) => memoFetch(path, token, init)} apply={applyCaseStory} />
+              <MemoVoiceInput language={language} active={active} disabled={!active || storyBusy || status === "loading" || analysisStatus === "loading"} initialText={memoData.caseStory || memoStoryText(facts, requests)} facts={facts} requests={requests} onBusy={setVoiceEntryBusy} request={(path, init) => memoFetch(path, token, init)} apply={applyCaseStory} applyManual={applyManualCaseFields} />
             </details>
           </>}
           {step === 0 && (
@@ -1784,7 +1791,7 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
                 onDrop={(event) => {
                   event.preventDefault();
                   setDragActive(false);
-                  addDocuments(Array.from(event.dataTransfer.files));
+                  if (!storyBusy && !voiceEntryBusy && analysisStatus !== "loading") addDocuments(Array.from(event.dataTransfer.files));
                 }}
               >
                 <input
@@ -1792,7 +1799,7 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
                   ref={documentInputRef}
                   type="file"
                   multiple
-                  disabled={analysisStatus === "loading"}
+                  disabled={storyBusy || voiceEntryBusy || analysisStatus === "loading"}
                   accept=".pdf,.docx,.txt,.rtf,.jpg,.jpeg,.png,.webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/rtf,image/jpeg,image/png,image/webp"
                   onChange={(event) => addDocuments(Array.from(event.target.files || []))}
                 />
@@ -1814,7 +1821,7 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
               )}
 
               <div className="analysis-controls">
-                <button type="button" className="button button-primary" onClick={analyzeDocuments} disabled={!documents.length || analysisStatus === "loading"}>
+                <button type="button" className="button button-primary" onClick={analyzeDocuments} disabled={!documents.length || storyBusy || voiceEntryBusy || analysisStatus === "loading"}>
                   {analysisStatus === "loading" ? <><Sparkles size={17} />{ui.analyzing}</> : <><Search size={17} />{ui.analyze}</>}
                 </button>
 
