@@ -1,0 +1,3 @@
+- [x] Preserve the unsliced narrative in the editor, process long text by batches and keep the existing review gate.
+- [x] Test successful long input and non-destructive failure using a simulated service.
+- [ ] Verify real provider quality and response time on staging before release.

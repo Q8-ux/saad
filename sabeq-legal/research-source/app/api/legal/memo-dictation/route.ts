@@ -9,8 +9,9 @@ export async function POST(request: Request) {
     assertSameOrigin(request); await requireMemoUserOrGuest(request); await requireServiceEnabled("memo", request);
     await enforceRateLimit(request, "memo-dictation", 30, "hour");
     const raw = await readJsonObject(request, 128000);
-    const transcript = cleanMultiline(raw.transcript, "تفاصيل القضية", { min: 2, max: MAX_MEMO_STORY_CHARS });
-    return privateJson({ analysis: await analyzeMemoDictation(transcript, request.signal, cleanLanguage(raw.language)) });
+    const transcript = cleanMultiline(raw.transcript, "تفاصيل القضية", { min: 1, max: MAX_MEMO_STORY_CHARS });
+    const consolidate = raw.consolidate === "facts" || raw.consolidate === "requests" ? raw.consolidate : undefined;
+    return privateJson({ analysis: await analyzeMemoDictation(transcript, request.signal, cleanLanguage(raw.language), consolidate) });
   } catch (error) {
     if (error instanceof RequestError) return errorResponse(error);
     const issue = openAIErrorResponse(error, "تعذر فهم الإملاء. يمكنك تصحيح النص وإعادة المحاولة.");
