@@ -1,0 +1,539 @@
+diff --git a/app/api/legal/memo/route.ts b/app/api/legal/memo/route.ts
+index 7e20855..d82cbbf 100644
+--- a/app/api/legal/memo/route.ts
++++ b/app/api/legal/memo/route.ts
+@@ -6,7 +6,7 @@ import { requireMemoContact, validateMemoInput } from "@/lib/memo-input";
+ import { managementGenerationContext } from "@/lib/management-generation-context";
+ import { reserveMemoPayment, completeMemoPayment, releaseMemoPayment, type PaymentLease } from "@/lib/sadad-payments";
+ import {assessMatterFacts} from "@/lib/matter-facts";
+-import {preserveLegalQuotes,draftStatutoryText} from '@/lib/statutory-text';
++import {preserveLegalQuotes,draftStatutoryText,statutoryOCRReview} from '@/lib/statutory-text';
+ import { missingPlannedStatutoryCitations, missingPlannedJudgmentCitations, readJudgmentStatutoryBasis } from "@/lib/statutory-authority-coverage";
+ import { reviewMetaMemo, MetaMemoReviewError, sequentialMemoRevision } from "@/lib/meta-memo-review";
+ import { councilDefenseAuditInstructions, councilDefenseRevisionInstructions } from "@/lib/council-defense-review";
+@@ -29,6 +29,7 @@ import { enforceUserServiceLimit, recordServiceActivity } from "@/lib/service-re
+ import { startMemoRequest, finishMemoRequest } from "@/lib/memo-requests";
+ import { saveMemoCheckpoint, markMemoStage } from "@/lib/memo-pipeline-recovery";
+ import { createMemoSecondarySession } from "@/lib/memo-secondary-session";
++import { saveMemoSourceDiagnostic } from "@/lib/memo-source-diagnostic";
+ import { requireServiceEnabled } from "@/lib/service-settings";
+ import { reviewLegalCitations, citationFailureMessage, memoControlRevision } from "@/lib/legal-citation-review";
+ import { officialVerificationSummary } from "@/lib/official-legislation";
+@@ -172,11 +173,13 @@ export async function POST(request: Request) {
+     ]);
+     const caseScope=facts+" "+caseType+" "+requests;
+     const selected=scopeEvidenceToFacts([...handoffEvidence, ...cassationEvidence, ...generalEvidence],caseScope);
++    const sourceCandidateCount=selected.length;
++    const sourceCorruptedCount=selected.filter(item=>!item.judgment&&statutoryOCRReview(item.text).requiresReview).length;
+     const linkedStatutes=await readJudgmentStatutoryBasis(selected,readHandoffEvidence);
+     let evidence = scopeEvidenceToFacts(Array.from(new Map(
+       [...linkedStatutes, ...selected].filter(item=>item.corpus?.draftingEligible!==false&&(!item.corpus||item.judgment||Boolean(draftStatutoryText(item)))).map((item) => [`${item.documentId}:${item.reference || item.text.slice(0, 80)}`, item]),
+     ).values()).slice(0, 16),caseScope);
+-    if (!evidence.length) return await pendingSourceReview(["no_eligible_evidence"]);
++    if (!evidence.length) return await pendingSourceReview(["no_eligible_evidence",...(sourceCorruptedCount?["corrupted_statutory_ocr"]:[])]);
+     advance("openai_case_plan");
+     let casePlan;
+     try { casePlan = await buildCheckedCasePlan(memoInput,evidence,formatEvidence(evidence),generateText); }
+@@ -195,9 +198,14 @@ export async function POST(request: Request) {
+     let agentAudit: unknown;
+     // Incomplete research stays pending; never substitute facts-only output
+     // for the integrated memorandum requested by the visitor.
++    async function recordSourceDiagnostic(reasonCodes: string[]) {
++      const saved=await saveMemoSourceDiagnostic(managementRequestId,{issues:reasonCodes,candidateCount:sourceCandidateCount,eligibleCount:evidence.length,corruptedCount:sourceCorruptedCount});
++      if(!saved)throw new RequestError("لم يُحفظ تشخيص المصادر أو تغير الطلب؛ لم تسجل مسودة ناجحة. الطلب الأصلي محفوظ.",409);
++    }
+     async function pendingSourceReview(reasonCodes: string[]): Promise<Response> {
+       signal.throwIfAborted();
+       advance("source_review");
++      await recordSourceDiagnostic(reasonCodes);
+       console.warn("Memo source review blocked", { requestId: managementRequestId, issues: [...new Set(reasonCodes)], sourceCount: evidence.length });
+       await finishMemoRequest(managementRequestId,"needs_review","","source_review");
+       report("blocked", reasonCodes[0] || "source_review");
+@@ -262,6 +270,7 @@ export async function POST(request: Request) {
+       if(missingJudgments.length) return pendingSourceReview(["missing_planned_judgment"]);
+       if(!citationReview.ok || missingStatutes.length) {
+         if (!paymentLease) return pendingSourceReview([...citationReview.issues.map(i=>i.code), ...(missingStatutes.length ? ["missing_planned_article_text"] : [])]);
++        await recordSourceDiagnostic([...citationReview.issues.map(i=>i.code),...(missingStatutes.length?["missing_planned_article_text"]:[])]);
+         await finishMemoRequest(managementRequestId, "needs_review", "", "source_review");
+         report("blocked", "citation_review");
+         return privateJson({requestId:managementRequestId,error:citationFailureMessage,stage:"source_review",sourceScope:"bound_file_and_reviewed_judgments",issues:[...new Set([...citationReview.issues.map(i=>i.code),...(missingStatutes.length?["missing_planned_article_text"]:[])])]},422);
+@@ -273,6 +282,7 @@ export async function POST(request: Request) {
+       const finalCitations=reviewLegalCitations(`${content.grounds}\n${content.requests}`,evidence,{requireJudgmentAnalogy:true,courtDocument:true,requireArticleText:true});
+       if(!finalCitations.ok || missingPlannedStatutoryCitations(checkedPlan,evidence,content.grounds).length) {
+         if (!paymentLease) return pendingSourceReview([...finalCitations.issues.map(i=>i.code), "post_cleanup_source_review"]);
++        await recordSourceDiagnostic([...finalCitations.issues.map(i=>i.code),...(missingPlannedStatutoryCitations(checkedPlan,evidence,content.grounds).length?["missing_planned_article_text"]:[])]);
+         await finishMemoRequest(managementRequestId, "needs_review", "", "source_review");
+         report("blocked", "final_citation_review");
+         return privateJson({requestId:managementRequestId,error:citationFailureMessage,stage:"source_review",issues:[...new Set([...finalCitations.issues.map(i=>i.code),...(missingPlannedStatutoryCitations(checkedPlan,evidence,content.grounds).length?["missing_planned_article_text"]:[])])]},422);
+diff --git a/lib/chat-memo-bridge.ts b/lib/chat-memo-bridge.ts
+index 757a3f8..e6561b7 100644
+--- a/lib/chat-memo-bridge.ts
++++ b/lib/chat-memo-bridge.ts
+@@ -5,6 +5,7 @@ import { memoEditState, saveMemoRevision } from "./management-memo-revisions";
+ import { memoDraftingStyleInstructions } from "./legal-language";
+ import { reviewMemoSubstance } from "./memo-substance-quality";
+ import { memoProjectFile } from "./memo-project";
++import { readMemoSourceDiagnostic } from "./memo-source-diagnostic";
+ import { emptyMemoRepairState, repairEmptyMemo, staleMemoRecoveryState, recoverStaleMemo, memoSnapshotHash } from "./memo-request-repair";
+ import { env } from "cloudflare:workers";
+ import { getD1 } from "@/db";
+@@ -96,7 +97,7 @@ export async function chatMemoTool(name: string, args: Record<string, unknown>,
+     if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new RequestError("رقم الطلب غير صحيح.");
+     const row = await getD1().prepare("SELECT id, input_json, output_text, status, error_code, updated_at, email FROM management_memo_requests WHERE id = ?").bind(id).first<{ id: string; input_json: string; output_text: string; status: string; error_code: string; updated_at: string; email: string }>();
+     if (!row) throw new RequestError("طلب المذكرة غير موجود.", 404);
+-    return { bridgeRevision: chatMemoBridgeRevision, requestId: row.id, contactEmailPresent: Boolean(row.email?.trim()), caseData: JSON.parse(row.input_json), draft: row.output_text, status: row.status, reviewCode: row.error_code, updatedAt: row.updated_at, snapshotHash: await memoSnapshotHash(row), recovery: await staleMemoRecoveryState(row), repair: await emptyMemoRepairState(row), projectFile: await memoProjectFile(id, args.historyOffset === undefined ? 0 : args.historyOffset as number), notice: "لا تدمج هذه القضية بوقائع طلب آخر. أي نص محفوظ مسودة تحتاج مراجعة المختص." };
++    return { bridgeRevision: chatMemoBridgeRevision, requestId: row.id, contactEmailPresent: Boolean(row.email?.trim()), caseData: JSON.parse(row.input_json), draft: row.output_text, status: row.status, reviewCode: row.error_code, sourceDiagnostic: await readMemoSourceDiagnostic(id), updatedAt: row.updated_at, snapshotHash: await memoSnapshotHash(row), recovery: await staleMemoRecoveryState(row), repair: await emptyMemoRepairState(row), projectFile: await memoProjectFile(id, args.historyOffset === undefined ? 0 : args.historyOffset as number), notice: "لا تدمج هذه القضية بوقائع طلب آخر. أي نص محفوظ مسودة تحتاج مراجعة المختص." };
+   }
+   if (name === "sabeq_remove_memo_email") {
+     const id = cleanString(args.requestId, "رقم الطلب", { min: 8, max: 100 });
+diff --git a/lib/legal-drafting-routes.ts b/lib/legal-drafting-routes.ts
+index a9265f9..67e4423 100644
+--- a/lib/legal-drafting-routes.ts
++++ b/lib/legal-drafting-routes.ts
+@@ -70,6 +70,18 @@ export function reviewRequestedRelief(input:DraftingInput,requests=input.request
+  }
+  return {ok:issues.length===0,issues:[...new Set(issues)],question:issues.includes("self_adverse_relief")?"الطلب الحالي يتضمن إلزام صاحب المذكرة بالدفع. هل هذا طلب الخصم الذي نرد عليه، أم إقرار أو صلح يقصده صاحب المذكرة؟ حدّد الطلب المقصود دون تغيير الوقائع.":issues.length?"أضيف طلب ندب خبير أو إعادة الخبرة لم يرد ضمن طلبات صاحب المذكرة. يلزم إبقاء الطلب المأذون وعرض أي اقتراح جديد للمراجعة خارج النص.":""};
+ }
++/** A historical claimant demand is not automatically the respondent's relief.
++ * This only detects a copied block; it never manufactures the missing response. */
++function copiedFamilyRelief(input:DraftingInput) {
++ if(roleOf(input.partyRole||"")!=="respondent"||!input.originalRequests)return false;
++ const current=norm(input.requests||"");
++ if(/رفض|تأييد|تاييد|تخفيض|الغاء|ابطال|عدم\s+(?:قبول|احقيه)|الاستئناف\s+(?:المقابل|الفرعي)|استئنافي/.test(current))return false;
++ const words=(text:string)=>new Set(norm(text).replace(/[^\p{L}\p{N}\s]/gu," ").split(/\s+/).map(word=>word.startsWith("و")&&word.length>3?word.slice(1):word).filter(word=>word.length>2&&!['الحكم','اثبات','الطلب','طلبات','طلب'].includes(word)));
++ const original=words(input.originalRequests),present=words(input.requests||"");
++ if(original.size<5||present.size<5)return false;
++ const shared=[...original].filter(word=>present.has(word)).length;
++ return shared/Math.max(original.size,present.size)>=0.7;
++}
+ const purposeInstructions: Record<DraftingPurpose,string> = {
+  general:"التزم بطبيعة الطلب الحالي ولا تضف طلباً شائعاً لمجرد وروده في نموذج مرجعي.",
+  monetary_claim:"مسار المطالبة: بيّن منشأ الحق والمقدار المطالب به وأساس حسابه وما ثبت من سداد أو خصم دون إقرار ضمني ببقية الأرقام. ميّز أصل الدين عن التعويض والمصاريف والطلبات التابعة؛ لا تنشئ فوائد أو تضامناً أو مبلغاً احتياطياً غير مأذون.",
+@@ -155,6 +167,7 @@ export function resolveLegalDraftingRoute(input:DraftingInput):LegalDraftingRout
+  if(/دستوري|constitutional|عسكري|military/.test(norm(`${input.court||""} ${input.courtCircuit||""}`)))stop("special_forum_template","هذا إجراء أمام جهة ذات نظام خاص؛ يلزم تحديد المستند وقالب معتمد لتلك الجهة، ولا يستخدم قالب دعوى مدنية تلقائياً.","template_review");
+  const reliefReview=reviewRequestedRelief(input);
+  if(!reliefReview.ok)stop("self_adverse_relief",reliefReview.question);
++ if(family==="family"&&copiedFamilyRelief(input))stop("relief_ownership_unclear","الطلبات الحالية تكرر طلبات الخصم الأصلية مع صفة مستأنف ضده. ما الطلب الذي تريده لمصلحة صاحب المذكرة في الإجراء الحالي؟ سنحفظ طلبات الخصم للمناقشة دون تحويلها إلى إقرار أو طلب منك.");
+  const enforcementNotice=/(?:ورد|وصل|تسلم|تبلغ|استلم|تم)\s+(?:\S+\s+){0,4}(?:انذار|اخطار)\s+(?:ب)?تنفيذ|اعلان السند التنفيذي/u.test(norm(input.facts));
+  const currentProcedure=/استئناف|طعن|تمييز|معارضه|تنفيذ|دعوي جديده|دعوي مستقله/u.test(norm(input.caseStage));
+  if(enforcementNotice&&input.notificationDate&&input.judgmentNumber&&input.caseNumber&&caseReference(input.judgmentNumber)!==caseReference(input.caseNumber)&&family!=="enforcement"&&!currentProcedure&&explicitKind!=="appeal"&&explicitKind!=="claim")stop("current_procedure_unclear","ورد تنفيذ لحكم يختلف عن رقم الدعوى المذكور. هل المطلوب مذكرة في التنفيذ الحالي أم في خصومة أخرى؟ حدّد الإجراء والصفة الحاليين مع إبقاء بيانات الحكم والدعوى السابقة كما هي.");
+diff --git a/lib/management-data.ts b/lib/management-data.ts
+index 69cf762..32ff100 100644
+--- a/lib/management-data.ts
++++ b/lib/management-data.ts
+@@ -6,6 +6,7 @@ import { memoProjectFile } from "@/lib/memo-project";
+ import { memoEditState } from "@/lib/management-memo-revisions";
+ import { classifyStoredDocument } from "@/lib/document-classification";
+ import { readMemoCheckpoint } from "@/lib/memo-pipeline-recovery";
++import { readMemoSourceDiagnostic } from "@/lib/memo-source-diagnostic";
+ 
+ export const OFFICIAL_BACKEND = "https://sabeq-legal-research-api.onrender.com";
+ type SigningKeys = { privateKey: JsonWebKey; publicKey: JsonWebKey };
+@@ -66,7 +67,8 @@ export async function managerMemos(url: URL) {
+     const edit = id.startsWith("legacy:") ? { editable: false } : await memoEditState(id, String(row.output_text || ""), String(row.status));
+     const projectFile = id.startsWith("legacy:") ? null : await memoProjectFile(id, Number(url.searchParams.get("historyOffset") || 0));
+     const generationCheckpoint = id.startsWith("legacy:") ? null : await readMemoCheckpoint(id);
+-    return { memo: classifyMemoRow({ ...row, id, source: "hosted", edit, projectFile, generationCheckpoint }) };
++    const sourceDiagnostic = id.startsWith("legacy:") ? null : await readMemoSourceDiagnostic(id);
++    return { memo: classifyMemoRow({ ...row, id, source: "hosted", edit, projectFile, generationCheckpoint, sourceDiagnostic }) };
+   }
+   const { offset, limit, query, status } = pagination(url);
+   const generatedOnly = url.searchParams.get("view") === "generated";
+diff --git a/lib/matter-facts.ts b/lib/matter-facts.ts
+index f003276..1dea6d1 100644
+--- a/lib/matter-facts.ts
++++ b/lib/matter-facts.ts
+@@ -63,7 +63,7 @@ export function assessMatterFacts(text:string){
+ }
+ export function selectMatterSources<T extends Pick<LegalEvidence,'title'>>(evidence:T[],text:string):T[]{
+  const profile=assessMatterFacts(text),s=n(currentMatterText(text)),subject=inspectMatterType(text).caseType;
+- return evidence.filter(source=>{
++ const selected=evidence.filter(source=>{
+   const title=n(source.title),labor=/العمل\s+في\s+القطاع|العماله\s+المنزليه|الخدمه\s+المدنيه|التامين\s+التكميلي/.test(title);
+   if(subject&&subject!=='عمالي'&&subject!=='إداري'&&labor)return false;
+   if(profile.domain==='property'||profile.domain==='commercial')return !labor;
+@@ -77,6 +77,13 @@ export function selectMatterSources<T extends Pick<LegalEvidence,'title'>>(evide
+   if((profile.domain==='mixed'||!profile.ready)&&labor)return false;
+   return true;
+  });
++ // Prioritize, do not ban ancillary enactments or choose a personal-status
++ // regime from a person's identity. Stable sort preserves each tier's ranking.
++ if(/اسره|احوال\s+شخصي|حضان|family|personal\s+status/.test(s)) {
++  const rank=(title:string)=>/احوال\s+(?:ال)?شخصي|االحوال\s+الشخصي|محكمه\s+(?:الاسره|االسره)/.test(n(title))?0:/مرافعات|اثبات|االثبات|تنظيم\s+الخبره/.test(n(title))?1:2;
++  return selected.slice().sort((a,b)=>rank(a.title)-rank(b.title));
++ }
++ return selected;
+ }
+ export function guardMatterIntake(state:LegalIntakeState,text:string,previous:QuestionMemory,language:string){
+  const p=assessMatterFacts(text),lang=language==='en'?'en':language==='ur'?'ur':'ar';
+diff --git a/lib/memo-source-diagnostic.ts b/lib/memo-source-diagnostic.ts
+new file mode 100644
+index 0000000..881d04c
+--- /dev/null
++++ b/lib/memo-source-diagnostic.ts
+@@ -0,0 +1,22 @@
++import {getD1} from '@/db';
++import {openConfig,sealConfig} from '@/lib/management-auth';
++import {RequestError} from '@/lib/request-security';
++
++const codes=new Set(['no_eligible_evidence','corrupted_statutory_ocr','unknown_source','missing_source','missing_article_text','unverified_article','wrong_law','unverified_quote','unverified_judgment','judgment_not_analogous','wrong_judgment_date','repealed_article','research_reference_in_pleading','missing_planned_article_text','missing_planned_judgment','post_cleanup_source_review']);
++type Diagnostic={revision:'source-diagnostic-1';stage:'source_review';issues:string[];candidateCount:number;eligibleCount:number;corruptedCount:number;recordedAt:string};
++const key=(id:string)=>`memo-source-diagnostic:${id}`;
++export async function saveMemoSourceDiagnostic(id:string,input:{issues:string[];candidateCount:number;eligibleCount:number;corruptedCount:number}) {
++ if(!input.issues.length||input.issues.some(code=>!codes.has(code))||[input.candidateCount,input.eligibleCount,input.corruptedCount].some(count=>!Number.isSafeInteger(count)||count<0||count>1000))throw new RequestError('بيانات تشخيص المصادر غير صحيحة.',400);
++ const value:Diagnostic={revision:'source-diagnostic-1',stage:'source_review',issues:[...new Set(input.issues)],candidateCount:input.candidateCount,eligibleCount:input.eligibleCount,corruptedCount:input.corruptedCount,recordedAt:new Date().toISOString()};
++ const sealed=await sealConfig(value);
++ const result=await getD1().prepare(`INSERT INTO management_vault (integration,sealed,updated_by,updated_at)
++ SELECT ?,?,'memo-generator',CURRENT_TIMESTAMP FROM management_memo_requests
++ WHERE id=? AND status='running' AND trim(COALESCE(output_text,''))='' AND error_code<>'manual_revision'
++ ON CONFLICT(integration) DO NOTHING`).bind(key(id),sealed,id).run();
++ return result.meta.changes===1;
++}
++/** Private metadata only; callers must pass existing owner/manager authorization. */
++export async function readMemoSourceDiagnostic(id:string):Promise<Diagnostic|null> {
++ const row=await getD1().prepare(`SELECT v.sealed FROM management_vault v JOIN management_memo_requests m ON v.integration='memo-source-diagnostic:' || m.id WHERE m.id=? AND v.integration=?`).bind(id,key(id)).first<{sealed:string}>();
++ return row?openConfig<Diagnostic>(row.sealed):null;
++}
+diff --git a/scripts/check-memo-core-preserved.mjs b/scripts/check-memo-core-preserved.mjs
+index d5d7b37..54bdde9 100644
+--- a/scripts/check-memo-core-preserved.mjs
++++ b/scripts/check-memo-core-preserved.mjs
+@@ -5,6 +5,7 @@ import {fileURLToPath} from 'node:url';
+ import ts from 'typescript';
+ import {restoreAppealPosition} from './restore-appeal-position.mjs';
+ import {restoreMemoRecovery} from './restore-memo-recovery.mjs';
++import {restoreFamilyDiagnostics} from './restore-family-diagnostics.mjs';
+ const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
+ const digest=value=>createHash('sha256').update(value).digest('hex');
+ export function instructionDigest(source){
+@@ -35,6 +36,7 @@ export function checkMemoCore(){
+   const form=JSON.parse(readFileSync(resolve(root,'specs/125-document-request-classification/protected-classification.json'),'utf8'));
+   const menu=JSON.parse(readFileSync(resolve(root,'specs/125-document-request-classification/protected-intake-options.json'),'utf8'));
+   function originalTransport(file,source){
++    source=restoreFamilyDiagnostics(file,source);
+     source=restoreMemoRecovery(file,source);
+     source=restoreAppealPosition(file,source);
+     const pending=JSON.parse(readFileSync(resolve(root,'specs/105-sequential-memo-review/protected-secondary-pending.json'),'utf8'));
+diff --git a/scripts/restore-family-diagnostics.mjs b/scripts/restore-family-diagnostics.mjs
+new file mode 100644
+index 0000000..c1bb678
+--- /dev/null
++++ b/scripts/restore-family-diagnostics.mjs
+@@ -0,0 +1,14 @@
++import {readFileSync} from 'node:fs';
++import {createHash} from 'node:crypto';
++const manifest=JSON.parse(readFileSync(new URL('../specs/127-family-memo-source-diagnostics/protected-diagnostics.json',import.meta.url),'utf8'));
++const hash=value=>createHash('sha256').update(value).digest('hex');
++export function restoreFamilyDiagnostics(file,source){
++ const entry=manifest.files[file];if(!entry)return source;
++ if(hash(source)!==entry.reviewedSha256)throw Error('Unreviewed family diagnostic edit: '+file);
++ for(const edit of entry.edits){
++  if(source.split(edit.after).length-1!==edit.count)throw Error('Family diagnostic scope mismatch: '+file);
++  source=source.split(edit.after).join(edit.before);
++ }
++ if(hash(source)!==entry.baseSha256)throw Error('Family diagnostics did not restore protected source: '+file);
++ return source;
++}
+diff --git a/specs/127-family-memo-source-diagnostics/plan.md b/specs/127-family-memo-source-diagnostics/plan.md
+new file mode 100644
+index 0000000..b147a58
+--- /dev/null
++++ b/specs/127-family-memo-source-diagnostics/plan.md
+@@ -0,0 +1,5 @@
++# Plan
++
++Use the existing route resolver for relief ownership and existing matter-source selector for stable family-first ranking. Store source-failure metadata in the existing encrypted management vault under a request-specific namespace, joined to an existing empty running request. Read only through existing owner and manager authorization. Preserve all old protection manifests via a new exact reversible scope manifest. No schema, provider, payment, reminder, corpus-text or account changes.
++
++Alternatives rejected: blanket family-only filtering would discard legitimate ancillary statutes; OCR string replacement would invent a legal quotation; automatically converting original claimant demands to respondent defense would alter the user's relief.
+diff --git a/specs/127-family-memo-source-diagnostics/protected-diagnostics.json b/specs/127-family-memo-source-diagnostics/protected-diagnostics.json
+new file mode 100644
+index 0000000..c23b21d
+--- /dev/null
++++ b/specs/127-family-memo-source-diagnostics/protected-diagnostics.json
+@@ -0,0 +1,106 @@
++{
++  "baseCommit": "9a72ced94320dc78f68c47a6fa771c6f4bbd092b",
++  "purpose": "Narrow copied family relief guard, family-first ranking and private source diagnostics; no legal quotation, provider, payment or reminder changes",
++  "files": {
++    "app/api/legal/memo/route.ts": {
++      "baseSha256": "70b8e20f78f3a7815c7ab6e64e8567582336b6e353380694f80994959ba1f8e5",
++      "reviewedSha256": "0d3c9262efc072d9c2da747d2a12828a592e1fa945f84351138b70a8f43de3a7",
++      "edits": [
++        {
++          "before": "import { managementGenerationContext } from \"@/lib/management-generation-context\";\nimport { reserveMemoPayment, completeMemoPayment, releaseMemoPayment, type PaymentLease } from \"@/lib/sadad-payments\";\nimport {assessMatterFacts} from \"@/lib/matter-facts\";\nimport {preserveLegalQuotes,draftStatutoryText} from '@/lib/statutory-text';\nimport { missingPlannedStatutoryCitations, missingPlannedJudgmentCitations, readJudgmentStatutoryBasis } from \"@/lib/statutory-authority-coverage\";\nimport { reviewMetaMemo, MetaMemoReviewError, sequentialMemoRevision } from \"@/lib/meta-memo-review\";\nimport { councilDefenseAuditInstructions, councilDefenseRevisionInstructions } from \"@/lib/council-defense-review\";\n",
++          "after": "import { managementGenerationContext } from \"@/lib/management-generation-context\";\nimport { reserveMemoPayment, completeMemoPayment, releaseMemoPayment, type PaymentLease } from \"@/lib/sadad-payments\";\nimport {assessMatterFacts} from \"@/lib/matter-facts\";\nimport {preserveLegalQuotes,draftStatutoryText,statutoryOCRReview} from '@/lib/statutory-text';\nimport { missingPlannedStatutoryCitations, missingPlannedJudgmentCitations, readJudgmentStatutoryBasis } from \"@/lib/statutory-authority-coverage\";\nimport { reviewMetaMemo, MetaMemoReviewError, sequentialMemoRevision } from \"@/lib/meta-memo-review\";\nimport { councilDefenseAuditInstructions, councilDefenseRevisionInstructions } from \"@/lib/council-defense-review\";\n",
++          "count": 1
++        },
++        {
++          "before": "import { startMemoRequest, finishMemoRequest } from \"@/lib/memo-requests\";\nimport { saveMemoCheckpoint, markMemoStage } from \"@/lib/memo-pipeline-recovery\";\nimport { createMemoSecondarySession } from \"@/lib/memo-secondary-session\";\nimport { requireServiceEnabled } from \"@/lib/service-settings\";\nimport { reviewLegalCitations, citationFailureMessage, memoControlRevision } from \"@/lib/legal-citation-review\";\nimport { officialVerificationSummary } from \"@/lib/official-legislation\";\n",
++          "after": "import { startMemoRequest, finishMemoRequest } from \"@/lib/memo-requests\";\nimport { saveMemoCheckpoint, markMemoStage } from \"@/lib/memo-pipeline-recovery\";\nimport { createMemoSecondarySession } from \"@/lib/memo-secondary-session\";\nimport { saveMemoSourceDiagnostic } from \"@/lib/memo-source-diagnostic\";\nimport { requireServiceEnabled } from \"@/lib/service-settings\";\nimport { reviewLegalCitations, citationFailureMessage, memoControlRevision } from \"@/lib/legal-citation-review\";\nimport { officialVerificationSummary } from \"@/lib/official-legislation\";\n",
++          "count": 1
++        },
++        {
++          "before": "    ]);\n    const caseScope=facts+\" \"+caseType+\" \"+requests;\n    const selected=scopeEvidenceToFacts([...handoffEvidence, ...cassationEvidence, ...generalEvidence],caseScope);\n    const linkedStatutes=await readJudgmentStatutoryBasis(selected,readHandoffEvidence);\n    let evidence = scopeEvidenceToFacts(Array.from(new Map(\n      [...linkedStatutes, ...selected].filter(item=>item.corpus?.draftingEligible!==false&&(!item.corpus||item.judgment||Boolean(draftStatutoryText(item)))).map((item) => [`${item.documentId}:${item.reference || item.text.slice(0, 80)}`, item]),\n    ).values()).slice(0, 16),caseScope);\n    if (!evidence.length) return await pendingSourceReview([\"no_eligible_evidence\"]);\n    advance(\"openai_case_plan\");\n    let casePlan;\n    try { casePlan = await buildCheckedCasePlan(memoInput,evidence,formatEvidence(evidence),generateText); }\n",
++          "after": "    ]);\n    const caseScope=facts+\" \"+caseType+\" \"+requests;\n    const selected=scopeEvidenceToFacts([...handoffEvidence, ...cassationEvidence, ...generalEvidence],caseScope);\n    const sourceCandidateCount=selected.length;\n    const sourceCorruptedCount=selected.filter(item=>!item.judgment&&statutoryOCRReview(item.text).requiresReview).length;\n    const linkedStatutes=await readJudgmentStatutoryBasis(selected,readHandoffEvidence);\n    let evidence = scopeEvidenceToFacts(Array.from(new Map(\n      [...linkedStatutes, ...selected].filter(item=>item.corpus?.draftingEligible!==false&&(!item.corpus||item.judgment||Boolean(draftStatutoryText(item)))).map((item) => [`${item.documentId}:${item.reference || item.text.slice(0, 80)}`, item]),\n    ).values()).slice(0, 16),caseScope);\n    if (!evidence.length) return await pendingSourceReview([\"no_eligible_evidence\",...(sourceCorruptedCount?[\"corrupted_statutory_ocr\"]:[])]);\n    advance(\"openai_case_plan\");\n    let casePlan;\n    try { casePlan = await buildCheckedCasePlan(memoInput,evidence,formatEvidence(evidence),generateText); }\n",
++          "count": 1
++        },
++        {
++          "before": "    let agentAudit: unknown;\n    // Incomplete research stays pending; never substitute facts-only output\n    // for the integrated memorandum requested by the visitor.\n    async function pendingSourceReview(reasonCodes: string[]): Promise<Response> {\n      signal.throwIfAborted();\n      advance(\"source_review\");\n      console.warn(\"Memo source review blocked\", { requestId: managementRequestId, issues: [...new Set(reasonCodes)], sourceCount: evidence.length });\n      await finishMemoRequest(managementRequestId,\"needs_review\",\"\",\"source_review\");\n      report(\"blocked\", reasonCodes[0] || \"source_review\");\n",
++          "after": "    let agentAudit: unknown;\n    // Incomplete research stays pending; never substitute facts-only output\n    // for the integrated memorandum requested by the visitor.\n    async function recordSourceDiagnostic(reasonCodes: string[]) {\n      const saved=await saveMemoSourceDiagnostic(managementRequestId,{issues:reasonCodes,candidateCount:sourceCandidateCount,eligibleCount:evidence.length,corruptedCount:sourceCorruptedCount});\n      if(!saved)throw new RequestError(\"لم يُحفظ تشخيص المصادر أو تغير الطلب؛ لم تسجل مسودة ناجحة. الطلب الأصلي محفوظ.\",409);\n    }\n    async function pendingSourceReview(reasonCodes: string[]): Promise<Response> {\n      signal.throwIfAborted();\n      advance(\"source_review\");\n      await recordSourceDiagnostic(reasonCodes);\n      console.warn(\"Memo source review blocked\", { requestId: managementRequestId, issues: [...new Set(reasonCodes)], sourceCount: evidence.length });\n      await finishMemoRequest(managementRequestId,\"needs_review\",\"\",\"source_review\");\n      report(\"blocked\", reasonCodes[0] || \"source_review\");\n",
++          "count": 1
++        },
++        {
++          "before": "      if(missingJudgments.length) return pendingSourceReview([\"missing_planned_judgment\"]);\n      if(!citationReview.ok || missingStatutes.length) {\n        if (!paymentLease) return pendingSourceReview([...citationReview.issues.map(i=>i.code), ...(missingStatutes.length ? [\"missing_planned_article_text\"] : [])]);\n        await finishMemoRequest(managementRequestId, \"needs_review\", \"\", \"source_review\");\n        report(\"blocked\", \"citation_review\");\n        return privateJson({requestId:managementRequestId,error:citationFailureMessage,stage:\"source_review\",sourceScope:\"bound_file_and_reviewed_judgments\",issues:[...new Set([...citationReview.issues.map(i=>i.code),...(missingStatutes.length?[\"missing_planned_article_text\"]:[])])]},422);\n",
++          "after": "      if(missingJudgments.length) return pendingSourceReview([\"missing_planned_judgment\"]);\n      if(!citationReview.ok || missingStatutes.length) {\n        if (!paymentLease) return pendingSourceReview([...citationReview.issues.map(i=>i.code), ...(missingStatutes.length ? [\"missing_planned_article_text\"] : [])]);\n        await recordSourceDiagnostic([...citationReview.issues.map(i=>i.code),...(missingStatutes.length?[\"missing_planned_article_text\"]:[])]);\n        await finishMemoRequest(managementRequestId, \"needs_review\", \"\", \"source_review\");\n        report(\"blocked\", \"citation_review\");\n        return privateJson({requestId:managementRequestId,error:citationFailureMessage,stage:\"source_review\",sourceScope:\"bound_file_and_reviewed_judgments\",issues:[...new Set([...citationReview.issues.map(i=>i.code),...(missingStatutes.length?[\"missing_planned_article_text\"]:[])])]},422);\n",
++          "count": 1
++        },
++        {
++          "before": "      const finalCitations=reviewLegalCitations(`${content.grounds}\\n${content.requests}`,evidence,{requireJudgmentAnalogy:true,courtDocument:true,requireArticleText:true});\n      if(!finalCitations.ok || missingPlannedStatutoryCitations(checkedPlan,evidence,content.grounds).length) {\n        if (!paymentLease) return pendingSourceReview([...finalCitations.issues.map(i=>i.code), \"post_cleanup_source_review\"]);\n        await finishMemoRequest(managementRequestId, \"needs_review\", \"\", \"source_review\");\n        report(\"blocked\", \"final_citation_review\");\n        return privateJson({requestId:managementRequestId,error:citationFailureMessage,stage:\"source_review\",issues:[...new Set([...finalCitations.issues.map(i=>i.code),...(missingPlannedStatutoryCitations(checkedPlan,evidence,content.grounds).length?[\"missing_planned_article_text\"]:[])])]},422);\n",
++          "after": "      const finalCitations=reviewLegalCitations(`${content.grounds}\\n${content.requests}`,evidence,{requireJudgmentAnalogy:true,courtDocument:true,requireArticleText:true});\n      if(!finalCitations.ok || missingPlannedStatutoryCitations(checkedPlan,evidence,content.grounds).length) {\n        if (!paymentLease) return pendingSourceReview([...finalCitations.issues.map(i=>i.code), \"post_cleanup_source_review\"]);\n        await recordSourceDiagnostic([...finalCitations.issues.map(i=>i.code),...(missingPlannedStatutoryCitations(checkedPlan,evidence,content.grounds).length?[\"missing_planned_article_text\"]:[])]);\n        await finishMemoRequest(managementRequestId, \"needs_review\", \"\", \"source_review\");\n        report(\"blocked\", \"final_citation_review\");\n        return privateJson({requestId:managementRequestId,error:citationFailureMessage,stage:\"source_review\",issues:[...new Set([...finalCitations.issues.map(i=>i.code),...(missingPlannedStatutoryCitations(checkedPlan,evidence,content.grounds).length?[\"missing_planned_article_text\"]:[])])]},422);\n",
++          "count": 1
++        }
++      ]
++    },
++    "lib/chat-memo-bridge.ts": {
++      "baseSha256": "5c758ffc97bc4c25af524b1c57c933d18efffadc0f1454d37191e34b3124261f",
++      "reviewedSha256": "9e32b8da8d6b45a235290c90d174c7e8a958763867a87db0643c6035fc57a02b",
++      "edits": [
++        {
++          "before": "import { memoDraftingStyleInstructions } from \"./legal-language\";\nimport { reviewMemoSubstance } from \"./memo-substance-quality\";\nimport { memoProjectFile } from \"./memo-project\";\nimport { emptyMemoRepairState, repairEmptyMemo, staleMemoRecoveryState, recoverStaleMemo, memoSnapshotHash } from \"./memo-request-repair\";\nimport { env } from \"cloudflare:workers\";\nimport { getD1 } from \"@/db\";\n",
++          "after": "import { memoDraftingStyleInstructions } from \"./legal-language\";\nimport { reviewMemoSubstance } from \"./memo-substance-quality\";\nimport { memoProjectFile } from \"./memo-project\";\nimport { readMemoSourceDiagnostic } from \"./memo-source-diagnostic\";\nimport { emptyMemoRepairState, repairEmptyMemo, staleMemoRecoveryState, recoverStaleMemo, memoSnapshotHash } from \"./memo-request-repair\";\nimport { env } from \"cloudflare:workers\";\nimport { getD1 } from \"@/db\";\n",
++          "count": 1
++        },
++        {
++          "before": "    if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new RequestError(\"رقم الطلب غير صحيح.\");\n    const row = await getD1().prepare(\"SELECT id, input_json, output_text, status, error_code, updated_at, email FROM management_memo_requests WHERE id = ?\").bind(id).first<{ id: string; input_json: string; output_text: string; status: string; error_code: string; updated_at: string; email: string }>();\n    if (!row) throw new RequestError(\"طلب المذكرة غير موجود.\", 404);\n    return { bridgeRevision: chatMemoBridgeRevision, requestId: row.id, contactEmailPresent: Boolean(row.email?.trim()), caseData: JSON.parse(row.input_json), draft: row.output_text, status: row.status, reviewCode: row.error_code, updatedAt: row.updated_at, snapshotHash: await memoSnapshotHash(row), recovery: await staleMemoRecoveryState(row), repair: await emptyMemoRepairState(row), projectFile: await memoProjectFile(id, args.historyOffset === undefined ? 0 : args.historyOffset as number), notice: \"لا تدمج هذه القضية بوقائع طلب آخر. أي نص محفوظ مسودة تحتاج مراجعة المختص.\" };\n  }\n  if (name === \"sabeq_remove_memo_email\") {\n    const id = cleanString(args.requestId, \"رقم الطلب\", { min: 8, max: 100 });\n",
++          "after": "    if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new RequestError(\"رقم الطلب غير صحيح.\");\n    const row = await getD1().prepare(\"SELECT id, input_json, output_text, status, error_code, updated_at, email FROM management_memo_requests WHERE id = ?\").bind(id).first<{ id: string; input_json: string; output_text: string; status: string; error_code: string; updated_at: string; email: string }>();\n    if (!row) throw new RequestError(\"طلب المذكرة غير موجود.\", 404);\n    return { bridgeRevision: chatMemoBridgeRevision, requestId: row.id, contactEmailPresent: Boolean(row.email?.trim()), caseData: JSON.parse(row.input_json), draft: row.output_text, status: row.status, reviewCode: row.error_code, sourceDiagnostic: await readMemoSourceDiagnostic(id), updatedAt: row.updated_at, snapshotHash: await memoSnapshotHash(row), recovery: await staleMemoRecoveryState(row), repair: await emptyMemoRepairState(row), projectFile: await memoProjectFile(id, args.historyOffset === undefined ? 0 : args.historyOffset as number), notice: \"لا تدمج هذه القضية بوقائع طلب آخر. أي نص محفوظ مسودة تحتاج مراجعة المختص.\" };\n  }\n  if (name === \"sabeq_remove_memo_email\") {\n    const id = cleanString(args.requestId, \"رقم الطلب\", { min: 8, max: 100 });\n",
++          "count": 1
++        }
++      ]
++    },
++    "lib/legal-drafting-routes.ts": {
++      "baseSha256": "398c3186e0e692535ab659b7cb84565e5badbc71bdb3342590d58161cbb76c98",
++      "reviewedSha256": "89bee7d8b1971b317d20c3cf2687fe486badf7b4ebd6545370bd100a098041a2",
++      "edits": [
++        {
++          "before": " }\n return {ok:issues.length===0,issues:[...new Set(issues)],question:issues.includes(\"self_adverse_relief\")?\"الطلب الحالي يتضمن إلزام صاحب المذكرة بالدفع. هل هذا طلب الخصم الذي نرد عليه، أم إقرار أو صلح يقصده صاحب المذكرة؟ حدّد الطلب المقصود دون تغيير الوقائع.\":issues.length?\"أضيف طلب ندب خبير أو إعادة الخبرة لم يرد ضمن طلبات صاحب المذكرة. يلزم إبقاء الطلب المأذون وعرض أي اقتراح جديد للمراجعة خارج النص.\":\"\"};\n}\nconst purposeInstructions: Record<DraftingPurpose,string> = {\n general:\"التزم بطبيعة الطلب الحالي ولا تضف طلباً شائعاً لمجرد وروده في نموذج مرجعي.\",\n monetary_claim:\"مسار المطالبة: بيّن منشأ الحق والمقدار المطالب به وأساس حسابه وما ثبت من سداد أو خصم دون إقرار ضمني ببقية الأرقام. ميّز أصل الدين عن التعويض والمصاريف والطلبات التابعة؛ لا تنشئ فوائد أو تضامناً أو مبلغاً احتياطياً غير مأذون.\",\n",
++          "after": " }\n return {ok:issues.length===0,issues:[...new Set(issues)],question:issues.includes(\"self_adverse_relief\")?\"الطلب الحالي يتضمن إلزام صاحب المذكرة بالدفع. هل هذا طلب الخصم الذي نرد عليه، أم إقرار أو صلح يقصده صاحب المذكرة؟ حدّد الطلب المقصود دون تغيير الوقائع.\":issues.length?\"أضيف طلب ندب خبير أو إعادة الخبرة لم يرد ضمن طلبات صاحب المذكرة. يلزم إبقاء الطلب المأذون وعرض أي اقتراح جديد للمراجعة خارج النص.\":\"\"};\n}\n/** A historical claimant demand is not automatically the respondent's relief.\n * This only detects a copied block; it never manufactures the missing response. */\nfunction copiedFamilyRelief(input:DraftingInput) {\n if(roleOf(input.partyRole||\"\")!==\"respondent\"||!input.originalRequests)return false;\n const current=norm(input.requests||\"\");\n if(/رفض|تأييد|تاييد|تخفيض|الغاء|ابطال|عدم\\s+(?:قبول|احقيه)|الاستئناف\\s+(?:المقابل|الفرعي)|استئنافي/.test(current))return false;\n const words=(text:string)=>new Set(norm(text).replace(/[^\\p{L}\\p{N}\\s]/gu,\" \").split(/\\s+/).map(word=>word.startsWith(\"و\")&&word.length>3?word.slice(1):word).filter(word=>word.length>2&&!['الحكم','اثبات','الطلب','طلبات','طلب'].includes(word)));\n const original=words(input.originalRequests),present=words(input.requests||\"\");\n if(original.size<5||present.size<5)return false;\n const shared=[...original].filter(word=>present.has(word)).length;\n return shared/Math.max(original.size,present.size)>=0.7;\n}\nconst purposeInstructions: Record<DraftingPurpose,string> = {\n general:\"التزم بطبيعة الطلب الحالي ولا تضف طلباً شائعاً لمجرد وروده في نموذج مرجعي.\",\n monetary_claim:\"مسار المطالبة: بيّن منشأ الحق والمقدار المطالب به وأساس حسابه وما ثبت من سداد أو خصم دون إقرار ضمني ببقية الأرقام. ميّز أصل الدين عن التعويض والمصاريف والطلبات التابعة؛ لا تنشئ فوائد أو تضامناً أو مبلغاً احتياطياً غير مأذون.\",\n",
++          "count": 1
++        },
++        {
++          "before": " if(/دستوري|constitutional|عسكري|military/.test(norm(`${input.court||\"\"} ${input.courtCircuit||\"\"}`)))stop(\"special_forum_template\",\"هذا إجراء أمام جهة ذات نظام خاص؛ يلزم تحديد المستند وقالب معتمد لتلك الجهة، ولا يستخدم قالب دعوى مدنية تلقائياً.\",\"template_review\");\n const reliefReview=reviewRequestedRelief(input);\n if(!reliefReview.ok)stop(\"self_adverse_relief\",reliefReview.question);\n const enforcementNotice=/(?:ورد|وصل|تسلم|تبلغ|استلم|تم)\\s+(?:\\S+\\s+){0,4}(?:انذار|اخطار)\\s+(?:ب)?تنفيذ|اعلان السند التنفيذي/u.test(norm(input.facts));\n const currentProcedure=/استئناف|طعن|تمييز|معارضه|تنفيذ|دعوي جديده|دعوي مستقله/u.test(norm(input.caseStage));\n if(enforcementNotice&&input.notificationDate&&input.judgmentNumber&&input.caseNumber&&caseReference(input.judgmentNumber)!==caseReference(input.caseNumber)&&family!==\"enforcement\"&&!currentProcedure&&explicitKind!==\"appeal\"&&explicitKind!==\"claim\")stop(\"current_procedure_unclear\",\"ورد تنفيذ لحكم يختلف عن رقم الدعوى المذكور. هل المطلوب مذكرة في التنفيذ الحالي أم في خصومة أخرى؟ حدّد الإجراء والصفة الحاليين مع إبقاء بيانات الحكم والدعوى السابقة كما هي.\");\n",
++          "after": " if(/دستوري|constitutional|عسكري|military/.test(norm(`${input.court||\"\"} ${input.courtCircuit||\"\"}`)))stop(\"special_forum_template\",\"هذا إجراء أمام جهة ذات نظام خاص؛ يلزم تحديد المستند وقالب معتمد لتلك الجهة، ولا يستخدم قالب دعوى مدنية تلقائياً.\",\"template_review\");\n const reliefReview=reviewRequestedRelief(input);\n if(!reliefReview.ok)stop(\"self_adverse_relief\",reliefReview.question);\n if(family===\"family\"&&copiedFamilyRelief(input))stop(\"relief_ownership_unclear\",\"الطلبات الحالية تكرر طلبات الخصم الأصلية مع صفة مستأنف ضده. ما الطلب الذي تريده لمصلحة صاحب المذكرة في الإجراء الحالي؟ سنحفظ طلبات الخصم للمناقشة دون تحويلها إلى إقرار أو طلب منك.\");\n const enforcementNotice=/(?:ورد|وصل|تسلم|تبلغ|استلم|تم)\\s+(?:\\S+\\s+){0,4}(?:انذار|اخطار)\\s+(?:ب)?تنفيذ|اعلان السند التنفيذي/u.test(norm(input.facts));\n const currentProcedure=/استئناف|طعن|تمييز|معارضه|تنفيذ|دعوي جديده|دعوي مستقله/u.test(norm(input.caseStage));\n if(enforcementNotice&&input.notificationDate&&input.judgmentNumber&&input.caseNumber&&caseReference(input.judgmentNumber)!==caseReference(input.caseNumber)&&family!==\"enforcement\"&&!currentProcedure&&explicitKind!==\"appeal\"&&explicitKind!==\"claim\")stop(\"current_procedure_unclear\",\"ورد تنفيذ لحكم يختلف عن رقم الدعوى المذكور. هل المطلوب مذكرة في التنفيذ الحالي أم في خصومة أخرى؟ حدّد الإجراء والصفة الحاليين مع إبقاء بيانات الحكم والدعوى السابقة كما هي.\");\n",
++          "count": 1
++        }
++      ]
++    },
++    "lib/management-data.ts": {
++      "baseSha256": "3de2e6ec95fc6226ad182ded7be5f6c223f64998d640ec5fa74f7b649233898f",
++      "reviewedSha256": "5b322511a37494b40c0410ed55abc838c85914e46d590bea0b0ad156ed74f6d2",
++      "edits": [
++        {
++          "before": "import { memoEditState } from \"@/lib/management-memo-revisions\";\nimport { classifyStoredDocument } from \"@/lib/document-classification\";\nimport { readMemoCheckpoint } from \"@/lib/memo-pipeline-recovery\";\n\nexport const OFFICIAL_BACKEND = \"https://sabeq-legal-research-api.onrender.com\";\ntype SigningKeys = { privateKey: JsonWebKey; publicKey: JsonWebKey };\n",
++          "after": "import { memoEditState } from \"@/lib/management-memo-revisions\";\nimport { classifyStoredDocument } from \"@/lib/document-classification\";\nimport { readMemoCheckpoint } from \"@/lib/memo-pipeline-recovery\";\nimport { readMemoSourceDiagnostic } from \"@/lib/memo-source-diagnostic\";\n\nexport const OFFICIAL_BACKEND = \"https://sabeq-legal-research-api.onrender.com\";\ntype SigningKeys = { privateKey: JsonWebKey; publicKey: JsonWebKey };\n",
++          "count": 1
++        },
++        {
++          "before": "    const edit = id.startsWith(\"legacy:\") ? { editable: false } : await memoEditState(id, String(row.output_text || \"\"), String(row.status));\n    const projectFile = id.startsWith(\"legacy:\") ? null : await memoProjectFile(id, Number(url.searchParams.get(\"historyOffset\") || 0));\n    const generationCheckpoint = id.startsWith(\"legacy:\") ? null : await readMemoCheckpoint(id);\n    return { memo: classifyMemoRow({ ...row, id, source: \"hosted\", edit, projectFile, generationCheckpoint }) };\n  }\n  const { offset, limit, query, status } = pagination(url);\n  const generatedOnly = url.searchParams.get(\"view\") === \"generated\";\n",
++          "after": "    const edit = id.startsWith(\"legacy:\") ? { editable: false } : await memoEditState(id, String(row.output_text || \"\"), String(row.status));\n    const projectFile = id.startsWith(\"legacy:\") ? null : await memoProjectFile(id, Number(url.searchParams.get(\"historyOffset\") || 0));\n    const generationCheckpoint = id.startsWith(\"legacy:\") ? null : await readMemoCheckpoint(id);\n    const sourceDiagnostic = id.startsWith(\"legacy:\") ? null : await readMemoSourceDiagnostic(id);\n    return { memo: classifyMemoRow({ ...row, id, source: \"hosted\", edit, projectFile, generationCheckpoint, sourceDiagnostic }) };\n  }\n  const { offset, limit, query, status } = pagination(url);\n  const generatedOnly = url.searchParams.get(\"view\") === \"generated\";\n",
++          "count": 1
++        }
++      ]
++    },
++    "lib/matter-facts.ts": {
++      "baseSha256": "f81b43dd595fb8caf66156c29cf00bdba9c25f86e84880938dcc491eafd0a1db",
++      "reviewedSha256": "54ec2716ab2753985cff6d37f45a5c8ad6c9b0de4d465d1112f1f6ec6bd65d52",
++      "edits": [
++        {
++          "before": "}\nexport function selectMatterSources<T extends Pick<LegalEvidence,'title'>>(evidence:T[],text:string):T[]{\n const profile=assessMatterFacts(text),s=n(currentMatterText(text)),subject=inspectMatterType(text).caseType;\n return evidence.filter(source=>{\n  const title=n(source.title),labor=/العمل\\s+في\\s+القطاع|العماله\\s+المنزليه|الخدمه\\s+المدنيه|التامين\\s+التكميلي/.test(title);\n  if(subject&&subject!=='عمالي'&&subject!=='إداري'&&labor)return false;\n  if(profile.domain==='property'||profile.domain==='commercial')return !labor;\n",
++          "after": "}\nexport function selectMatterSources<T extends Pick<LegalEvidence,'title'>>(evidence:T[],text:string):T[]{\n const profile=assessMatterFacts(text),s=n(currentMatterText(text)),subject=inspectMatterType(text).caseType;\n const selected=evidence.filter(source=>{\n  const title=n(source.title),labor=/العمل\\s+في\\s+القطاع|العماله\\s+المنزليه|الخدمه\\s+المدنيه|التامين\\s+التكميلي/.test(title);\n  if(subject&&subject!=='عمالي'&&subject!=='إداري'&&labor)return false;\n  if(profile.domain==='property'||profile.domain==='commercial')return !labor;\n",
++          "count": 1
++        },
++        {
++          "before": "  if((profile.domain==='mixed'||!profile.ready)&&labor)return false;\n  return true;\n });\n}\nexport function guardMatterIntake(state:LegalIntakeState,text:string,previous:QuestionMemory,language:string){\n const p=assessMatterFacts(text),lang=language==='en'?'en':language==='ur'?'ur':'ar';\n",
++          "after": "  if((profile.domain==='mixed'||!profile.ready)&&labor)return false;\n  return true;\n });\n // Prioritize, do not ban ancillary enactments or choose a personal-status\n // regime from a person's identity. Stable sort preserves each tier's ranking.\n if(/اسره|احوال\\s+شخصي|حضان|family|personal\\s+status/.test(s)) {\n  const rank=(title:string)=>/احوال\\s+(?:ال)?شخصي|االحوال\\s+الشخصي|محكمه\\s+(?:الاسره|االسره)/.test(n(title))?0:/مرافعات|اثبات|االثبات|تنظيم\\s+الخبره/.test(n(title))?1:2;\n  return selected.slice().sort((a,b)=>rank(a.title)-rank(b.title));\n }\n return selected;\n}\nexport function guardMatterIntake(state:LegalIntakeState,text:string,previous:QuestionMemory,language:string){\n const p=assessMatterFacts(text),lang=language==='en'?'en':language==='ur'?'ur':'ar';\n",
++          "count": 1
++        }
++      ]
++    }
++  }
++}
+diff --git a/specs/127-family-memo-source-diagnostics/spec.md b/specs/127-family-memo-source-diagnostics/spec.md
+new file mode 100644
+index 0000000..c0bf024
+--- /dev/null
++++ b/specs/127-family-memo-source-diagnostics/spec.md
+@@ -0,0 +1,14 @@
++# Family reply intake and source diagnostics
++
++Observed: a family respondent reply can pass routing when its relief merely repeats original claimant demands. Family research can rank unrelated enactments ahead of family sources. Source rejection persists only a generic status, preventing later diagnosis.
++
++## Requirements
++- R1: When a respondent's current relief substantially repeats supplied original family demands without an explicit defensive or independently authorized counterclaim request, stop before model calls with one precise clarification. Never manufacture a defense, change identity, or decide an appeal is pending from historical facts alone.
++- R2: Prefer family enactments and general procedural/evidence sources for an explicitly family matter; retain ancillary sources at lower priority, because a cross-sector issue may be relevant. Do not select a personal-status regime from names or presumed religion.
++- R3: Persist bounded, allowlisted source-rejection reason codes and source counts privately, outside original inputs and court text. Owner read and authenticated management detail may inspect them; public request status must not expose them. Do not approve, send mail, charge, or create a canonical draft.
++- R4: Keep the OCR/citation gate unchanged. New safeguards cannot recover an old text that was never persisted. No real-case regeneration or mutation is part of this engineering release.
++
++## Acceptance
++Synthetic copied family demands are blocked; explicit defense, explicit counterappeal relief and ordinary claimant relief retain their behavior. Family/neutral sources rank first without dropping ancillary candidates. Exact diagnostic metadata survives terminal source rejection, no personal text is accepted, and saved/human-edited output cannot acquire a late rejection record. Existing privacy, source, route, checkpoint and release gates pass.
++
++Limitation: legal source transcription and the current procedural relief in an existing real matter still require documentary verification; no test proves live paid generation or current legal applicability.
+diff --git a/specs/127-family-memo-source-diagnostics/tasks.md b/specs/127-family-memo-source-diagnostics/tasks.md
+new file mode 100644
+index 0000000..8762853
+--- /dev/null
++++ b/specs/127-family-memo-source-diagnostics/tasks.md
+@@ -0,0 +1,9 @@
++# Tasks
++
++- [x] T1 Reproduce copied-relief acceptance and unrelated-source ordering with synthetic regression tests.
++- [x] T2 Add narrowly scoped ownership check and stable family-first ranking; test exceptions and unrelated cases.
++- [x] T3 Persist allowlisted encrypted source diagnostic receipts and expose them only through existing owner/management detail reads; test concurrency, privacy and empty-source behavior.
++- [ ] T4 Add exact reversible scope protection; run targeted and internal release checks, build and review the diff.
++- [ ] T5 Publish the checked release preserving audience, verify deployment, and distinguish code repair from unresolved old-case source/relief verification.
++
++Evidence: the initial five-test regression run failed three assertions (copied relief twice; wrong source ordering) and passed two controls. After correction, 63 targeted route/source/checkpoint tests passed with no skips. Five protected source files restore byte-for-byte to native v273, and injected unrelated edits are rejected. This is software evidence, not approval of any real memo or a live paid-provider test.
+diff --git a/tests/family-memo-diagnostics.test.mjs b/tests/family-memo-diagnostics.test.mjs
+new file mode 100644
+index 0000000..735fc32
+--- /dev/null
++++ b/tests/family-memo-diagnostics.test.mjs
+@@ -0,0 +1,75 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {load} from './template-harness.mjs';
++import {emailHarness} from './fixtures/user-email-harness.mjs';
++import {readFileSync} from 'node:fs';
++const routes=load('../lib/legal-drafting-routes.ts');
++const matter=load('../lib/matter-facts.ts');
++const original='إثبات الحضانة والنفقة وأجرة مسكن الحضانة ومصاريف تأثيثه وأجرة خادمة ومصاريف استقدامها.';
++const input={caseType:'استئناف أسرة',court:'محكمة الاستئناف',partyRole:'مستأنف ضده',clientName:'طرف اختبار اصطناعي',otherParty:'خصم اختبار اصطناعي',facts:'تطالب المستأنفة بالحضانة والنفقة وأجرة المسكن. بيانات اصطناعية لا تتعلق بعميل.',requests:original,originalRequests:original};
++test('copied original family demands cannot silently become respondent relief',()=>{
++ const r=routes.resolveLegalDraftingRoute(input);
++ assert.equal(r.status,'needs_clarification');
++ assert.ok(r.issueCodes.includes('relief_ownership_unclear'));
++ assert.match(r.question,/طلبات الخصم/);
++ assert.equal(input.requests,original);
++});
++test('minor copied-demand wording changes still need relief ownership clarification',()=>{
++ const r=routes.resolveLegalDraftingRoute({...input,requests:original.replace('والنفقة','والحكم بالنفقة')});
++ assert.equal(r.status,'needs_clarification');
++});
++test('explicit respondent defense and express independent counterappeal are not rewritten',()=>{
++ for(const requests of ['رفض استئناف الخصم وتأييد الحكم المستأنف.','أطلب في الاستئناف المقابل الحكم بتعديل النفقة وفق الطلب المحدد.']){
++  const r=routes.resolveLegalDraftingRoute({...input,requests});
++  assert.equal(r.status,'ready');assert.equal(r.role,'respondent');
++ }
++ assert.equal(routes.resolveLegalDraftingRoute({...input,partyRole:'مستأنفة',requests:original}).status,'ready');
++});
++test('copied requests for an expert do not acquire new family restrictions in another subject',()=>{
++ const r=routes.resolveLegalDraftingRoute({...input,caseType:'مدني',partyRole:'مستأنف ضده',requests:'رفض الاستئناف الأصلي وتأييد الحكم.',originalRequests:'ندب خبير.'});
++ assert.equal(r.status,'ready');assert.equal(r.family,'civil');
++});
++test('family and neutral procedural sources rank before ancillary sectors without being discarded',()=>{
++ const titles=['قانون الإفلاس','قانون الإجراءات الجزائية','قانون الأحوال الشخصية','قانون المرافعات','قانون محكمة الأسرة','قانون الإثبات','قانون الأحوال الشخصية الجعفري'];
++ const sources=titles.map((title,index)=>({title,index}));
++ const actual=matter.selectMatterSources(sources,input.facts+' '+input.caseType);
++ assert.deepEqual(Array.from(actual.slice(0,3),s=>s.title),['قانون الأحوال الشخصية','قانون محكمة الأسرة','قانون الأحوال الشخصية الجعفري']);
++ assert.equal(actual.length,sources.length);assert.deepEqual(sources.map(s=>s.title),titles);
++ assert.deepEqual(Array.from(actual.slice(-2),s=>s.title),titles.slice(0,2));
++});
++test('private source diagnostics survive a blocked request without changing original inputs or making a draft',async()=>{
++ const h=emailHarness();try {
++  const ledger=h.load('lib/memo-requests.ts'),api=h.load('lib/memo-source-diagnostic.ts');
++  const original={facts:'PRIVATE-SYNTHETIC-FACT',requests:'طلب اصطناعي فقط'};
++  const id=await ledger.startMemoRequest(original,null,'https://example.test');
++  assert.equal(await api.saveMemoSourceDiagnostic(id,{issues:['no_eligible_evidence','corrupted_statutory_ocr'],candidateCount:6,eligibleCount:0,corruptedCount:4}),true);
++  await ledger.finishMemoRequest(id,'needs_review','','source_review');
++  const row=h.sqlite.prepare('SELECT * FROM management_memo_requests WHERE id=?').get(id);
++  assert.equal(row.input_json,JSON.stringify(original));assert.equal(row.output_text,'');
++  const saved=await api.readMemoSourceDiagnostic(id);
++  assert.deepEqual(saved.issues,['no_eligible_evidence','corrupted_statutory_ocr']);assert.equal(saved.corruptedCount,4);
++  assert.ok(!JSON.stringify(saved).includes(original.facts));assert.equal(h.network.length,0);
++  assert.equal(await api.saveMemoSourceDiagnostic(id,{issues:['missing_source'],candidateCount:1,eligibleCount:0,corruptedCount:0}),false);
++ }finally{h.close();}
++});
++test('source diagnostics reject arbitrary text and cannot overwrite a saved or human-edited request',async()=>{
++ const h=emailHarness();try {
++  const ledger=h.load('lib/memo-requests.ts'),api=h.load('lib/memo-source-diagnostic.ts');
++  const id=await ledger.startMemoRequest({facts:'اصطناعي'},null,'https://example.test');
++  const info={issues:['missing_source'],candidateCount:1,eligibleCount:0,corruptedCount:0};
++  await assert.rejects(api.saveMemoSourceDiagnostic(id,{...info,issues:['PRIVATE-SYNTHETIC-FACT']}));
++  await assert.rejects(api.saveMemoSourceDiagnostic(id,{...info,candidateCount:-1}));
++  h.sqlite.prepare("UPDATE management_memo_requests SET error_code='manual_revision' WHERE id=?").run(id);
++  assert.equal(await api.saveMemoSourceDiagnostic(id,info),false);
++  h.sqlite.prepare("UPDATE management_memo_requests SET output_text='نص محفوظ',error_code='draft_generated' WHERE id=?").run(id);
++  assert.equal(await api.saveMemoSourceDiagnostic(id,info),false);
++  assert.equal(await api.readMemoSourceDiagnostic(id),null);
++ }finally{h.close();}
++});
++test('private source diagnostics are absent from public status and attached only to existing owner and manager reads',()=>{
++ const route=readFileSync(new URL('../app/api/legal/memo/route.ts',import.meta.url),'utf8');
++ const status=route.slice(route.indexOf('export async function GET'),route.indexOf('export async function POST'));
++ assert.doesNotMatch(status,/readMemoSourceDiagnostic|sourceDiagnostic/);
++ for(const file of ['../lib/chat-memo-bridge.ts','../lib/management-data.ts'])assert.match(readFileSync(new URL(file,import.meta.url),'utf8'),/readMemoSourceDiagnostic\(id\)/);
++ assert.ok(route.indexOf('await recordSourceDiagnostic(reasonCodes)')<route.indexOf('await finishMemoRequest(managementRequestId,"needs_review","","source_review")'));
++});
+diff --git a/tests/management-source-connection.test.mjs b/tests/management-source-connection.test.mjs
+index b0154f4..a852db6 100644
+--- a/tests/management-source-connection.test.mjs
++++ b/tests/management-source-connection.test.mjs
+@@ -17,6 +17,7 @@ function harness({authenticated=false}={}){
+   const dependencies={'@/lib/notification-email':{notifyMemoEvent:async()=>{}},'@/db':{getD1:()=>db},'@/lib/gmail':{sendSavedDraft:async()=>{}},'@/lib/management-auth':{digest:async value=>createHash('sha256').update(value).digest('hex'),base64url:value=>Buffer.from(value).toString('base64url'),sealConfig:async value=>JSON.stringify(value),openConfig:async value=>JSON.parse(value)},'@/lib/management-integrations':{SERVICE_ORIGIN:'https://sabeq-legal-public.centrino.chatgpt.site'},'@/lib/request-security':{RequestError:class extends Error{}}};
+   dependencies['cloudflare:workers']={};
+   Object.defineProperty(dependencies,'@/lib/memo-pipeline-recovery',{get:()=>load('lib/memo-pipeline-recovery.ts')});
++  Object.defineProperty(dependencies,'@/lib/memo-source-diagnostic',{get:()=>load('lib/memo-source-diagnostic.ts')});
+   function load(file){const exports={};vm.runInNewContext(ts.transpileModule(readFileSync(new URL(file,root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:name=>{if(name==='@/lib/document-classification')return load('lib/document-classification.ts');if(name==='@/lib/memo-project')return load('lib/memo-project.ts');if(name==='@/lib/management-data')return load('lib/management-data.ts');if(name==='@/lib/management-memo-revisions')return load('lib/management-memo-revisions.ts');if(!dependencies[name])throw Error('Unexpected test dependency: '+name);return dependencies[name];},crypto:webcrypto,TextEncoder,URL,URLSearchParams,AbortSignal,Request,Response,Headers,fetch:async url=>authenticated&&String(url)==='https://tuhxdirrffnxtosqaoiq.supabase.co/functions/v1/admin-verify'?Response.json({valid:true,role:'admin',must_change_password:false}):new Response('Not found',{status:404})});return exports;}
+   return{sqlite,load,close:()=>sqlite.close()};
+ }
+diff --git a/tests/meta-pipeline-route.test.mjs b/tests/meta-pipeline-route.test.mjs
+index 33317a8..08409fe 100644
+--- a/tests/meta-pipeline-route.test.mjs
++++ b/tests/meta-pipeline-route.test.mjs
+@@ -17,7 +17,7 @@ const strongGrounds=(prefix='')=>`${prefix}\n1- الدفع الاختباري ف
+ ويطبق النص الاصطناعي المرتبط بالمصدر على المسألة في حدود الاختبار البرمجي وحده، من غير اعتباره قانوناً حقيقياً أو نقله إلى قضية فعلية، وتبقى أي نتيجة قانونية مرهونة بمصدر رسمي تمت مراجعته فعلاً 【م1】`;
+ const original={facts:input.facts,grounds:strongGrounds(),requests:input.requests,factualNotes:[],legalResearchNotes:'',fields:Object.fromEntries(Object.keys(pleading.pleadingFields).map(k=>[k,'']))};
+ function pipeline(review,runtime={},fixture={}){
+- const events=[],stages=[],saved=[],checkpoints=[];let completed=0,primaryInput='';
++ const events=[],stages=[],saved=[],checkpoints=[],diagnostics=[];let completed=0,primaryInput='';
+  class MetaError extends Error{constructor(code){super(code);this.code=code;}}
+  const security=load('../lib/request-security.ts',{'@/db':{}});
+  const reasoning={caseReasoningInstructions:'تعليمات اختبار',caseResearchQueries:()=>[],approvedCaseFacts:()=>input.facts,buildCheckedCasePlan:async()=>({issues:[],missingFacts:[],researchGaps:[]}),applyCheckedJudgmentMatches:e=>e,CasePlanValidationError:class extends Error{},caseAuditRequestForContent:()=>({schema:{}}),parseGroundedCaseAudit:()=>{if(fixture.auditMalformed)throw Error('synthetic malformed audit');return {ok:true,complete:true};},reviewCaseContent:()=>({ok:true}),caseQualitySummary:()=>({status:'review_required'})};
+@@ -37,17 +37,24 @@ function pipeline(review,runtime={},fixture={}){
+   '@/lib/memo-requests':{startMemoRequest:async data=> {assert.equal(data.documentKind,input.documentKind);assert.equal(data.facts,input.facts);assert.equal(data.requests,input.requests);return 'synthetic-route-request';},finishMemoRequest:async(...args)=>{saved.push(args);return !(fixture.rejectSave&&args[2]);}},
+   '@/lib/memo-pipeline-recovery':{markMemoStage:async()=>{},saveMemoCheckpoint:async(id,data)=>{checkpoints.push({id,...data});events.push('checkpoint');if(fixture.checkpointFailure)throw Error('synthetic checkpoint failure');return true;}},
+   '@/lib/memo-secondary-session':load('../lib/memo-secondary-session.ts'),
++  '@/lib/memo-source-diagnostic':{saveMemoSourceDiagnostic:async(id,info)=>{diagnostics.push({id,...info});return !fixture.rejectDiagnostic;}},
+   '@/lib/sadad-payments':{reserveMemoPayment:async()=>({}),releaseMemoPayment:async()=>{},completeMemoPayment:async()=>completed++},
+   '@/lib/openai':{deriveLegalResearchPlan:async(_i,_s,provider)=>{assert.equal(provider,'openai');return{searchQueries:[],legalIssues:[]};},generateText:async options=>{events.push('openai');if(fixture.primaryFailure)throw Error('synthetic primary failure');const stage=options.instructions.includes('أنت مراجع مستقل لا الكاتب')?'audit':options.instructions.includes('أصلح المذكرة كاملة')?'revise':'write';stages.push(stage);if(stage==='audit'&&fixture.auditFailure)throw Error('synthetic audit failure');assert.equal(options.primaryProvider,'openai');primaryInput ||= options.input;return JSON.stringify({...original,...(fixture.inventedCitation?{grounds:'المادة 99 من القانون رقم 98765 لسنة 2000 【م1】'}:{})});},openAIErrorResponse:()=>null},
+   '@/lib/meta-memo-review':{MetaMemoReviewError:MetaError,sequentialMemoRevision:'test-sequential',reviewMetaMemo:async data=>{events.push('meta');stages.push('meta');assert.equal(data.primaryInput,primaryInput);assert.equal(data.openaiDraft.facts,original.facts);return {content:await review(data,MetaError),model:'synthetic-meta'};}},
+  },baselineSource);
+- return {events,stages,saved,checkpoints,get completed(){return completed;},async run(){const response=await api.POST(new Request('https://sabeq.example/api/legal/memo',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://sabeq.example'},body:JSON.stringify(input)}));return {status:response.status,body:await response.json()};}};
++ return {events,stages,saved,checkpoints,diagnostics,get completed(){return completed;},async run(){const response=await api.POST(new Request('https://sabeq.example/api/legal/memo',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://sabeq.example'},body:JSON.stringify(input)}));return {status:response.status,body:await response.json()};}};
+ }
+ test('lack of eligible sources never drafts, charges, or publishes a substitute',async()=>{
+  const p=pipeline(async()=>{throw Error('unexpected review');},{},{noSources:true});
+  const result=await p.run();assert.equal(result.status,422);assert.equal(result.body.stage,'source_review');
+  assert.deepEqual(result.body.issues,['no_eligible_evidence']);assert.equal(result.body.memo,undefined);
+  assert.equal(p.completed,0);assert.deepEqual(p.events,[]);assert.equal(p.saved.at(-1)[3],'source_review');
++ assert.deepEqual(JSON.parse(JSON.stringify(p.diagnostics)),[{id:'synthetic-route-request',issues:['no_eligible_evidence'],candidateCount:0,eligibleCount:0,corruptedCount:0}]);
++});
++test('a failed diagnostic receipt never reports source review recorded or creates a draft',async()=>{
++ const p=pipeline(async()=>{throw Error('unexpected review');},{},{noSources:true,rejectDiagnostic:true});
++ const result=await p.run();assert.equal(result.status,409);assert.equal(result.body.memo,undefined);assert.equal(result.body.reviewDraftSaved,undefined);
++ assert.equal(p.completed,0);assert.equal(p.checkpoints.length,0);assert.ok(p.saved.every(row=>!row[2]));
+ });
+ test('an atomic save rejected by the ledger cannot return a success or complete payment',async()=>{
+  const p=pipeline(async data=>data.openaiDraft,{},{rejectSave:true});
+diff --git a/tests/template-harness.mjs b/tests/template-harness.mjs
+index f52f995..f9d7dc1 100644
+--- a/tests/template-harness.mjs
++++ b/tests/template-harness.mjs
+@@ -5,6 +5,8 @@ import vm from 'node:vm';
+ import ts from 'typescript';
+ import { spawnSync } from 'node:child_process';
+ export function load(path,deps={},sourceOverride) {
++ if(path.endsWith('/memo/route.ts'))deps={'@/lib/memo-source-diagnostic':{saveMemoSourceDiagnostic:async()=>true},...deps};
++ if(path.endsWith('/chat-memo-bridge.ts'))deps={'./memo-source-diagnostic':{readMemoSourceDiagnostic:async()=>null},...deps};
+  if(path.endsWith('/memo/route.ts'))deps={'@/lib/memo-secondary-session':load('../lib/memo-secondary-session.ts'),'@/lib/memo-pipeline-recovery':{markMemoStage:async()=>{},saveMemoCheckpoint:async()=>true},...deps};
+  const exports={};const source=sourceOverride??readFileSync(new URL(path,import.meta.url),'utf8');
+  const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
