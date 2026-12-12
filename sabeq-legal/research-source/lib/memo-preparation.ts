@@ -2,13 +2,18 @@ import { inferProceduralPosition } from "./procedural-position";
 import { resolveLegalDraftingRoute, legalRouteSummary } from "./legal-drafting-routes";
 
 export const availableEvidenceMode = "available_evidence";
+// Match the 30,000-character memo story input limit.
+export const MAX_MEMO_FACTS_CHARS = 30_000;
 const required = { caseType: "نوع القضية", court: "المحكمة", clientName: "اسم مقدم المذكرة", otherParty: "اسم الطرف الآخر", partyRole: "الصفة", requests: "الطلبات" };
 const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
 const present = (value: unknown) => text(value) && !/^\[.*غير (?:مذكور|مذكورة|واردة)/.test(text(value));
 
 export function preparationContext(raw: Record<string, unknown>) {
   // Assistant replies and summaries are never evidence for a missing identity.
-  return [raw.facts, raw.requests, raw.allParties, raw.caseStory, raw.documentContext].map(text).filter(Boolean).join("\n\n").slice(0, 30000);
+  const story = (text(raw.caseStory) || text(raw.facts)).slice(0, MAX_MEMO_FACTS_CHARS);
+  // Repeated summaries must not cut off the narrative's last details.
+  const supporting = [...new Set([raw.requests, raw.documentContext, raw.allParties, raw.facts].map(text).filter(value => value && !story.includes(value)))];
+  return [story, supporting.join("\n\n").slice(0, 16_000)].filter(Boolean).join("\n\n");
 }
 export function prepareMemoDraft(raw: Record<string, unknown>, extracted: Record<string, unknown> = {}) {
   const input: Record<string, unknown> = { ...raw };

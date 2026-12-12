@@ -20,7 +20,7 @@ import { PrivacyLink } from "./privacy-notice";
 import GroupPostsStrip from "./group-posts-strip";
 import TeamCarousel from "./team-carousel";
 import MemoVoiceInput from "./memo-voice-input";
-import { memoStoryText } from "@/lib/memo-dictation";
+import { MAX_MEMO_STORY_CHARS, MEMO_REVIEW_REQUESTS_CHARS, memoStoryText, understandMemoStory } from "@/lib/memo-dictation";
 import MemoPaymentDialog from "./memo-payment-dialog";
 import MemoContactFields from "./memo-contact-fields";
 import { readMemoContact, memoContactCopy } from "@/lib/memo-contact";
@@ -1156,6 +1156,7 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
   const [archiving, setArchiving] = useState(false);
   const [voiceEntryBusy, setVoiceEntryBusy] = useState(false);
   const [storyBusy, setStoryBusy] = useState(false);
+  const [longStoryReview, setLongStoryReview] = useState<string[] | null>(null);
   const [voiceFormVersion, setVoiceFormVersion] = useState(0);
   const memoFormRef = useRef<HTMLFormElement | null>(null);
   useEffect(() => { memoFormRef.current?.closest(".modal")?.scrollTo({ top: 0 }); }, [step]);
@@ -1192,7 +1193,7 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
     setAnalysisStatus("idle"); setAnalysisNotice(""); setAnalysisWarnings([]);
     setMemoAnalysis(null); setMemoQuality(null); setMemoDocument(null); setMemo("");
     setMemoApproved(false); setMemoFailure(null); setMemoError(""); setResultNotice(null);
-    setStatus("idle"); setStoryBusy(false); setVoiceEntryBusy(false);
+    setStatus("idle"); setStoryBusy(false); setVoiceEntryBusy(false); setLongStoryReview(null);
     if (documentInputRef.current) documentInputRef.current.value = "";
   }
   useEffect(() => {
@@ -1423,7 +1424,16 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
     }
     setMemoData(current => ({ ...mergeMemoCasePatch(current, patch), facts: patch.facts || "", requests: patch.requests || "", caseStory: story }));
     lastUnderstoodStory.current = story;
+    setLongStoryReview(null);
     setMemoApproved(false); setStatus("idle"); setMemoError("");
+  }
+
+  function applyManualCaseFields(facts: string, requests: string, story: string) {
+    setFacts(facts); setRequests(requests);
+    setMemoData(current => ({ ...current, facts, requests, caseStory: story }));
+    lastUnderstoodStory.current = story;
+    setLongStoryReview(null);
+    setMemoApproved(false); setStatus("idle"); setMemoError(""); setMemoFailure(null);
   }
 
   async function analyzeDocuments() {
@@ -1581,6 +1591,29 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
     setStatus("idle"); setMemoError(""); setMemoFailure(null);
     try {
     const stepData = Object.fromEntries(Array.from(new FormData(event.currentTarget).entries(), ([key, value]) => [key, String(value)]));
+    const story = stepData.caseStory?.trim() || memoData.caseStory || memoStoryText(facts, requests);
+    const needsBatches = story.length > MAX_MEMO_STORY_CHARS &&
+      (story !== lastUnderstoodStory.current || facts.length > MAX_MEMO_STORY_CHARS || requests.length > MEMO_REVIEW_REQUESTS_CHARS || !facts.trim());
+    if ((step === 0 || assistantReview) && needsBatches) {
+      const controller = new AbortController();
+      storyRequest.current = controller; setStoryBusy(true);
+      try {
+        const result = await understandMemoStory((path, init) => memoFetch(path, token, init), story, language, controller.signal);
+        if (controller.signal.aborted || !generationMounted.current) return;
+        if (!result.fields.facts) throw new Error("MEMO_STORY_UNAVAILABLE");
+        // Never replace a separately entered usable request with model text.
+        if (story === lastUnderstoodStory.current && requests.trim() && requests.length <= MEMO_REVIEW_REQUESTS_CHARS) result.fields.requests = requests;
+        applyCaseStory(result.fields, result.text);
+        setLongStoryReview(result.warnings);
+      } catch (error) {
+        if (!controller.signal.aborted) reportSubmissionFailure(error, "preparation");
+      } finally {
+        if (storyRequest.current === controller) storyRequest.current = null;
+        setStoryBusy(false);
+      }
+      // A freshly analyzed description must be reviewed before continuing.
+      return;
+    }
     if (step === 2 || assistantReview) {
       const contact = readMemoContact({ ...memoData, ...stepData, informationConfirmed: memoApproved });
       if (!contact.ok) {
@@ -1599,7 +1632,6 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
       nextRequests = nextRequests.trim() ? nextRequests : extracted.requests || "";
     }
     if (step === 0 || assistantReview) {
-      const story = stepData.caseStory?.trim() || memoStoryText(nextFacts, nextRequests);
       // The preparation endpoint extracts missing fields once. Keep the
       // visitor's words when extraction is unavailable rather than blocking.
       if (story && story !== lastUnderstoodStory.current) nextFacts = story;
@@ -1619,7 +1651,7 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
     const analysisData = analysisStatus === "success" && step === 0 && hasNewAnalysis
       ? Object.fromEntries(Object.entries({ ...analysisFields, allParties, facts, requests }).filter(([, value]) => typeof value === "string" && value.trim().length > 0))
       : {};
-    const recognised = recogniseMemoProcedure(importMemoDraft({ ...memoData, ...analysisData, ...stepData, facts: nextFacts, requests: nextRequests,
+    const recognised = recogniseMemoProcedure(importMemoDraft({ ...memoData, ...analysisData, ...stepData, caseStory: story, facts: nextFacts, requests: nextRequests,
       ...(Object.keys(documentData).length ? { documentContext: JSON.stringify(documentData) } : {}),
     }, { memoPrefill: documentData }), automaticProcedure.current);
     let nextData = recognised.fields;
@@ -1632,12 +1664,15 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
     storyRequest.current = preparationController; setStoryBusy(true); setMemoError("");
     try {
       nextData = await submissionSession.current.prepare(nextData, async () => {
+        const { caseStory: narrative, ...preparedFields } = nextData;
         const response = await memoFetch("/api/legal/prepare-memo", token, {
           method: "POST", headers: { "Content-Type": "application/json" },
           signal: AbortSignal.any([preparationController.signal, AbortSignal.timeout(75000)]),
-          body: JSON.stringify({ ...nextData, interfaceLanguage: language }),
+          body: JSON.stringify({ ...preparedFields, ...(narrative && narrative.length <= MAX_MEMO_STORY_CHARS ? { caseStory: narrative } : {}), interfaceLanguage: language }),
         });
-        return readMemoServiceJson<{ input?: Record<string, string>; error?: string }>(response, "preparation");
+        const prepared = await readMemoServiceJson<{ input?: Record<string, string>; error?: string }>(response, "preparation");
+        if (prepared.input && narrative) prepared.input.caseStory = narrative;
+        return prepared;
       }, step === 2);
       if (preparationController.signal.aborted || !generationMounted.current) return;
       const reviewedRole = retainExplicitAppealRole(nextData, nextFacts, step);
@@ -1766,11 +1801,15 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
       {step > 0 && <ProceduralPositionView position={recognisedPosition} language={language} />}
       <form ref={memoFormRef} key={voiceFormVersion} noValidate onSubmit={submit} onChange={event => { if ((event.target as HTMLElement).getAttribute("name") && (event.target as HTMLElement).getAttribute("name") !== "informationConfirmed") setMemoApproved(false); }}>
         <div className="step-content">
+          {longStoryReview && <div className="form-notice" role="status">
+            <p>{language === "ar" ? "تم تحليل الوصف على دفعات. راجع الوقائع والطلبات المستخرجة قبل المتابعة؛ النص الكامل باقٍ في خانة الوصف." : language === "en" ? "The narrative was analyzed in batches. Review the extracted facts and requests before continuing; the original is still in the editor." : "تفصیل کا قسطوں میں جائزہ لیا گیا۔ آگے بڑھنے سے پہلے اخذ کردہ حقائق اور مطالبات دیکھیں؛ اصل متن خانے میں موجود ہے۔"}</p>
+            {longStoryReview.map(warning => <p key={warning}>{warning}</p>)}
+          </div>}
           {(step === 0 || assistantReview) && <>
             {assistantReview && facts.trim() && requests.trim() && <dl className="memo-handoff-details"><div><dt>{t.facts}</dt><dd>{facts}</dd></div><div><dt>{t.requests}</dt><dd>{requests}</dd></div></dl>}
             <details open={assistantReview && facts.trim() && requests.trim() ? undefined : true}>
               <summary>{language === "ar" ? "تعديل الوقائع والطلبات" : language === "en" ? "Edit facts and requests" : "حقائق اور مطالبات میں ترمیم"}</summary>
-              <MemoVoiceInput language={language} active={active} disabled={!active || storyBusy || status === "loading" || analysisStatus === "loading"} initialText={memoData.caseStory || memoStoryText(facts, requests)} facts={facts} requests={requests} onBusy={setVoiceEntryBusy} request={(path, init) => memoFetch(path, token, init)} apply={applyCaseStory} />
+              <MemoVoiceInput language={language} active={active} disabled={!active || storyBusy || status === "loading" || analysisStatus === "loading"} initialText={memoData.caseStory || memoStoryText(facts, requests)} facts={facts} requests={requests} onBusy={setVoiceEntryBusy} request={(path, init) => memoFetch(path, token, init)} apply={applyCaseStory} applyManual={applyManualCaseFields} />
             </details>
           </>}
           {step === 0 && (
@@ -1784,7 +1823,7 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
                 onDrop={(event) => {
                   event.preventDefault();
                   setDragActive(false);
-                  addDocuments(Array.from(event.dataTransfer.files));
+                  if (!storyBusy && !voiceEntryBusy && analysisStatus !== "loading") addDocuments(Array.from(event.dataTransfer.files));
                 }}
               >
                 <input
@@ -1792,7 +1831,7 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
                   ref={documentInputRef}
                   type="file"
                   multiple
-                  disabled={analysisStatus === "loading"}
+                  disabled={storyBusy || voiceEntryBusy || analysisStatus === "loading"}
                   accept=".pdf,.docx,.txt,.rtf,.jpg,.jpeg,.png,.webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/rtf,image/jpeg,image/png,image/webp"
                   onChange={(event) => addDocuments(Array.from(event.target.files || []))}
                 />
@@ -1814,7 +1853,7 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
               )}
 
               <div className="analysis-controls">
-                <button type="button" className="button button-primary" onClick={analyzeDocuments} disabled={!documents.length || analysisStatus === "loading"}>
+                <button type="button" className="button button-primary" onClick={analyzeDocuments} disabled={!documents.length || storyBusy || voiceEntryBusy || analysisStatus === "loading"}>
                   {analysisStatus === "loading" ? <><Sparkles size={17} />{ui.analyzing}</> : <><Search size={17} />{ui.analyze}</>}
                 </button>
 

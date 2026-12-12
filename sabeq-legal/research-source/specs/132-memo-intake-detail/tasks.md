@@ -1,0 +1,3 @@
+- [x] Prove and fix loss of the narrative tail in preparation and rejection of supported-length facts.
+- [x] Preserve the user's narrative during analysis and improve the extraction instructions, with synthetic regression coverage.
+- [ ] Verify model extraction quality in staging before production release.

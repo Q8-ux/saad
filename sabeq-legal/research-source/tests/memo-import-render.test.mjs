@@ -38,6 +38,43 @@ test('optional editing retains English and Urdu labels',()=>{
  assert.match(render(state,'en'),/<details><summary>Edit facts and requests<\/summary>/);
  assert.match(render(state,'ur'),/<details><summary>حقائق اور مطالبات میں ترمیم<\/summary>/);
 });
+test('manual editing keeps unanalysed input on cancel and applies separate fields offline', () => {
+ const state = [];
+ let cursor = 0;
+ const react = {
+  useState(initial) { const index = cursor++; if (!(index in state)) state[index] = initial; return [state[index], value => { state[index] = value; }]; },
+  useEffect() {},
+  useRef(initial) { return { current: initial }; },
+ };
+ const ManualInput = load('../app/memo-voice-input.tsx', {react, '@/lib/legal-voice':{MAX_AUDIO_BYTES:12000000}, '@/lib/memo-dictation':dictation, '@/lib/interface-language':localization}).default;
+ const applied = [];
+ const props = {language:'ar', disabled:false, initialText:'قصة اصطناعية', facts:'وقائع سابقة', requests:'طلب سابق', onBusy(){}, request(){assert.fail('AI request');}, apply(){assert.fail('automatic apply');}, applyManual(...values){applied.push(values);}};
+ const walk = node => node?.props ? [node, ...React.Children.toArray(node.props.children).flatMap(walk)] : [];
+ const renderInput = () => {cursor = 0; return walk(ManualInput(props));};
+ const button = (tree, label) => tree.find(node => node.type === 'button' && node.props.children === label);
+ const field = (tree, id) => tree.find(node => node.props.id === id);
+ const input = value => ({target:{value}});
+ assert.equal(field(renderInput(), 'memo-case-story').props.maxLength, undefined);
+ field(renderInput(), 'memo-case-story').props.onChange(input('وقائع محدثة لم تجرِ معالجتها'));
+ button(renderInput(), 'تعديل يدوي').props.onClick();
+ assert.equal(field(renderInput(), 'memo-manual-facts').props.value, 'وقائع محدثة لم تجرِ معالجتها');
+ assert.equal(field(renderInput(), 'memo-manual-requests').props.value, 'طلب سابق');
+ field(renderInput(), 'memo-manual-facts').props.onChange(input('تحرير لن يحفظ'));
+ button(renderInput(), 'إلغاء').props.onClick();
+ assert.equal(field(renderInput(), 'memo-case-story').props.value, 'وقائع محدثة لم تجرِ معالجتها');
+ button(renderInput(), 'تعديل يدوي').props.onClick();
+ field(renderInput(), 'memo-manual-requests').props.onChange(input(''));
+ assert.equal(button(renderInput(), 'حفظ التعديل').props.disabled, true);
+ field(renderInput(), 'memo-manual-requests').props.onChange(input('طلب جديد'));
+ button(renderInput(), 'حفظ التعديل').props.onClick();
+ assert.deepEqual(applied, [['وقائع محدثة لم تجرِ معالجتها', 'طلب جديد', 'وقائع محدثة لم تجرِ معالجتها\n\nطلب جديد']]);
+ button(renderInput(), 'تعديل يدوي').props.onClick();
+ const longFacts = 'وقائع عربية اصطناعية '.repeat(2600)+'آخر سطر';
+ field(renderInput(), 'memo-manual-facts').props.onChange(input(longFacts));
+ assert.equal(button(renderInput(), 'حفظ التعديل').props.disabled, false);
+ button(renderInput(), 'حفظ التعديل').props.onClick();
+ assert.equal(applied.at(-1)[0], longFacts);
+});
 test('the existing review shows the civil expert route and preserves the supplied draft',()=>{
  const html=render({...state,memoPrefill:{...state.memoPrefill,requests:'ندب خبير لفحص الحسابات الاصطناعية.'}});
  assert.match(html,/مسار الصياغة/);assert.match(html,/المدني — ندب خبير/);assert.match(html,/وقائع اصطناعية سبق ذكرها في المحادثة/);
