@@ -10,6 +10,7 @@ on:
 permissions:
   contents: read
   actions: read
+  deployments: read
   pages: write
   id-token: write
 concurrency:
@@ -43,7 +44,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python saad-script-studio/deployment/preserve.py
       - uses: actions/upload-pages-artifact@v3
+        id: pages-artifact
         with: {path: _site, retention-days: 30}
       - name: Deploy
         id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/github-script@v7
+        env:
+          PAGES_ARTIFACT_ID: ${{ steps.pages-artifact.outputs.artifact-id }}
+        with:
+          script: |
+            const deployPages = require('./.github/scripts/pages-deployment.cjs');
+            await deployPages({github,context,core,artifactId:process.env.PAGES_ARTIFACT_ID});

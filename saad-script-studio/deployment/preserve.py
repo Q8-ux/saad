@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import tarfile
 import time
@@ -46,17 +47,30 @@ def request(url, token, binary=False):
     return data if binary else json.loads(data)
 
 def prior_artifact(token):
-    url = f'https://api.github.com/repos/{REPO}/actions/runs?status=success&branch=main&per_page=60'
-    runs = request(url, token).get('workflow_runs', [])
-    runs.sort(key=lambda run: run.get('updated_at', ''), reverse=True)
-    for run in runs:
-        artifacts = request(f'https://api.github.com/repos/{REPO}/actions/runs/{run["id"]}/artifacts?per_page=100', token)
-        for artifact in artifacts.get('artifacts', []):
-            if artifact.get('name') == 'github-pages' and not artifact.get('expired'):
-                data = request(artifact['archive_download_url'], token, binary=True)
-                print(f'Restored successful Pages artifact from run {run["id"]}.')
-                return data
-    raise RuntimeError('No successful Pages artifact found. Refusing to replace existing sites.')
+    base = f'https://api.github.com/repos/{REPO}'
+    deployments = request(f'{base}/deployments?environment=github-pages&per_page=30', token)
+    for deployment in deployments:
+        statuses = request(f'{base}/deployments/{int(deployment["id"])}/statuses', token)
+        if not statuses or statuses[0].get('state') != 'success':
+            continue
+        log_url = statuses[0].get('log_url') or ''
+        match = re.fullmatch(rf'https://github\.com/{re.escape(REPO)}/actions/runs/(\d+)(?:/job/\d+)?/?', log_url, re.IGNORECASE)
+        if not match:
+            raise RuntimeError('Cannot identify the active Pages workflow run.')
+        run_id = int(match[1])
+        run = request(f'{base}/actions/runs/{run_id}', token)
+        if run.get('head_branch') != 'main' or run.get('head_sha') != deployment.get('sha') or run.get('conclusion') != 'success':
+            raise RuntimeError('Active Pages deployment does not match a successful main workflow.')
+        artifacts = request(f'{base}/actions/runs/{run_id}/artifacts?per_page=100', token)
+        matches = [a for a in artifacts.get('artifacts', [])
+                   if a.get('name') == 'github-pages' and not a.get('expired')]
+        if len(matches) != 1:
+            raise RuntimeError('Active Pages artifact is missing or ambiguous; refusing to publish.')
+        artifact_id = int(matches[0]['id'])
+        data = request(f'{base}/actions/artifacts/{artifact_id}/zip', token, binary=True)
+        print(f'Restored active Pages deployment {deployment["id"]}, run {run_id}, artifact {artifact_id}.')
+        return data
+    raise RuntimeError('No active successful Pages deployment found. Refusing to replace existing sites.')
 
 def restore(data, destination):
     if destination.exists():
