@@ -68,10 +68,13 @@ jobs:
           python kuwait-fiqh/deployment/publish.py
       - uses: actions/upload-pages-artifact@v3
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: _site
           retention-days: 30
       - uses: actions/deploy-pages@v4
         id: deploy
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
       - name: Verify deployed release
         run: |
           python - <<'PY'
