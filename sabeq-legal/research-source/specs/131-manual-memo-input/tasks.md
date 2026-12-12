@@ -1,0 +1,3 @@
+- [x] Add labelled manual fields and explicit apply/cancel actions to the current memo intake.
+- [x] Verify that applying the fields does not call automatic analysis and that cancelling retains the previous narrative (memo-import-render: 7 passing checks).
+- [ ] Verify and publish the client bundle through the normal release workflow.
