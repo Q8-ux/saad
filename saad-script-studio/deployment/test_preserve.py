@@ -4,6 +4,7 @@ from pathlib import Path
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 import urllib.request
 import zipfile
 
@@ -25,6 +26,28 @@ def fixture(files):
     return output.getvalue()
 
 class PreservationTest(unittest.TestCase):
+    def test_latest_successful_deployment_uses_exact_run_artifact(self):
+        base = 'https://api.github.com/repos/Q8-ux/saad'
+        responses = {
+            f'{base}/deployments?environment=github-pages&per_page=30': [{'id': 5, 'sha': 'bad'}, {'id': 4, 'sha': 'good'}],
+            f'{base}/deployments/5/statuses': [{'state': 'failure'}],
+            f'{base}/deployments/4/statuses': [{'state': 'success', 'log_url': 'https://github.com/Q8-ux/saad/actions/runs/30/job/99'}],
+            f'{base}/actions/runs/30': {'head_branch': 'main', 'head_sha': 'good', 'conclusion': 'success'},
+            f'{base}/actions/runs/30/artifacts?per_page=100': {'artifacts': [{'name': 'github-pages', 'id': 17, 'expired': False}]},
+            f'{base}/actions/artifacts/17/zip': b'exact active snapshot',
+        }
+        def fetch(url, token, binary=False):
+            return responses[url]
+        with patch.object(preserve, 'request', side_effect=fetch) as request:
+            self.assertEqual(preserve.prior_artifact('fixture'), b'exact active snapshot')
+            request.assert_called_with(f'{base}/actions/artifacts/17/zip', 'fixture', binary=True)
+            responses[f'{base}/actions/runs/30/artifacts?per_page=100']['artifacts'].append({'name': 'github-pages', 'id': 18, 'expired': False})
+            with self.assertRaisesRegex(RuntimeError, 'missing or ambiguous'):
+                preserve.prior_artifact('fixture')
+            responses[f'{base}/actions/runs/30']['head_sha'] = 'wrong'
+            with self.assertRaisesRegex(RuntimeError, 'does not match'):
+                preserve.prior_artifact('fixture')
+
     def test_authentication_is_not_forwarded_to_artifact_storage(self):
         req = urllib.request.Request('https://api.github.com/repos/a/b/actions/artifacts/1/zip', headers={'Authorization':'Bearer fake-test-token'})
         redirected = preserve.SafeRedirect().redirect_request(req, None, 302, 'Found', {}, 'https://example.blob.core.windows.net/artifact?sig=signed')
