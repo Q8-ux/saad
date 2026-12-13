@@ -95,13 +95,13 @@ export function memoConversationGaps(state: IntakeForMemo, language = "ar"): Mem
   return memoIntakeGaps(state, language).filter(gap => essential.has(gap.key));
 }
 export function canPrepareMemoHandoff(state: IntakeForMemo, messages: ConversationMessage[]) {
-  return messages.some(message => message.role === "user" && message.content.trim().length >= 2) && conversationTranscript(messages).length <= 30000;
+  return messages.some(message => message.role === "user" && message.content.trim().length >= 2);
 }
 export function canOfferMemoHandoff(state: IntakeForMemo, messages?: ConversationMessage[]) {
-  return state.readyForMemo === true && !memoIntakeGaps(state).length && (!messages || conversationTranscript(messages).length <= 30000);
+  return state.readyForMemo === true && !memoIntakeGaps(state).length;
 }
 export function isCompleteMemoHandoff(data?: MemoPrefill | null) {
-  if (!data || data.handoffReady !== "review" || data.handoffIssues !== "[]" || (data.conversationTranscript?.length || 0) > 30000) return false;
+  if (!data || data.handoffReady !== "review" || data.handoffIssues !== "[]") return false;
   let dates: Array<{ label: string; date: string }> = [];
   try { const parsed = JSON.parse(data.importantDates || "[]"); if (Array.isArray(parsed) && parsed.every(item => item && typeof item.label === "string" && typeof item.date === "string")) dates = parsed; else return false; } catch { return false; }
   return !memoIntakeGaps({ memoPrefill: data, caseStage: data.caseStage, courtCircuit: data.courtCircuit, orientation: { track: data.caseTrack, judgment: data.judgmentStatus }, importantDates: dates }).length;
