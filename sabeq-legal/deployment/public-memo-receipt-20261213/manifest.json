@@ -1,0 +1,86 @@
+{
+  "feature": "public-memo-receipt",
+  "baseNativeSource": "c35e52dc9dc36c79ad9ad4a7dadee60b0456845d",
+  "nativeSource": "f1fe182d2621bff50416c95975c75a3a1e52d822",
+  "nativeVersion": 280,
+  "publicAsset": "index-BQG7Kj2c.js",
+  "publicAssetSha256": "e26f0ce2f3be6d4568cc921aadd4b8a9748056b66ec53aed8f34279478f2e841",
+  "patchSha256": "99216484bd3a02b45e659aade42acedb53ad64130c8029554be087fe784fadb3",
+  "internalRelease": {
+    "checks": [
+      {
+        "counts": {
+          "cancelled": 0,
+          "fail": 0,
+          "pass": 49,
+          "skipped": 0,
+          "tests": 49,
+          "todo": 0
+        },
+        "durationMs": 4770,
+        "exitCode": 0,
+        "id": "sources",
+        "outputSha256": "e1c633f556151224cdda4f14e575826f331f152fbfc745a736b16d2666c36a5a",
+        "passed": true,
+        "reason": "passed"
+      },
+      {
+        "counts": {
+          "cancelled": 0,
+          "fail": 0,
+          "pass": 390,
+          "skipped": 0,
+          "tests": 390,
+          "todo": 0
+        },
+        "durationMs": 71479,
+        "exitCode": 0,
+        "id": "memo",
+        "outputSha256": "0bc5966c12c063ce0cc178616ffe45c00f35d6961ceeafa510052ece76c7adc4",
+        "passed": true,
+        "reason": "passed"
+      },
+      {
+        "counts": {
+          "cancelled": 0,
+          "fail": 0,
+          "pass": 126,
+          "skipped": 0,
+          "tests": 126,
+          "todo": 0
+        },
+        "durationMs": 130609,
+        "exitCode": 0,
+        "id": "access",
+        "outputSha256": "939b8e90f770f5afb0921db4cba97112bf4dbd37ac484eecaa1a42047d603ee4",
+        "passed": true,
+        "reason": "passed"
+      }
+    ],
+    "engineCommit": "cfb9625147ba20b35f59acbbe804afcb720013d1",
+    "engineVersion": "4.0.2",
+    "profile": "site",
+    "runId": "release-32078a593a8448e7b68a29bf73604d21",
+    "schemaVersion": 1,
+    "sourceFingerprint": "da253324575340b7a5f3b8a586e36c6a304e470789e94aa606cc1f06f19bbb2c",
+    "sourceRevision": "c35e52dc9dc36c79ad9ad4a7dadee60b0456845d",
+    "state": "passed"
+  },
+  "dashboardGroupsPassed": 6,
+  "receiptUnitTestsPassed": 9,
+  "localizedRenderedTestsPassed": 37,
+  "syntheticBrowserScenarios": [
+    "office-202",
+    "generation-202",
+    "lost-office-receipt"
+  ],
+  "syntheticCheckoutOperations": 0,
+  "syntheticOfficeLostReceiptPostCount": 1,
+  "publicTechnicalAlertCount": 0,
+  "baselineTypeDiagnostics": 47,
+  "newTypeDiagnostics": 0,
+  "paidModelTested": false,
+  "livePrivateMemoMutated": false,
+  "providerKeysChanged": false,
+  "providerCreditChanged": false
+}

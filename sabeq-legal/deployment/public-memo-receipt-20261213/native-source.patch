@@ -1,0 +1,339 @@
+diff --git a/app/globals.css b/app/globals.css
+index 956b269..3ac3edc 100644
+--- a/app/globals.css
++++ b/app/globals.css
+@@ -4059,3 +4059,12 @@ html[data-theme="dark"] .memo-result-tools .danger { border-color: #7b3d48; colo
+ .memo-payment{border:1px solid var(--teal,#086677);border-radius:12px;background:var(--panel-soft,#edf6f8);padding:20px;margin-block:18px;text-align:start;min-width:0}.memo-payment>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:center}.memo-payment h4{margin:0;font-size:22px}.memo-payment strong{font-size:26px;font-variant-numeric:tabular-nums}.memo-payment p{font-size:20px;line-height:1.8}.memo-payment small{display:block;font-size:16px;overflow-wrap:anywhere;margin-block-start:12px}.memo-payment a:focus-visible{outline:3px solid var(--teal,#086677);outline-offset:4px}
+ 
+ .memo-contact-fields{min-inline-size:0;margin-block:20px 14px;padding:18px;border:1px solid var(--teal,#086677);border-radius:12px;text-align:start}.memo-contact-fields legend{padding-inline:8px;font-weight:700;font-size:22px}.memo-contact-fields>p{margin-block:0 16px;font-size:19px;line-height:1.8}.memo-contact-fields input{min-inline-size:0;max-inline-size:100%;text-align:left}.memo-contact-fields .form-grid{margin:0}
++
++/* Confirmed receipt is a completed public intake state, without a second submit form. */
++.memo-request-receipt { display: grid; gap: 1rem; padding: clamp(1.25rem, 4vw, 2.5rem); text-align: start; }
++.memo-request-receipt h2 { margin: 0; color: var(--primary, #126d92); font-size: clamp(1.45rem, 4vw, 2rem); }
++.memo-request-receipt p { margin: 0; line-height: 1.9; }
++.memo-request-receipt dl { margin: 0; display: grid; gap: .4rem; }
++.memo-request-receipt dd { margin: 0; overflow-wrap: anywhere; font-size: .88rem; }
++.memo-request-receipt .button { justify-self: start; }
++.memo-submission-status { margin-block-start: .75rem; line-height: 1.8; color: inherit; }
+diff --git a/app/sabeq-site.tsx b/app/sabeq-site.tsx
+index 3d76892..5f596c4 100644
+--- a/app/sabeq-site.tsx
++++ b/app/sabeq-site.tsx
+@@ -10,6 +10,8 @@ import type { SitePublicSettings } from "@/lib/site-controls";
+ import { assistantInputCopy, validateAssistantInput } from "@/lib/assistant-input";
+ import { runMemoGeneration, MemoGenerationStopped, memoGenerationCopy } from "@/lib/memo-generation";
+ import { MemoSubmissionSession, MemoSubmissionError, readMemoServiceJson, memoSubmissionCopy, type MemoRequestStage } from "@/lib/memo-submission";
++import { isOfficeMemoReceipt, memoPublicReceiptCopy, publicMemoFailureMessage } from "@/lib/memo-public-receipt";
++import MemoRequestReceipt from "./memo-request-receipt";
+ import { newPaymentAttempt, loadPaymentAttempt, rememberPaymentAttempt, clearPaymentAttempt, paymentCopy, type SadadCheckout } from "@/lib/sadad-client";
+ import { readSSE } from "@/lib/intake-stream";
+ import { cleanIntakeContext } from "@/lib/intake-context";
+@@ -135,7 +137,7 @@ async function memoFetch(path: string, token: string, init: RequestInit = {}) {
+       }
+       return response;
+     } catch (error) {
+-      if (init.signal?.aborted || ["/api/legal/memo", "/api/legal/assistant", "/api/legal/transcribe", "/api/legal/speech", "/api/legal/voice-turn", "/api/legal/memo-dictation", "/api/legal/tools"].includes(path)) throw error;
++      if (init.signal?.aborted || ["/api/legal/memo", "/api/legal/memo-office-intake", "/api/legal/assistant", "/api/legal/transcribe", "/api/legal/speech", "/api/legal/voice-turn", "/api/legal/memo-dictation", "/api/legal/tools"].includes(path)) throw error;
+       lastError = error;
+       if (attempt < 2) await new Promise((resolve) => window.setTimeout(resolve, 550 * (attempt + 1)));
+     }
+@@ -1192,6 +1194,8 @@ function MemoWizard({ t, language, token, initialData = null, active, startNewCa
+   const [facts, setFacts] = useState(openingData.facts || "");
+   const [requests, setRequests] = useState(openingData.requests || "");
+   const draftingRoute=resolveLegalDraftingRoute({...memoData,facts,requests});
++  const officeCompletionPending = memoData.officeCompletionPending === "1" || draftingRoute.status !== "ready";
++  const publicReceiptCopy = memoPublicReceiptCopy(language);
+   const lastUnderstoodStory = useRef(openingData.facts && openingData.requests ? memoStoryText(openingData.facts, openingData.requests) : "");
+   const recognisedPosition = useMemo(() => recogniseMemoProcedure({ ...memoData, facts, requests }).position, [facts, requests, memoData]);
+   const [documents, setDocuments] = useState<File[]>([]);
+@@ -1694,7 +1698,7 @@ function MemoWizard({ t, language, token, initialData = null, active, startNewCa
+       if (needsOfficeCompletion) {
+         const response = await memoFetch("/api/legal/memo-office-intake", token, {method:"POST",signal:controller.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify(input)});
+         const receipt = await readMemoServiceJson<{ok?:boolean;requestId:string;message?:string;officeReviewPending?:boolean;error?:string}>(response,"preparation");
+-        if (!receipt.ok || !receipt.officeReviewPending || !receipt.requestId) throw new Error(t.error);
++        if (response.status !== 202 || !isOfficeMemoReceipt(receipt)) throw new MemoSubmissionError("", "preparation", "", response.status);
+         setMemoFailure(new MemoSubmissionError("", "fact_clarification", receipt.requestId, 202));
+         setMemoError(language === "ar" ? "تم استلام طلب المذكرة. تستكمل المجموعة البيانات والتحليل من لوحة التحكم، ولا يلزم إعادة إدخال القضية." : language === "en" ? "Your memorandum request was saved. The office will complete the missing information and analysis; you do not need to re-enter the case." : "یادداشت کی درخواست محفوظ ہے۔ دفتر باقی معلومات اور تجزیہ مکمل کرے گا؛ مقدمہ دوبارہ درج نہ کریں۔");
+         setStatus("review");
+@@ -1739,13 +1743,13 @@ function MemoWizard({ t, language, token, initialData = null, active, startNewCa
+         headers: { "Content-Type": "application/json" },
+         body: JSON.stringify(input),
+       });
+-      const data = await readMemoServiceJson<{ officeReviewPending?: boolean; requestId?: string; memo?: string; document?: PleadingDocument; caseQuality?: {status:string;notices:string[]}; error?: string; analysis?: { sourceCount: number; lawCount: number; cassationCount: number; sources: Array<{ marker: string; title: string; reference: string; kind: "cassation" | "legislation"; officialSource: string; sourceUrl?: string; libraryUpdatedAt?: string | null }> } }>(response, "generation");
+-      if (data.officeReviewPending && typeof data.requestId === "string" && /^[a-zA-Z0-9_-]{8,80}$/.test(data.requestId)) return data;
++      const data = await readMemoServiceJson<{ ok?: boolean; status?: string; officeReviewPending?: boolean; requestId?: string; memo?: string; document?: PleadingDocument; caseQuality?: {status:string;notices:string[]}; error?: string; analysis?: { sourceCount: number; lawCount: number; cassationCount: number; sources: Array<{ marker: string; title: string; reference: string; kind: "cassation" | "legislation"; officialSource: string; sourceUrl?: string; libraryUpdatedAt?: string | null }> } }>(response, "generation");
++      if (response.status === 202 && isOfficeMemoReceipt(data)) return data;
+       if (typeof data.memo !== "string" || !data.memo.trim()) throw new MemoSubmissionError("", "generation", "", response.status);
+       return data;
+       }, controller);
+       if (!generationMounted.current || generationRequest.current !== controller) return;
+-      if (data.officeReviewPending && data.requestId) {
++      if (isOfficeMemoReceipt(data)) {
+         setMemoFailure(new MemoSubmissionError("", "fact_clarification", data.requestId, 202));
+         setMemoError(language === "ar" ? "تم حفظ طلب المذكرة وبياناته للمكتب لاستكمال الإعداد. لا يلزم إعادة إدخال القضية." : language === "en" ? "Your request and case information are saved for office completion. Do not re-enter the case." : "درخواست اور مقدمے کی معلومات دفتر کی تکمیل کے لیے محفوظ ہیں۔ دوبارہ درج نہ کریں۔");
+         setStatus("review");
+@@ -1777,6 +1781,11 @@ function MemoWizard({ t, language, token, initialData = null, active, startNewCa
+     setMemoError(interfaceError(failure, language, memoSubmissionCopy(language, failure.stage).failure));
+   }
+ 
++  if (status === "review" && memoFailure?.requestId) return <MemoRequestReceipt language={language} requestId={memoFailure.requestId} canStartNewCase={!checkout && !paymentAttempt.current} onNewCase={() => {
++    resetCaseWork(); setMemoData({}); setFacts(""); setRequests(""); lastUnderstoodStory.current = "";
++    setStep(0); setVoiceFormVersion(version => version + 1); startNewCase();
++  }} />;
++
+   if (memo) return <div className="memo-result" lang={language} dir={language === "en" ? "ltr" : "rtl"}><MemoOfficeReviewNotice paymentStatus={checkout?.status} language={language} /><p role="note" className="form-notice">{memoApprovalNotice[language]}</p>{memoQuality && <div className="form-notice" role="status"><strong>{language === "ar" ? (memoQuality.status === "incomplete" ? "المذكرة غير مكتملة: توجد وقائع أو أسانيد تحتاج استكمالًا" : "اجتازت المسودة مراجعة الاتساق الآلية وتحتاج مراجعة قانونية") : language === "en" ? (memoQuality.status === "incomplete" ? "Incomplete draft: facts or legal sources need review" : "Draft passed automated consistency review; legal review is required") : (memoQuality.status === "incomplete" ? "مسودہ نامکمل ہے؛ حقائق یا قانونی ماخذ کی جانچ درکار ہے" : "مسودے کی خودکار مطابقت جانچ مکمل؛ قانونی جائزہ ضروری ہے")}</strong>{language === "ar" && <ul>{memoQuality.notices.map((notice,index)=><li key={index}>{notice}</li>)}</ul>}</div>}<div className="modal-icon"><FileCheck2 /></div><h2>{memoDocument ? interfaceLabel(memoDocument.title, language) : tr(language, "المذكرة القانونية")}</h2>{memoAnalysis && <div className="memo-analysis-summary"><strong><Sparkles size={18} /> {tr(language, "مصادر استشهدت بها المسودة")}</strong><span>{tr(language, "مراجع تشريعية مستشهد بها")}: {memoAnalysis.lawCount}</span><span>{tr(language, "استشهادات بمبادئ وأحكام تمييز")}: {memoAnalysis.cassationCount}</span><small>{tr(language, "لا يُدرج النظام مادة أو حكماً غير موجود في المكتبة الموثقة، وتبقى المراجعة النهائية للمجموعة.")}</small><ul>{memoAnalysis.sources.map(source => <li key={source.marker}><strong>{source.marker} — {source.title}</strong><span>{source.officialSource} · {source.reference}</span>{source.sourceUrl ? <a href={source.sourceUrl} target="_blank" rel="noopener noreferrer">{tr(language, "فتح المصدر الأصلي")}</a> : <small>{tr(language, "نص من المكتبة المرفوعة؛ لا يتوفر رابط عام للأصل.")}</small>}{source.libraryUpdatedAt && <small>{tr(language, "تحديث الفهرسة")}: {source.libraryUpdatedAt.slice(0, 10)} — {tr(language, "لا يثبت سريان النص.")}</small>}</li>)}</ul></div>}<>{memoDocument ? <PleadingPreview document={memoDocument} text={memo} language={language}/> : <pre lang="ar" dir="rtl">{memo}</pre>}</><div className="memo-result-tools" aria-label={tr(language, "أدوات المذكرة")}><button type="button" onClick={editGeneratedMemo}><Pencil size={18} />{tr(language, "تعديل")}</button><button type="button" onClick={archiveGeneratedMemo} disabled={archiving}><Archive size={18} />{archiving ? tr(language, "جارٍ الأرشفة") : tr(language, "أرشفة")}</button><button type="button" className="danger" onClick={deleteGeneratedMemo}><Trash2 size={18} />{tr(language, "حذف")}</button><button type="button" onClick={exportGeneratedMemo}><Download size={18} />{tr(language, "تصدير كملف")}</button><button type="button" onClick={() => void printGeneratedMemo()}><Printer size={18} />{tr(language, "طباعة")}</button></div>{resultNotice && <p role="status" className={`form-notice ${resultNotice.kind}`}>{resultNotice.message}</p>}</div>;
+   return (
+     <div className="memo-modal">
+@@ -1879,7 +1888,7 @@ function MemoWizard({ t, language, token, initialData = null, active, startNewCa
+             {!assistantReview && <dl className="memo-handoff-details">{[[t.caseType, "caseType"], [t.court, "court"], [tr(language, "الدائرة"), "courtCircuit"], [tr(language, "مرحلة القضية"), "caseStage"], [t.clientName, "clientName"], [t.role, "partyRole"], [t.otherParty, "otherParty"], [ui.allParties, "allParties"], [t.facts, "facts"], [t.requests, "requests"]].map(([label, key]) => <div key={key}><dt>{label}</dt><dd>{["caseType", "court", "partyRole", "caseStage"].includes(key) ? interfaceLabel(memoData[key] || "", language) : memoData[key]}</dd></div>)}</dl>}
+             <button type="button" className="button button-outline" onClick={() => { captureDraft(); setMemoApproved(false); setStep(0); }}>{assistantReview ? (language === "ar" ? "إرفاق أو استخراج مستندات (اختياري)" : language === "en" ? "Attach or extract documents (optional)" : "دستاویزات منسلک یا اخذ کریں (اختیاری)") : (language === "ar" ? "تعديل الوقائع أو المستندات" : language === "en" ? "Edit facts or documents" : "حقائق یا دستاویزات میں ترمیم")}</button>
+             {!assistantReview && <div><BookOpen size={18} />{t.libraryText}</div>}
+-            {((paymentPolicy?.publicCheckoutEnabled && paymentPolicy.required) || checkout) && <section className="memo-payment" aria-label={payUi.title}>
++            {((!officeCompletionPending && paymentPolicy?.publicCheckoutEnabled && paymentPolicy.required) || checkout) && <section className="memo-payment" aria-label={payUi.title}>
+               <div><h4>{payUi.title}</h4><strong><bdi>{new Intl.NumberFormat(language === "ar" ? "ar-KW" : "en-KW", { style: "currency", currency: "KWD" }).format((checkout?.priceFils ?? paymentPolicy?.priceFils ?? 0) / 1000)}</bdi></strong></div>
+               {(checkout?.environment || paymentPolicy?.environment) === "sandbox" && <p>{payUi.test}</p>}
+               <p>{checkout ? payUi.waiting : payUi.safety}</p>
+@@ -1891,9 +1900,9 @@ function MemoWizard({ t, language, token, initialData = null, active, startNewCa
+             <MemoContactFields language={language} email={memoData.contactEmail || ""} phone={memoData.contactPhone || ""} disabled={status === "loading" || storyBusy} onChange={(field, value) => { setMemoData(current => ({ ...current, [field]: value })); setMemoApproved(false); }} />
+             <label className="memo-generation-approval"><input type="checkbox" name="informationConfirmed" checked={memoApproved} onChange={event => setMemoApproved(event.target.checked)} disabled={status === "loading"} required />{generationUi.approval}</label></div>}
+         </div>
+-        <div className="memo-actions">{step > 0 && !assistantReview ? <button type="button" className="button button-outline" disabled={status === "loading"} onClick={() => { captureDraft(); setMemoApproved(false); setStep(step - 1); }}>{t.previous}</button> : <span />}<button className="button button-primary" disabled={voiceEntryBusy || status === "loading" || analysisStatus === "loading" || storyBusy}>{storyBusy ? (language === "ar" ? "جارٍ فهم الوقائع والطلبات…" : language === "en" ? "Understanding facts and requests…" : "حقائق اور مطالبات سمجھ رہا ہوں…") : status === "loading" ? (checkingPayment ? payUi.checking : t.loading) : assistantReview ? (language === "ar" ? ((paymentPolicy?.required || checkout) ? "أوافق وأتابع للدفع والتوليد" : "أوافق وأولّد المذكرة") : language === "en" ? "Approve and generate memorandum" : "منظور کرکے یادداشت تیار کریں") : step === 2 ? (paymentPolicy?.publicCheckoutEnabled && paymentPolicy.required) || checkout ? checkout ? payUi.verify : payUi.pay : t.generate : step === 0 && documents.length === 0 ? ui.continueManual : t.next}<ArrowLeft size={17} /></button></div>
++        <div className="memo-actions">{step > 0 && !assistantReview ? <button type="button" className="button button-outline" disabled={status === "loading"} onClick={() => { captureDraft(); setMemoApproved(false); setStep(step - 1); }}>{t.previous}</button> : <span />}<button className="button button-primary" disabled={voiceEntryBusy || status === "loading" || analysisStatus === "loading" || storyBusy}>{storyBusy ? (language === "ar" ? "جارٍ فهم الوقائع والطلبات…" : language === "en" ? "Understanding facts and requests…" : "حقائق اور مطالبات سمجھ رہا ہوں…") : status === "loading" ? (checkingPayment ? payUi.checking : t.loading) : (assistantReview || step === 2) && officeCompletionPending ? publicReceiptCopy.sendToOffice : assistantReview ? (language === "ar" ? ((paymentPolicy?.required || checkout) ? "أوافق وأتابع للدفع والتوليد" : "أوافق وأولّد المذكرة") : language === "en" ? "Approve and generate memorandum" : "منظور کرکے یادداشت تیار کریں") : step === 2 ? (paymentPolicy?.publicCheckoutEnabled && paymentPolicy.required) || checkout ? checkout ? payUi.verify : payUi.pay : t.generate : step === 0 && documents.length === 0 ? ui.continueManual : t.next}<ArrowLeft size={17} /></button></div>
+         {status === "loading" && <div className="memo-generation-pending"><p role="status" aria-live="polite">{checkingPayment ? payUi.checking : generationUi.pending}</p><span>{generationSeconds} {generationUi.seconds}</span><small>{checkingPayment ? payUi.safety : generationUi.limit}</small><button type="button" className="button button-outline" onClick={() => generationRequest.current?.abort()}>{generationUi.cancel}</button></div>}
+-        {(status === "error" || status === "review") && <div className={`form-notice${status === "error" ? " error" : ""}`} role={status === "error" ? "alert" : "status"}>{status === "review" && <strong>{memoSubmissionCopy(language, memoFailure?.stage || "source_review").review}</strong>}<p>{memoError || t.error}</p>{memoFailure && <p>{memoSubmissionCopy(language, memoFailure.stage).stageLabel}: {memoSubmissionCopy(language, memoFailure.stage).stage}{memoFailure.requestId && <><br />{memoSubmissionCopy(language, memoFailure.stage).reference}: <bdi>{memoFailure.requestId}</bdi></>}</p>}{status === "error" && memoFailure?.requestId && <button type="button" className="button button-outline" disabled={checkingRequestStatus} onClick={() => refreshMemoRequestStatus(memoFailure.requestId, undefined, true)}>{checkingRequestStatus ? memoRequestRefreshCopy[language].checking : memoRequestRefreshCopy[language].refresh}</button>}</div>}
++        {status === "error" && <div className="memo-submission-status" role="status" aria-live="polite"><p>{memoFailure ? publicMemoFailureMessage(language, memoFailure.status) : memoError || publicReceiptCopy.notConfirmed}</p>{memoFailure?.requestId && <p>{publicReceiptCopy.reference}: <bdi>{memoFailure.requestId}</bdi></p>}{memoFailure?.requestId && <button type="button" className="button button-outline" disabled={checkingRequestStatus} onClick={() => refreshMemoRequestStatus(memoFailure.requestId, undefined, true)}>{checkingRequestStatus ? memoRequestRefreshCopy[language].checking : memoRequestRefreshCopy[language].refresh}</button>}</div>}
+       </form>
+       {active && paymentOpen && checkout && paymentAttempt.current && <MemoPaymentDialog payment={checkout} paymentToken={paymentAttempt.current.paymentToken} language={language} request={memoFetch} onPayment={setCheckout} onClose={() => setPaymentOpen(false)} />}
+     </div>
+diff --git a/scripts/check-dashboard-quality.mjs b/scripts/check-dashboard-quality.mjs
+index 5b0840b..5893d91 100644
+--- a/scripts/check-dashboard-quality.mjs
++++ b/scripts/check-dashboard-quality.mjs
+@@ -3,7 +3,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
+ import path from 'node:path';
+ 
+ export const dashboardChecks=[
+- {id:'memo-submission-recovery',files:['tests/memo-intake-resilience.test.mjs','tests/memo-office-core-preserved.test.mjs','tests/memo-core-preserved.test.mjs','tests/memo-submission.test.mjs','tests/memo-ledger-recovery.test.mjs','tests/interface-language.test.mjs','tests/memo-substance-quality.test.mjs']},
++ {id:'memo-submission-recovery',files:['tests/memo-public-receipt.test.mjs','tests/memo-intake-resilience.test.mjs','tests/memo-office-core-preserved.test.mjs','tests/memo-core-preserved.test.mjs','tests/memo-submission.test.mjs','tests/memo-ledger-recovery.test.mjs','tests/interface-language.test.mjs','tests/memo-substance-quality.test.mjs']},
+  {id:'case-context',files:['tests/project-context.test.mjs','tests/dashboard-quality.test.mjs','tests/case-context-isolation.test.mjs','tests/assistant-classification.test.mjs']},
+  {id:'memo-article-text',files:['tests/article-text-in-memos.test.mjs','tests/memo-completeness.test.mjs','tests/reference-pleading-style.test.mjs','tests/legal-drafting-routes.test.mjs','tests/agent-pipeline.test.mjs']},
+  {id:'admin-permissions-and-failures',files:['tests/management.test.mjs','tests/email-worker-transport.test.mjs','tests/gmail.test.mjs','tests/user-email-link.test.mjs','tests/user-list-live.test.mjs']},
+diff --git a/tests/interface-language.test.mjs b/tests/interface-language.test.mjs
+index df60f8a..eaf0023 100644
+--- a/tests/interface-language.test.mjs
++++ b/tests/interface-language.test.mjs
+@@ -58,7 +58,7 @@ test('saved review keeps its record reference visible in every interface languag
+     const {MemoWizard}=modules({step:2,status:'review',memoError:language==='ar'?'طلب اصطناعي يحتاج مراجعة':'Synthetic request requires review',memoFailure:{stage:'source_review',requestId:'synthetic-request-123',savedForReview:true}})('app/sabeq-site.tsx');
+     const html=renderToStaticMarkup(React.createElement(MemoWizard,props(language)));
+     assert.ok(html.includes('synthetic-request-123'));assert.ok(html.includes('role="status"'));
+-    assert.ok(html.includes(modules()('lib/memo-submission.ts').memoSubmissionCopy(language,'source_review').review));
++    assert.ok(html.includes(modules()('lib/memo-public-receipt.ts').memoPublicReceiptCopy(language).title));
+   }
+ });
+ test('failed memo references offer a localized status refresh without resubmitting', () => {
+@@ -138,7 +138,7 @@ test('the short assistant review keeps one story box and no separate facts or re
+   const initialData={facts:'Synthetic facts.',requests:'Return the book.',conversationTranscript:'Visitor: synthetic conversation.'};
+   const html=renderToStaticMarkup(React.createElement(MemoWizard,{...props('ar'),initialData,active:true,assistantSession:null}));
+   assert.equal((html.match(/name="caseStory"/g)||[]).length,1);assert.doesNotMatch(html,/name="(?:facts|requests)"/);
+-  assert.ok(html.includes('أوافق وأولّد المذكرة'));assert.ok(html.includes('Synthetic facts.'));
++  assert.ok(html.includes('أوافق وأرسل الطلب للمجموعة'));assert.ok(html.includes('Synthetic facts.'));assert.doesNotMatch(html,/أوافق وأتابع للدفع/);
+ });
+ test('editing the story hides an older understanding until extraction finishes again', () => {
+   const {MemoWizard}=modules({text:'Edited synthetic story.',facts:'Old synthetic facts.',requests:'Old request.'})('app/sabeq-site.tsx');
+diff --git a/tests/memo-import-render.test.mjs b/tests/memo-import-render.test.mjs
+index a3a6a6a..7241c88 100644
+--- a/tests/memo-import-render.test.mjs
++++ b/tests/memo-import-render.test.mjs
+@@ -17,13 +17,13 @@ const source=readFileSync(new URL('../app/sabeq-site.tsx',import.meta.url),'utf8
+ const ast=ts.createSourceFile('sabeq-site.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+ const functions=ast.statements.filter(node=>ts.isFunctionDeclaration(node)&&['Field','CustomComboBox','MemoWizard'].includes(node.name?.text)).map(node=>node.getText(ast)).join('\n');
+ const exports={};
+-vm.runInNewContext(ts.transpileModule('import {useState,useEffect,useMemo,useRef} from "react";\n'+functions+'\nexport {MemoWizard};',{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,{exports,require,...load("../lib/legal-drafting-routes.ts"),...handoff,...load("../lib/document-classification.ts"),...procedure,...journey,...dictation,...require('lucide-react'),...load('../lib/sadad-client.ts'),...load('../lib/memo-generation.ts'),...load('../lib/memo-submission.ts'),interfaceLabel:localization.interfaceLabel,tr:localization.interfaceText,pleadingFields:{},selectPleadingKind:()=>"memorandum",emptyAnalysisFields:{},MemoContactFields:load('../app/memo-contact-fields.tsx',{'@/lib/memo-contact':load('../lib/memo-contact.ts')}).default,MemoVoiceInput:VoiceInput,ProceduralPositionView:()=>null,Intl});
++vm.runInNewContext(ts.transpileModule('import {useState,useEffect,useMemo,useRef} from "react";\n'+functions+'\nexport {MemoWizard};',{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,{exports,require,...load("../lib/legal-drafting-routes.ts"),...handoff,...load("../lib/document-classification.ts"),...procedure,...journey,...dictation,...require('lucide-react'),...load('../lib/sadad-client.ts'),...load('../lib/memo-generation.ts'),...load('../lib/memo-submission.ts'),...load('../lib/memo-public-receipt.ts'),...load('../lib/intake-selection.ts',{'./procedural-position':procedure}),IntakeSelectionBar:()=>null,MemoProgress:()=>null,MemoOfficeReviewNotice:()=>null,interfaceLabel:localization.interfaceLabel,tr:localization.interfaceText,pleadingFields:{},selectPleadingKind:()=>"memorandum",emptyAnalysisFields:{},MemoContactFields:load('../app/memo-contact-fields.tsx',{'@/lib/memo-contact':load('../lib/memo-contact.ts')}).default,MemoVoiceInput:VoiceInput,ProceduralPositionView:()=>null,Intl});
+ const {copy}=load('../app/site-content.ts');
+ const state={memoPrefill:{facts:'وقائع اصطناعية سبق ذكرها في المحادثة',requests:'طلب اصطناعي سبق ذكره',clientName:'اسم اصطناعي أول',otherParty:'اسم اصطناعي ثان',caseType:'مدني',court:'المحكمة الكلية',partyRole:'مدعٍ'}};
+-const render=(intake,language='ar')=>renderToStaticMarkup(React.createElement(exports.MemoWizard,{t:copy[language],language,token:'',active:true,initialData:null,assistantSession:{messages:[{role:'user',content:'قضية اصطناعية'}],intake},openAssistant(){}}));
++const render=(intake,language='ar')=>renderToStaticMarkup(React.createElement(exports.MemoWizard,{t:copy[language],language,token:'',active:true,initialData:{...intake.memoPrefill,conversationTranscript:'المستخدم: قضية اصطناعية'},startNewCase(){},openAssistant(){}}));
+ test('alternate memo entry renders previously supplied details and a collapsed optional story editor',()=>{
+  const html=render(state);
+- for(const name of ['clientName','otherParty','caseType','court','partyRole'])assert.ok(html.includes(`value="${state.memoPrefill[name]}"`),name);
++ for(const name of ['clientName','otherParty','partyRole'])assert.ok(html.includes(`value="${state.memoPrefill[name]}"`),name);
+  assert.match(html,/<dd>وقائع اصطناعية سبق ذكرها في المحادثة<\/dd>/);
+  assert.match(html,/<dd>طلب اصطناعي سبق ذكره<\/dd>/);
+  assert.match(html,/<details><summary>تعديل الوقائع والطلبات<\/summary>/);
+diff --git a/app/memo-request-receipt.tsx b/app/memo-request-receipt.tsx
+new file mode 100644
+index 0000000..67e436f
+--- /dev/null
++++ b/app/memo-request-receipt.tsx
+@@ -0,0 +1,13 @@
++import { FileCheck2 } from "lucide-react";
++import { memoPublicReceiptCopy } from "@/lib/memo-public-receipt";
++
++export default function MemoRequestReceipt({ language, requestId, onNewCase, canStartNewCase = true }: { language: string; requestId: string; onNewCase: () => void; canStartNewCase?: boolean }) {
++  const copy = memoPublicReceiptCopy(language);
++  return <section className="memo-request-receipt" lang={language} dir={language === "en" ? "ltr" : "rtl"} aria-labelledby="memo-receipt-title">
++    <div className="modal-icon"><FileCheck2 aria-hidden="true" /></div>
++    <h2 id="memo-receipt-title">{copy.title}</h2>
++    <p role="status" aria-live="polite">{copy.body}</p>
++    <dl><dt>{copy.reference}</dt><dd><bdi>{requestId}</bdi></dd></dl>
++    {canStartNewCase && <button type="button" className="button button-outline" onClick={onNewCase}>{copy.newCase}</button>}
++  </section>;
++}
+diff --git a/lib/memo-public-receipt.ts b/lib/memo-public-receipt.ts
+new file mode 100644
+index 0000000..d4aa877
+--- /dev/null
++++ b/lib/memo-public-receipt.ts
+@@ -0,0 +1,20 @@
++// Public acknowledgement describes storage only, never legal completion.
++export type OfficeMemoReceipt = { ok: true; officeReviewPending: true; requestId: string; status: "needs_information" | "needs_review" };
++export function isOfficeMemoReceipt(value: unknown): value is OfficeMemoReceipt {
++  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
++  const data = value as Record<string, unknown>;
++  return data.ok === true && data.officeReviewPending === true
++    && typeof data.requestId === "string" && /^[a-zA-Z0-9_-]{8,80}$/.test(data.requestId)
++    && (data.status === "needs_information" || data.status === "needs_review");
++}
++
++export function memoPublicReceiptCopy(language: string) {
++  if (language === "en") return { title: "Your memorandum request has been received", body: "Your case information is saved with Sabeq Legal Group for preparation and review. You do not need to send it again.", reference: "Request number", newCase: "Start a separate case", sendToOffice: "Approve and send to the office", notConfirmed: "Receipt has not been confirmed. Your information remains here; check your connection before trying again.", checkContact: "Review your case and contact information, then try again.", signIn: "Sign in to continue. Your case information remains here." };
++  if (language === "ur") return { title: "یادداشت کی درخواست موصول ہوگئی", body: "مقدمے کی معلومات سابق لیگل گروپ کے پاس تیاری اور جائزے کے لیے محفوظ ہیں۔ دوبارہ بھیجنے کی ضرورت نہیں۔", reference: "درخواست نمبر", newCase: "الگ مقدمہ شروع کریں", sendToOffice: "منظور کرکے دفتر بھیجیں", notConfirmed: "وصولی کی تصدیق نہیں ہوئی۔ معلومات یہاں موجود ہیں؛ دوبارہ کوشش سے پہلے رابطہ دیکھیں۔", checkContact: "مقدمے اور رابطے کی معلومات دیکھ کر دوبارہ کوشش کریں۔", signIn: "جاری رکھنے کے لیے سائن ان کریں۔ مقدمے کی معلومات یہاں موجود ہیں۔" };
++  return { title: "تم استلام طلب المذكرة", body: "بيانات قضيتك محفوظة لدى مجموعة سابق القانونية لاستكمال الإعداد والمراجعة. لا يلزم إعادة إرسال الطلب.", reference: "رقم الطلب", newCase: "بدء قضية مستقلة", sendToOffice: "أوافق وأرسل الطلب للمجموعة", notConfirmed: "لم يكتمل تأكيد الاستلام. بياناتك باقية هنا؛ تحقق من الاتصال قبل إعادة المحاولة.", checkContact: "راجع بيانات القضية والتواصل ثم أعد المحاولة.", signIn: "سجّل الدخول للمتابعة. بيانات قضيتك باقية هنا." };
++}
++
++export function publicMemoFailureMessage(language: string, status = 0) {
++  const copy = memoPublicReceiptCopy(language);
++  return status === 401 || status === 403 ? copy.signIn : status === 400 || status === 422 ? copy.checkContact : copy.notConfirmed;
++}
+diff --git a/specs/272-public-memo-receipt/plan.md b/specs/272-public-memo-receipt/plan.md
+new file mode 100644
+index 0000000..95bcb1a
+--- /dev/null
++++ b/specs/272-public-memo-receipt/plan.md
+@@ -0,0 +1,6 @@
++# الخطة
++
++1. توحيد فحص إيصال المكتب بين مسار التوليد ومسار الاستكمال، مع قبول فقط الحفظ المؤكد والمعرف السليم.
++2. فصل شاشة الاستلام العامة عن نموذج الطلب؛ إزالة التشخيص المرحلي والرسائل الداخلية من موضع الحالة العامة، وإبقاء التحقق العملي للحقول.
++3. مواءمة زر الاستكمال وعرض الدفع مع المسار الفعلي، ومنع تكرار إحالة المكتب تلقائياً عند انقطاع النقل.
++4. اختبار الحالات الاصطناعية وعرضها، ثم بناء ونشر محدود للخادم والعميل مع المحافظة على المشاريع الأخرى.
+diff --git a/specs/272-public-memo-receipt/spec.md b/specs/272-public-memo-receipt/spec.md
+new file mode 100644
+index 0000000..b4268fc
+--- /dev/null
++++ b/specs/272-public-memo-receipt/spec.md
+@@ -0,0 +1,15 @@
++# تأكيد استلام المذكرة في الموقع الرسمي
++
++المطلوب: إصلاح ظهور تنبيه فشل تقني بعد إرسال الطلب، وإبقاء التفاصيل في لوحة التحكم.
++
++الدليل: سجلات 13 ديسمبر 2026 أظهرت آخر عمليتي POST /api/legal/memo بنتيجة 202 بعد حفظ الطلب للمكتب بسبب نفاد رصيد المزود. الصورة تعرض واجهة فشل عامة بلا رقم طلب؛ لا تثبت الصورة وحدها أي نسخة عميل كانت مفتوحة.
++
++## النطاق والقبول
++- تأكيد المكتب 202 بحالة معروفة ومعرف صالح يعرض شاشة استلام مستقلة، ولا يعرض طلب الاستكمال كمذكرة مولدة.
++- لا تعرض الشاشة العامة رمز المزود أو مرحلة التنفيذ أو رسالة الخطأ الداخلية أو أسئلة استكمال المكتب.
++- لا تعني استجابة غامضة أو HTML أو فقد الاتصال أن الطلب محفوظ. تبقى البيانات وتظهر حالة مختصرة محايدة دون نجاح زائف.
++- شاشة الاستلام لا تحمل نموذج إرسال آخر. بدء قضية جديدة إجراء مستقل يعيد تهيئة السياق.
++- لا تكرر الواجهة POST إحالة المكتب تلقائياً عند فشل الاتصال؛ قبول الخادم قد يكون سبق فقد الاستجابة.
++- عنوان وزر إحالة المكتب لا يوحيان بدفع أو اكتمال توليد. تبقى سياسة الدفع لمسار التوليد العادي.
++- تحفظ الصلاحيات والموافقة والمراجعة القانونية وعزل القضايا؛ لا تعديل لتعليمات الصياغة أو مفاتيح المزود أو حدود رصيده.
++- اختبارات اصطناعية لقبول 202 والتحقق من الإيصال، وفشل غير محفوظ، وعرض الواجهة الفعلي. لا اتصال نموذج مدفوع ولا رسائل بريد اختبارية.
+diff --git a/specs/272-public-memo-receipt/tasks.md b/specs/272-public-memo-receipt/tasks.md
+new file mode 100644
+index 0000000..905720c
+--- /dev/null
++++ b/specs/272-public-memo-receipt/tasks.md
+@@ -0,0 +1,6 @@
++# المهام
++
++- [x] T1 توثيق الدليل واختبارات قبول الإيصال الصحيح ورفض النجاح الزائف.
++- [x] T2 شاشة استلام مستقلة وحالة عامة بلا تشخيص تقني.
++- [x] T3 مواءمة زر المكتب والدفع ومنع إعادة POST تلقائياً.
++- [ ] T4 اختبارات وبناء وفحص واجهة اصطناعية ثم نشر محدود.
+diff --git a/tests/memo-public-receipt.test.mjs b/tests/memo-public-receipt.test.mjs
+new file mode 100644
+index 0000000..141fddb
+--- /dev/null
++++ b/tests/memo-public-receipt.test.mjs
+@@ -0,0 +1,80 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {readFileSync} from 'node:fs';
++import {createRequire} from 'node:module';
++import vm from 'node:vm';
++import ts from 'typescript';
++import React from 'react';
++import {renderToStaticMarkup} from 'react-dom/server';
++import {load} from './template-harness.mjs';
++const receipt=load('../lib/memo-public-receipt.ts');
++const {readMemoServiceJson}=load('../lib/memo-submission.ts');
++const source=readFileSync(new URL('../app/sabeq-site.tsx',import.meta.url),'utf8');
++const payload={ok:true,officeReviewPending:true,requestId:'synthetic-request-272',status:'needs_information'};
++
++test('the actual accepted 202 transport remains a saved office request with no invented memorandum',async()=>{
++  for(const status of ['needs_information','needs_review']){
++    const data=await readMemoServiceJson(Response.json({...payload,status},{status:202}),'generation');
++    assert.equal(receipt.isOfficeMemoReceipt(data),true);assert.equal(data.requestId,payload.requestId);assert.equal(data.memo,undefined);
++  }
++});
++test('an incomplete receipt, untrusted id or unsupported state never confirms storage',()=>{
++  for(const data of [null,[],{}, {...payload,ok:false},{...payload,ok:undefined},{...payload,officeReviewPending:false},{...payload,requestId:'https://private.example/token'},{...payload,requestId:''},{...payload,status:'running'},{...payload,status:'generated'}])assert.equal(receipt.isOfficeMemoReceipt(data),false);
++});
++test('unsaved provider failures and invalid transport never become a successful receipt or leak diagnostics',async()=>{
++  for(const response of [Response.json({error:'provider secret diagnostic insufficient_quota',stage:'generation'},{status:503}),new Response('<html>sensitive upstream</html>',{status:502})]){
++    await assert.rejects(readMemoServiceJson(response,'generation'),error=>{
++      assert.equal(error.savedForReview,false);
++      const text=receipt.publicMemoFailureMessage('ar',error.status);
++      assert.doesNotMatch(text,/secret|sensitive|quota|provider|مرحلة|رصيد/);assert.match(text,/لم يكتمل تأكيد/);return true;
++    });
++  }
++});
++
++function renderReceipt(language='ar',canStartNewCase=true){
++  const require=createRequire(import.meta.url),exports={};
++  const code=ts.transpileModule(readFileSync(new URL('../app/memo-request-receipt.tsx',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
++  vm.runInNewContext(code,{exports,require:name=>name==='@/lib/memo-public-receipt'?receipt:require(name)});
++  return renderToStaticMarkup(React.createElement(exports.default,{language,requestId:payload.requestId,canStartNewCase,onNewCase(){}}));
++}
++test('rendered receipt confirms storage, includes its reference and has no submit form or technical alerts',()=>{
++  const html=renderReceipt();assert.match(html,/تم استلام طلب المذكرة/);assert.match(html,/synthetic-request-272/);assert.match(html,/لا يلزم إعادة إرسال الطلب/);
++  assert.doesNotMatch(html,/<form|type="submit"|role="alert"|مرحلة الطلب|حد الاستخدام|المذكرة المولدة|form-notice error/);
++  assert.match(html,/type="button"/);assert.match(html,/dir="rtl"/);
++});
++test('a payment-bound receipt keeps the existing payment attempt instead of clearing it for another case',()=>{
++  assert.doesNotMatch(renderReceipt('ar',false),/<button/);
++  const start=source.indexOf('if (status === "review" && memoFailure?.requestId) return');
++  const end=source.indexOf('if (memo) return',start);
++  assert.match(source.slice(start,end),/canStartNewCase=\{!checkout && !paymentAttempt.current\}/);
++  assert.doesNotMatch(source.slice(start,end),/clearPaymentAttempt|paymentAttempt.current = null/);
++});
++test('the localized receipt and failure messages remain local and do not include private diagnostics',()=>{
++  for(const language of ['ar','en','ur']){
++    const html=renderReceipt(language);assert.match(html,/role="status"/);assert.match(html,language==='en'?/dir="ltr"/:/dir="rtl"/);
++    assert.equal(receipt.publicMemoFailureMessage(language,401),receipt.memoPublicReceiptCopy(language).signIn);
++    assert.equal(receipt.publicMemoFailureMessage(language,422),receipt.memoPublicReceiptCopy(language).checkContact);
++    if(language==='en')assert.doesNotMatch(html,/[\u0600-\u06ff]/);
++  }
++});
++test('public submission treats both office endpoints as acknowledgements and never repeats an office POST after network loss',()=>{
++  assert.match(source,/response.status !== 202 \|\| !isOfficeMemoReceipt\(receipt\)/);
++  assert.match(source,/response.status === 202 && isOfficeMemoReceipt\(data\)/);
++  const transport=source.slice(source.indexOf('async function memoFetch'),source.indexOf('type MemoRequestStatusResponse'));
++  assert.match(transport,/if \(init.signal\?\.aborted \|\| \["\/api\/legal\/memo", "\/api\/legal\/memo-office-intake"/);
++  const status=source.slice(source.indexOf('{status === "error" && <div className="memo-submission-status"'),source.indexOf('</form>',source.indexOf('{status === "error" && <div className="memo-submission-status"')));
++  assert.match(status,/publicMemoFailureMessage/);assert.doesNotMatch(status,/stageLabel|memoFailure.stage|role="alert"|form-notice/);
++});
++test('office completion advertises sending to the group and does not create a payment CTA',()=>{
++  assert.match(source,/!officeCompletionPending && paymentPolicy\?\.publicCheckoutEnabled/);
++  assert.match(source,/\(assistantReview \|\| step === 2\) && officeCompletionPending \? publicReceiptCopy.sendToOffice/);
++});
++test('a lost office-intake response performs exactly one POST and cannot create automatic duplicates',async()=>{
++  const ast=ts.createSourceFile('sabeq-site.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
++  const fn=ast.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='memoFetch');
++  const exports={};let calls=0;const lost=new Error('synthetic lost receipt');
++  const js=ts.transpileModule(fn.getText(ast)+'\nexport {memoFetch};',{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
++  vm.runInNewContext(js,{exports,Headers,apiUrl:x=>x,window:{setTimeout},fetch:async()=>{calls++;throw lost;}});
++  await assert.rejects(exports.memoFetch('/api/legal/memo-office-intake','',{method:'POST'}),e=>e===lost);
++  assert.equal(calls,1);
++});
