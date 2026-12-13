@@ -20,7 +20,7 @@ async function settingsSummary(saved: ManagedMetaProvider | null) {
   const effective = await resolveTextEnvironment(runtime, async () => saved);
   const summary = textProviderSummary(effective);
   return {
-    provider: "openrouter", model: saved?.model || DEFAULT_META_MODEL,
+    provider: saved?.model === "muse-spark-1.3" ? "meta" : "openrouter", model: saved?.model || DEFAULT_META_MODEL,
     enabled: saved?.enabled === true && runtime.LEGAL_AI_MANAGED_SETTINGS === "enabled",
     hasApiKey: Boolean(saved?.apiKey), revision: saved?.revision || "unconfigured", testedAt: saved?.testedAt || null,
     managedSettingsAvailable: runtime.LEGAL_AI_MANAGED_SETTINGS === "enabled",
@@ -37,7 +37,7 @@ async function commitSetting(value: ManagedMetaProvider, previous: string | null
 }
 
 export async function probeMetaProvider(apiKey: string, model: string, signal?: AbortSignal, transport: typeof fetch = fetch, allowPaidModel = false) {
-  const config = textProviderConfig({ OPENROUTER_API_KEY: apiKey, OPENROUTER_MODEL: model, OPENROUTER_ALLOW_PAID_META: allowPaidModel ? "approved" : "" }, "openrouter");
+  const config = model === "muse-spark-1.3" ? textProviderConfig({ MODEL_API_KEY: apiKey, META_MODEL: model }, "meta") : textProviderConfig({ OPENROUTER_API_KEY: apiKey, OPENROUTER_MODEL: model, OPENROUTER_ALLOW_PAID_META: allowPaidModel ? "approved" : "" }, "openrouter");
   const timeout = AbortSignal.timeout(23_000);
   const bounded = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const schema = { type: "object", additionalProperties: false, required: ["text"], properties: { text: { type: "string" } } };
@@ -91,10 +91,12 @@ export async function metaProviderAction(data: Record<string, unknown> | null, a
   if (data.action !== "activate") throw new RequestError("عملية ربط Meta غير مدعومة.");
   const runtime = env as unknown as TextProviderEnvironment;
   if (runtime.LEGAL_AI_MANAGED_SETTINGS !== "enabled") throw new RequestError("إعداد ربط النماذج من اللوحة لم يُفعّل على الخادم بعد.", 409);
-  const apiKey = cleanString(data.apiKey, "مفتاح OpenRouter", { max: 500, required: false }) || saved?.apiKey || "";
-  if (!/^sk-or-v1-[A-Za-z0-9_-]{20,480}$/.test(apiKey)) throw new RequestError("أدخل مفتاح API صالحاً من OpenRouter في هذه الخانة المحمية.");
+  const direct = data.model === "muse-spark-1.3";
+  const apiKey = cleanString(data.apiKey, "مفتاح API", { max: 500, required: false }) || (direct ? (saved?.model === data.model ? saved.apiKey : runtime.MODEL_API_KEY || runtime.META_API_KEY) : (saved?.model !== "muse-spark-1.3" ? saved?.apiKey : "")) || "";
+  if (!direct && !/^sk-or-v1-[A-Za-z0-9_-]{20,480}$/.test(apiKey)) throw new RequestError("أدخل مفتاح API صالحاً من OpenRouter في هذه الخانة المحمية.");
   const model = cleanString(data.model, "اسم النموذج", { max: 180 });
-  if (!/^meta-llama\/llama-[a-zA-Z0-9._-]+(?::free)?$/.test(model)) throw new RequestError("اختر معرف نموذج Meta Llama صالحاً.");
+  if (!direct && !/^meta-llama\/llama-[a-zA-Z0-9._-]+(?::free)?$/.test(model)) throw new RequestError("اختر معرف نموذج Meta Llama صالحاً.");
+  if (direct && (!apiKey || apiKey.startsWith("sk-or-v1-"))) throw new RequestError("يلزم مفتاح Meta المباشر.");
   const allowPaidModel = data.allowPaidModel === true;
   if (!model.endsWith(":free") && !allowPaidModel) throw new RequestError("هذا نموذج مدفوع. يلزم اختيار الموافقة على تكلفته في اللوحة قبل الاختبار والتفعيل.");
   let testedAt: string;
