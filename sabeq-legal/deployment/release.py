@@ -147,13 +147,20 @@ def verify():
         if "ibm-plex-arabic" in stylesheet and not (admin / "fonts/OFL.txt").is_file():
             raise RuntimeError("Admin font licence missing")
         admin_scripts = re.findall(r'<script[^>]+src="([^"]+)"', (admin / "index.html").read_text())
-        approved = [re.fullmatch(r"\./(control|programmer|legislation|meta-provider|admin)\.js(?:\?v=[a-z0-9-]{1,80})?", src) for src in admin_scripts]
-        if not all(approved) or [match.group(1) for match in approved] not in (["admin"], ["programmer", "admin"], ["programmer", "legislation", "admin"], ["control", "programmer", "legislation", "admin"], ["control", "programmer", "legislation", "meta-provider", "admin"]):
+        approved = [re.fullmatch(r"\./(control|programmer|legislation|meta-provider|memo-documents|admin)\.js(?:\?v=[a-z0-9-]{1,80})?", src) for src in admin_scripts]
+        if not all(approved) or [match.group(1) for match in approved] not in (["admin"], ["programmer", "admin"], ["programmer", "legislation", "admin"], ["control", "programmer", "legislation", "admin"], ["control", "programmer", "legislation", "meta-provider", "admin"], ["control", "programmer", "legislation", "meta-provider", "memo-documents", "admin"]):
             raise RuntimeError("Unexpected admin script path")
         for match in approved:
             asset = admin / (match.group(1) + ".js")
             if not asset.is_file() or not asset.stat().st_size:
                 raise RuntimeError("Admin referenced script missing")
+        if any(match.group(1) == "memo-documents" for match in approved):
+            print_css = admin / "memo-print.css"
+            if not print_css.is_file() or not print_css.stat().st_size:
+                raise RuntimeError("Admin print stylesheet missing")
+            for asset in re.findall(r"url\(['\"]?([^)'\"]+)", print_css.read_text()):
+                if not asset.startswith("./") or ".." in PurePosixPath(asset).parts or not (admin / asset).is_file():
+                    raise RuntimeError("Admin print font or CSS asset missing")
     print(f"Validated Sabeq release; {len(expected)} unrelated files are byte-identical")
 
 if __name__ == "__main__":

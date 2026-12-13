@@ -274,5 +274,52 @@ class PublicationTests(unittest.TestCase):
             finally:
                 os.chdir(previous)
 
+    def test_memo_documents_module_is_local_ordered_unique_and_has_print_assets(self):
+        source = Path(__file__).resolve().parents[2] / "sabeq-admin-preview"
+        with tempfile.TemporaryDirectory() as tmp:
+            previous = os.getcwd()
+            os.chdir(tmp)
+            try:
+                root = Path("_site")
+                (root / "sabeq-legal/assets").mkdir(parents=True)
+                (root / "sabeq-ahmad").mkdir()
+                (root / "sabeq-ahmad/index.html").write_text("Synthetic supervisor fixture")
+                (root / "sabeq-legal/index.html").write_text('<script src="/saad/sabeq-legal/assets/client.js"></script>')
+                (root / "sabeq-legal/assets/client.js").write_text("synthetic")
+                (root / "sabeq-legal/release.json").write_text(json.dumps({"clientSource":"a"*40,"backendSource":"b"*40}))
+                admin = root / "sabeq-admin-preview"
+                shutil.copytree(source, admin)
+                Path("_protected-pages.json").write_text(json.dumps(release.protected_manifest(root)))
+                release.verify()
+                original = (admin / "index.html").read_text()
+                module = (admin / "memo-documents.js").read_bytes()
+                (admin / "memo-documents.js").unlink()
+                with self.assertRaisesRegex(RuntimeError, "referenced script missing"):
+                    release.verify()
+                (admin / "memo-documents.js").write_bytes(module)
+                current = re.search(r'<script[^>]+src="(\./memo-documents\.js(?:\?v=[^\"]+)?)"', original).group(1)
+                for replacement in ("https://other.example/memo-documents.js", "./memo-documents.js?redirect=other"):
+                    (admin / "index.html").write_text(original.replace(current, replacement, 1))
+                    with self.assertRaisesRegex(RuntimeError, "Unexpected admin script"):
+                        release.verify()
+                for names in (["control","programmer","legislation","meta-provider","memo-documents","memo-documents","admin"],
+                              ["control","programmer","legislation","meta-provider","admin","memo-documents"]):
+                    (admin / "index.html").write_text("".join('<script src="./'+name+'.js"></script>' for name in names))
+                    with self.assertRaisesRegex(RuntimeError, "Unexpected admin script"):
+                        release.verify()
+                (admin / "index.html").write_text(original)
+                stylesheet = (admin / "memo-print.css").read_text()
+                (admin / "memo-print.css").unlink()
+                with self.assertRaisesRegex(RuntimeError, "print stylesheet missing"):
+                    release.verify()
+                for css in ("body{background:url('https://other.example/tracker')}", "body{src:url('../private.ttf')}", "body{src:url('./missing.ttf')}"):
+                    (admin / "memo-print.css").write_text(css)
+                    with self.assertRaisesRegex(RuntimeError, "print font or CSS asset missing"):
+                        release.verify()
+                (admin / "memo-print.css").write_text(stylesheet)
+                release.verify()
+            finally:
+                os.chdir(previous)
+
 if __name__ == "__main__":
     unittest.main()

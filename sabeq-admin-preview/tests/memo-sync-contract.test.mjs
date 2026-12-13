@@ -1,4 +1,5 @@
 import './live-memo-arrival.cases.mjs';
+import './memo-row-actions.test.mjs';
 import './account-entry.test.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -122,4 +123,5 @@ test('GitHub and management mirror ship the identical ready forms client',()=>{
 });
 
 import './user-list-live.cases.mjs';
+
 

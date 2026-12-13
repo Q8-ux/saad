@@ -66,3 +66,11 @@ html:has(dialog.memo-detail[open]){overflow:hidden}
 .memo-actions-body .actions button{flex:none;inline-size:100%;min-inline-size:0}
 
 .memo-contact-link{display:inline-flex;align-items:center;min-block-size:44px;max-inline-size:100%;overflow-wrap:anywhere}
+
+:where(.memo-row-action){position:sticky;inset-inline-end:0;background:#fff;z-index:1;min-width:130px;border-inline-start:1px solid var(--line)}
+.memo-row-action button{white-space:nowrap}
+.memo-action-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-block:12px 24px}
+.memo-action-grid button{text-align:start;min-height:52px}
+.memo-action-grid button:disabled{cursor:not-allowed}
+.memo-print-frame{position:fixed;inset:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none}
+@media(max-width:480px){.memo-action-grid{grid-template-columns:minmax(0,1fr)}.memo-row-action{min-width:112px;padding-inline:10px}}

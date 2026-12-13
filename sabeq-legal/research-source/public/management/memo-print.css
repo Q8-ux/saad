@@ -1,0 +1,12 @@
+@font-face{font-family:Mohanad;src:url('./al-mohanad.ttf')}
+@font-face{font-family:Mohanad;src:url('./al-mohanad-bold.ttf');font-weight:700}
+*{box-sizing:border-box}
+html,body{direction:rtl;text-align:right;background:#fff;color:#111}
+body{margin:0;font-family:Mohanad,Arial,sans-serif;font-size:14pt;line-height:1.9;overflow-wrap:anywhere}
+.page{width:210mm;min-height:297mm;margin:0 auto;padding:10mm 8.5mm 10mm 6mm}
+.continuation-page{padding:0}
+p{margin:0 0 15px;orphans:3;widows:3}
+footer{text-align:center;font-size:10pt}
+@page{size:A4;margin:0}
+@page:first{margin:10mm 8.5mm 10mm 6mm}
+@media print{.page{width:auto;min-height:0;margin:0;padding:0;break-after:page}.page:last-of-type{break-after:auto}footer{display:none}}

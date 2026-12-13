@@ -1,21 +1,21 @@
 {
-  "revision": "document-intent-receipt-fix-20261130",
-  "backendSource": "740666e50bb6897fc7f2e357f55a5fcb5b53427e",
+  "revision": "memo-row-actions-20261213",
+  "backendSource": "225edb78c1d29a60e4b687854590faa7d389af9b",
   "sourceRepository": "https://github.com/Q8-ux/saad",
   "paymentVisibility": "admin-only-by-default",
   "paymentsLink": "#payments",
   "programmerLink": "#programmer",
   "programmerScope": "advice-and-explicit-follow-up",
   "fccGateway": "requires-independent-configured-service",
-  "backendVersion": 265,
+  "backendVersion": 278,
   "projectProviderConfigured": true,
   "liveInferenceVerified": false,
-  "localChecksPassed": 270,
+  "localChecksPassed": 49,
   "releasePreparedAt": "2026-10-25T22:59:34.578Z",
   "legislationLink": "#legislation",
   "archiveAssistantUse": "checked-image-fields-only",
   "archiveMemoUse": "blocked",
-  "publicationChecksPassed": 9,
+  "publicationChecksPassed": 11,
   "authenticatedBrowserTested": false,
   "liveReadOnlyChecksPassed": true,
   "verificationEmailLink": "#mail",
@@ -120,5 +120,31 @@
   },
   "documentClassification": "document-request-classification-1",
   "documentClassificationValidation": "Admin synthetic fixture and syntax check",
-  "metaFailureDiagnostics": "configuration-and-review-errors"
+  "metaFailureDiagnostics": "configuration-and-review-errors",
+  "memoRowActions": {
+    "revision": "memo-row-actions-20261213",
+    "access": "existing-administrator-and-memo-supervisor",
+    "menu": [
+      "view",
+      "edit-save-revision",
+      "save-text",
+      "export-docx",
+      "print-save-pdf",
+      "share-reviewed-text",
+      "revision-history",
+      "request-file"
+    ],
+    "caseBinding": "explicit-record-id-and-revision-hash",
+    "unitChecksPassed": 49,
+    "syntheticBrowserWidths": [
+      1363,
+      768,
+      390,
+      320
+    ],
+    "livePrivateMemoMutated": false,
+    "pdfMode": "browser-print-dialog",
+    "pdfBinaryInspected": false,
+    "nativeReleaseChecksPassed": 564
+  }
 }
