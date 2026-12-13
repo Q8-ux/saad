@@ -8,7 +8,7 @@ const present = (value: unknown) => text(value) && !/^\[.*غير (?:مذكور|�
 
 export function preparationContext(raw: Record<string, unknown>) {
   // Assistant replies and summaries are never evidence for a missing identity.
-  return [raw.facts, raw.requests, raw.allParties, raw.caseStory, raw.documentContext].map(text).filter(Boolean).join("\n\n").slice(0, 30000);
+  return [raw.facts, raw.requests, raw.allParties, raw.caseStory, raw.documentContext].map(text).filter(Boolean).join("\n\n");
 }
 export function prepareMemoDraft(raw: Record<string, unknown>, extracted: Record<string, unknown> = {}) {
   const input: Record<string, unknown> = { ...raw };
