@@ -132,7 +132,7 @@ async function memoFetch(path: string, token: string, init: RequestInit = {}) {
       }
       return response;
     } catch (error) {
-      if (init.signal?.aborted || ["/api/legal/memo", "/api/legal/assistant", "/api/legal/transcribe", "/api/legal/speech", "/api/legal/voice-turn", "/api/legal/memo-dictation", "/api/legal/tools"].includes(path)) throw error;
+      if ((path === "/api/payments/sadad" && init.method === "POST") || init.signal?.aborted || ["/api/legal/memo", "/api/legal/assistant", "/api/legal/transcribe", "/api/legal/speech", "/api/legal/voice-turn", "/api/legal/memo-dictation", "/api/legal/tools"].includes(path)) throw error;
       lastError = error;
       if (attempt < 2) await new Promise((resolve) => window.setTimeout(resolve, 550 * (attempt + 1)));
     }
@@ -1677,11 +1677,11 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
       const input: Record<string, unknown> = { ...memoInput, informationConfirmed: memoApproved, interfaceLanguage: language, outputLanguage: "ar" };
       failureStage = "payment";
       const policyResponse = await memoFetch("/api/payments/sadad", token, { signal: controller.signal });
-      const currentPolicy = await readServiceJson<{ required: boolean; publicCheckoutEnabled: boolean; priceFils: number; ready: boolean; environment: string; error?: string }>(policyResponse);
+      const currentPolicy = await readServiceJson<{ required: boolean; enabled: boolean; generationGate?: string; publicCheckoutEnabled: boolean; priceFils: number; ready: boolean; environment: string; error?: string }>(policyResponse);
       if (!policyResponse.ok || typeof currentPolicy.required !== "boolean") throw new Error(currentPolicy.error || payUi.policyError);
       setPaymentPolicy(currentPolicy);
       if (currentPolicy.required || paymentAttempt.current) {
-        if (currentPolicy.publicCheckoutEnabled !== true && !paymentAttempt.current) throw new Error(payUi.policyError);
+        if (!paymentAttempt.current && (currentPolicy.publicCheckoutEnabled !== true || currentPolicy.ready !== true || currentPolicy.enabled !== true || currentPolicy.generationGate !== "writer-reviewer-v1")) throw new Error(payUi.policyError);
         setCheckingPayment(true);
         if (!paymentAttempt.current) {
           const attempt = newPaymentAttempt();

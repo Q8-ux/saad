@@ -1,5 +1,5 @@
 import { pleadingFields } from "./pleading-document";
-export const MAX_MEMO_STORY_CHARS = 30000;
+export const MAX_MEMO_STORY_CHARS = Number.MAX_SAFE_INTEGER;
 export const memoStoryText = (facts = "", requests = "") => [facts.trim(), requests.trim()].filter(Boolean).join("\n\n");
 export const memoVoiceFields = {...pleadingFields,clientName:"الاسم",caseNumber:"رقم القضية",partyRole:"الصفة",otherParty:"الخصم",caseType:"نوع الدعوى",court:"المحكمة المذكورة",allParties:"الأطراف والصفات",facts:"الوقائع",requests:"الطلبات",legalIssues:"المسائل القانونية"};
 export function dictationFields(value: Record<string, unknown>) {

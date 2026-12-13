@@ -1,0 +1,26 @@
+// Keep the native v280 receipt flow, not the older research mirror.
+import {readFileSync,writeFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import assert from 'node:assert/strict';
+const asset=name=>new URL('../assets/'+name,import.meta.url);
+const base=readFileSync(asset('index-BQG7Kj2c.js'),'utf8');
+const hash=s=>createHash('sha256').update(s).digest('hex');
+assert.equal(hash(base),'e26f0ce2f3be6d4568cc921aadd4b8a9748056b66ec53aed8f34279478f2e841');
+const original='if(i.publicCheckoutEnabled!==!0&&!y.current)throw Error(b.policyError);';
+const condition='!y.current&&(i.publicCheckoutEnabled!==true||i.ready!==true||i.enabled!==true||i.generationGate!=="writer-reviewer-v1")';
+const guarded='if('+condition+')throw Error(b.policyError);';
+const retry='if(n.signal?.aborted||[`/api/legal/memo`,`/api/legal/memo-office-intake`';
+const noRetry='if((e==="/api/payments/sadad"&&n.method==="POST")||n.signal?.aborted||[`/api/legal/memo`,`/api/legal/memo-office-intake`';
+for(const match of [original,retry])assert.equal(base.split(match).length,2);
+const result=base.replace(original,guarded).replace(retry,noRetry);
+assert.equal(result.replace(guarded,original).replace(noRetry,retry),base);
+const blocked=Function('i','y','return '+condition);
+const policy={enabled:true,ready:true,publicCheckoutEnabled:true,generationGate:'writer-reviewer-v1'};
+for(const key in policy)assert.equal(blocked({...policy,[key]:undefined},{}),true);
+assert.equal(blocked(policy,{}),false);
+assert.equal(blocked({},{current:{attemptId:'synthetic'}}),false);
+assert.ok(result.includes('r.status===202&&Lt(i)'));
+const name='index-'+hash(result).slice(0,12)+'.js';
+if(process.argv.includes('--write'))writeFileSync(asset(name),result);
+else assert.equal(readFileSync(asset(name),'utf8'),result);
+console.log(name,hash(result));

@@ -5,6 +5,13 @@ import { compatibleTextResponse, textProviderConfig, TextProviderError, type Tex
 import { parsePleadingContent, pleadingContentSchema, type PleadingContent } from "./pleading-document";
 
 export const sequentialMemoRevision = "openai-meta-review-1";
+export function reviewConfig(runtime: TextProviderEnvironment) {
+  if (runtime.LEGAL_MEMO_REVIEW_PROVIDER === "meta" || runtime.LEGAL_AI_PROVIDER === "meta") {
+    return textProviderConfig({...runtime, META_MODEL:runtime.META_MODEL?.startsWith("muse-") ? runtime.META_MODEL : "muse-spark-1.3"}, "meta");
+  }
+  if (!runtime.OPENROUTER_API_KEY?.trim()) throw new MetaMemoReviewError("configuration");
+  return textProviderConfig({ ...runtime, OPENROUTER_MODEL: runtime.META_MODEL?.startsWith("meta-llama/") ? runtime.META_MODEL : runtime.OPENROUTER_MODEL || runtime.OPENROUTER_FREE_MODEL || "meta-llama/llama-3.3-70b-instruct:free" }, "openrouter");
+}
 export class MetaMemoReviewError extends Error {
   constructor(public code: "configuration" | "timeout" | "authentication" | "rate_limit" | "unavailable" | "incomplete", public upstreamStatus?: number) {
     super(`META_REVIEW_${code.toUpperCase()}`);
@@ -28,8 +35,7 @@ export async function reviewMetaMemo(input: MetaMemoReviewInput, signal?: AbortS
 }): Promise<{ content: PleadingContent; model: string }> {
   try {
     const runtime = await (dependencies?.resolve || resolveTextEnvironment)(dependencies?.runtime || env as unknown as TextProviderEnvironment);
-    if (!runtime.OPENROUTER_API_KEY?.trim()) throw new MetaMemoReviewError("configuration");
-    const config = textProviderConfig({ ...runtime, OPENROUTER_MODEL: runtime.META_MODEL || runtime.OPENROUTER_MODEL || runtime.OPENROUTER_FREE_MODEL || "meta-llama/llama-3.3-70b-instruct:free" }, "openrouter");
+    const config = reviewConfig(runtime);
     const response = await compatibleTextResponse({
       method: "POST",
       body: JSON.stringify({

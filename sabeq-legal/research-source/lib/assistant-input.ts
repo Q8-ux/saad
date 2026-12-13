@@ -1,7 +1,7 @@
 // The input budget is shared by the browser and API. Never cut a case message.
 export const ASSISTANT_MESSAGE_LIMIT = Number.MAX_SAFE_INTEGER;
 export const ASSISTANT_CONTEXT_LIMIT = Number.MAX_SAFE_INTEGER;
-export const ASSISTANT_REQUEST_BYTES = 384_000;
+export const ASSISTANT_REQUEST_BYTES = 2_097_152;
 export type AssistantMessage = { role: "user" | "assistant"; content: string };
 const copy = {
   ar: { short: "اكتب رسالة من حرفين على الأقل.", long: "الرسالة تتجاوز الحد المسموح: ١٦٬٠٠٠ حرف. اختصرها أو وزّعها على رسائل مع توضيح أنها أجزاء من القضية نفسها. لم يُرسل النص.", history: "سياق المحادثة يتجاوز الحد المسموح: ٦٠٬٠٠٠ حرف. صدّر المحادثة ثم ابدأ محادثة جديدة بملخص الوقائع. لم يُرسل النص.", hint: "" },

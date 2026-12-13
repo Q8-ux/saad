@@ -8,7 +8,7 @@ export async function POST(request: Request) {
   try {
     assertSameOrigin(request); await requireMemoUserOrGuest(request); await requireServiceEnabled("memo", request);
     await enforceRateLimit(request, "memo-dictation", 30, "hour");
-    const raw = await readJsonObject(request, 128000);
+    const raw = await readJsonObject(request, 2_097_152);
     const transcript = cleanMultiline(raw.transcript, "تفاصيل القضية", { min: 2, max: MAX_MEMO_STORY_CHARS });
     return privateJson({ analysis: await analyzeMemoDictation(transcript, request.signal, cleanLanguage(raw.language)) });
   } catch (error) {

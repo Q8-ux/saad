@@ -27,14 +27,14 @@ export async function POST(request: Request) {
     assertSameOrigin(request);
     const user = await requireMemoUserOrGuest(request);
     await requireServiceEnabled("memo", request);
-    const raw = await readJsonObject(request, 32_000);
+    const raw = await readJsonObject(request, 2_097_152);
     await enforceRateLimit(request, "legal-draft-tools", user ? 18 : 6, "hour");
     if (!isDraftAction(raw.action)) throw new RequestError("أداة الصياغة المطلوبة غير صحيحة.");
 
     const action = raw.action;
     const language = cleanLanguage(raw.language);
-    const text = cleanMultiline(raw.text, "النص", { min: 10, max: 12_000 });
-    const context = cleanMultiline(raw.context, "السياق", { max: 12_000, required: false });
+    const text = cleanMultiline(raw.text, "النص", { min: 10, max: Number.MAX_SAFE_INTEGER });
+    const context = cleanMultiline(raw.context, "السياق", { max: Number.MAX_SAFE_INTEGER, required: false });
     const caseType = cleanString(raw.caseType, "نوع القضية", { max: 120, required: false });
     const searchQuery = `${caseType} ${text.slice(0, 1_300)} ${context.slice(0, 650)}`;
     const evidence = await searchLegalEvidence(searchQuery, 8);
@@ -70,7 +70,7 @@ ${legalContext}`,
     return privateJson({ text: output, sourceCount: sources.length, sources });
   } catch (error) {
     const openAIError = openAIErrorResponse(error, "تعذر تنفيذ أداة الصياغة حالياً. يرجى المحاولة مجدداً.");
-    if (openAIError) return privateJson({ error: openAIError.message }, openAIError.status);
+    if (openAIError) return privateJson({ error: "تعذر إكمال المذكرة حالياً. احتفظ برقم الطلب ولا تدفع مجدداً.", ...(managementRequestId ? { requestId: managementRequestId } : {}), stage: requestStage }, 503);
     if (error instanceof RequestError) return errorResponse(error);
     return privateJson({ error: "تعذر تنفيذ أداة الصياغة حالياً. يرجى المحاولة مجدداً." }, 503);
   }
