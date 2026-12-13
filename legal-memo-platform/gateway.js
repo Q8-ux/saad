@@ -106,14 +106,14 @@ function contextText(items) {
 function requireAi(res) {
   const client = aiClient();
   if (client) return client;
-  res.status(503).json({ error: 'لم يتم إعداد مفتاح OpenAI على الخادم.' });
+  res.status(503).json({ error: 'الخدمة غير متاحة مؤقتاً. يرجى المحاولة لاحقاً.' });
   return null;
 }
 
 function requireTextAi(res) {
   const client = createTextAiClient({ OpenAI });
   if (client) return client;
-  res.status(503).json({ error: 'لم يتم إعداد مزود النص القانوني ومفتاحه على الخادم.' });
+  res.status(503).json({ error: 'خدمة المذكرات والمساعد القانوني غير متاحة مؤقتاً. يرجى عدم الدفع أو إعادة الدفع.' });
   return null;
 }
 
@@ -211,7 +211,7 @@ app.get('/api/legal/search', (req, res) => {
 app.post('/api/legal/assistant', jsonBody, async (req, res) => {
   const client = requireTextAi(res);
   if (!client) return;
-  const question = String(req.body?.question || '').trim().slice(0, 12000);
+  const question = String(req.body?.question || req.body?.message || '').trim();
   const language = String(req.body?.language || 'ar').trim().toLowerCase();
   if (!question) return res.status(400).json({ error: 'السؤال مطلوب.' });
 
@@ -242,8 +242,8 @@ app.post('/api/legal/draft-tools', jsonBody, async (req, res) => {
   const client = requireTextAi(res);
   if (!client) return;
   const action = String(req.body?.action || '').trim();
-  const text = String(req.body?.text || '').trim().slice(0, 30000);
-  const context = String(req.body?.context || '').trim().slice(0, 12000);
+  const text = String(req.body?.text || '').trim();
+  const context = String(req.body?.context || '').trim();
   const caseType = String(req.body?.caseType || '').trim().slice(0, 200);
   if (!text) return res.status(400).json({ error: 'النص مطلوب.' });
 
@@ -274,8 +274,8 @@ app.post('/api/legal/memo', jsonBody, memoPaymentGate(), async (req, res) => {
   const client = requireTextAi(res);
   if (!client) return;
   const body = req.body || {};
-  const facts = String(body.facts || '').trim().slice(0, 40000);
-  const requests = String(body.requests || '').trim().slice(0, 20000);
+  const facts = String(body.facts || '').trim();
+  const requests = String(body.requests || '').trim();
   const issues = Array.isArray(body.legalIssues) ? body.legalIssues.join('، ') : String(body.legalIssues || '');
   const researchQuery = [body.caseType, issues, facts, requests].filter(Boolean).join(' ').slice(0, 18000);
 
