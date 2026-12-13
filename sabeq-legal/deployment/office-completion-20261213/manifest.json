@@ -1,0 +1,78 @@
+{
+  "feature": "office-completion-and-intake-resilience",
+  "baseNativeSource": "225edb78c1d29a60e4b687854590faa7d389af9b",
+  "nativeSource": "c35e52dc9dc36c79ad9ad4a7dadee60b0456845d",
+  "nativeVersion": 279,
+  "publicAsset": "index-BB-nBm0m.js",
+  "publicAssetSha256": "579ad6875985c3cc5869a4c72e5a865c7dd6a4b39ae92a183793a0202f90c58a",
+  "patchSha256": "5e64f8eb2b25d8dc3da16cd53644b026543fe04aaf64609e9151684d0f8c31c2",
+  "internalReleaseChecks": {
+    "checks": [
+      {
+        "counts": {
+          "cancelled": 0,
+          "fail": 0,
+          "pass": 49,
+          "skipped": 0,
+          "tests": 49,
+          "todo": 0
+        },
+        "durationMs": 3417,
+        "exitCode": 0,
+        "id": "sources",
+        "outputSha256": "16ba90b4dcc150120719f5eca022a0ae4af92630fa2d5cc6c0c58e3174643be4",
+        "passed": true,
+        "reason": "passed"
+      },
+      {
+        "counts": {
+          "cancelled": 0,
+          "fail": 0,
+          "pass": 390,
+          "skipped": 0,
+          "tests": 390,
+          "todo": 0
+        },
+        "durationMs": 96553,
+        "exitCode": 0,
+        "id": "memo",
+        "outputSha256": "27033a0851a3bde066900bd80a41e7de6afee8edaf5a7c7c3c6ce5cb4bdb6719",
+        "passed": true,
+        "reason": "passed"
+      },
+      {
+        "counts": {
+          "cancelled": 0,
+          "fail": 0,
+          "pass": 126,
+          "skipped": 0,
+          "tests": 126,
+          "todo": 0
+        },
+        "durationMs": 136582,
+        "exitCode": 0,
+        "id": "access",
+        "outputSha256": "befdac8f0e9d557c3b2858df05d19ee8778790d6f7c348896183357858d449e6",
+        "passed": true,
+        "reason": "passed"
+      }
+    ],
+    "engineCommit": "cfb9625147ba20b35f59acbbe804afcb720013d1",
+    "engineVersion": "4.0.2",
+    "profile": "site",
+    "runId": "release-4846ce4af71b413480f4d7878dafa145",
+    "schemaVersion": 1,
+    "sourceFingerprint": "b9853f718c00bda693ad7a2827167daa00d10c460e5e8209a9bc317e17d47f13",
+    "sourceRevision": "225edb78c1d29a60e4b687854590faa7d389af9b",
+    "state": "passed"
+  },
+  "workerBuild": "npm run build passed;6 dashboard groups;internal gate;Vinext;built-provider check",
+  "publicBuild": "passed",
+  "baselineTypeDiagnostics": 41,
+  "newTypeDiagnostics": 0,
+  "paidModelTested": false,
+  "privateCasesModified": false,
+  "providerCreditBalanceChanged": false,
+  "nativeDeployment": "appgdep_6b1eadebbbb881918ea9907357ae553c",
+  "nativePublication": "succeeded"
+}

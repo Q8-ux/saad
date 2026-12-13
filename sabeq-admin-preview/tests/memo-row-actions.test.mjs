@@ -114,6 +114,6 @@ test('share is prepared separately, contains selected text only and supports can
 test('generated documents are mirrored and both entrypoints load exports before the admin',()=>{
   assert.equal(documents,readFileSync(new URL('../../sabeq-legal/research-source/public/management/memo-documents.js',import.meta.url),'utf8'));
   for(const path of ['../index.html','../../sabeq-legal/research-source/public/management/index.html']){
-    const html=readFileSync(new URL(path,import.meta.url),'utf8');assert.ok(html.indexOf('./memo-documents.js')<html.indexOf('./admin.js'));assert.match(html,/admin.js\?v=20261213-actions1/);
+    const html=readFileSync(new URL(path,import.meta.url),'utf8');assert.ok(html.indexOf('./memo-documents.js')<html.indexOf('./admin.js'));assert.match(html,/admin.js\?v=20261213-actions2/);
   }
 });

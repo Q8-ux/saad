@@ -74,3 +74,5 @@ html:has(dialog.memo-detail[open]){overflow:hidden}
 .memo-action-grid button:disabled{cursor:not-allowed}
 .memo-print-frame{position:fixed;inset:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none}
 @media(max-width:480px){.memo-action-grid{grid-template-columns:minmax(0,1fr)}.memo-row-action{min-width:112px;padding-inline:10px}}
+
+.memo-office-needs{border-inline-start:4px solid var(--accent,#17677a);background:var(--paper,#f4f8f9);padding:18px}.memo-office-needs li{margin-block:10px}

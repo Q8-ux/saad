@@ -1,13 +1,13 @@
 {
-  "revision": "memo-row-actions-20261213",
-  "backendSource": "225edb78c1d29a60e4b687854590faa7d389af9b",
+  "revision": "office-completion-20261213",
+  "backendSource": "c35e52dc9dc36c79ad9ad4a7dadee60b0456845d",
   "sourceRepository": "https://github.com/Q8-ux/saad",
   "paymentVisibility": "admin-only-by-default",
   "paymentsLink": "#payments",
   "programmerLink": "#programmer",
   "programmerScope": "advice-and-explicit-follow-up",
   "fccGateway": "requires-independent-configured-service",
-  "backendVersion": 278,
+  "backendVersion": 279,
   "projectProviderConfigured": true,
   "liveInferenceVerified": false,
   "localChecksPassed": 49,
@@ -146,5 +146,13 @@
     "pdfMode": "browser-print-dialog",
     "pdfBinaryInspected": false,
     "nativeReleaseChecksPassed": 564
+  },
+  "officeCompletion": {
+    "nativeVersion": 279,
+    "questions": "private-per-case;escaped;visible-beside-original-input",
+    "caseInputEditor": "partial-save-with-original-retained",
+    "combinedClientAndViewerTestsPassed": 65,
+    "providerBillingIsOfficeTask": true,
+    "realEmailSentInTests": false
   }
 }

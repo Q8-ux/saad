@@ -13,9 +13,9 @@ function fixture(record,status=200,role=null) {
     return nodes.get(id);
   }
   const document={getElementById:node,addEventListener:(name,handler)=>events.set(name,handler),querySelector:()=>null,querySelectorAll:()=>[],hidden:false};
-  vm.runInNewContext(role?source.replace('void boot();',`manager={role:${JSON.stringify(role)}};rows=[${JSON.stringify(record)}];inspectMemoList(memoListHTML());`):source,{document,inspectMemoList:html=>{listHTML=html;},sessionStorage:{getItem:()=>null,setItem(){},removeItem(){}},location:{href:'https://preview.example.invalid/management/',pathname:'/management/'},history:{replaceState(){}},URL,URLSearchParams,AbortSignal,Intl,Date,console,setInterval(){},setTimeout(){},clearTimeout(){},fetch:async(url,init)=>{calls.push({url,init});return Response.json(status===200?{memo:record}:{error:'غير مصرح.'},{status});}});
+  vm.runInNewContext(role?source.replace('void boot();',`manager={role:${JSON.stringify(role)}};rows=[${JSON.stringify(record)}];inspectMemoList(memoListHTML());`):source,{document,inspectMemoList:html=>{listHTML=html;},sessionStorage:{getItem:()=>null,setItem(){},removeItem(){}},location:{href:'https://preview.example.invalid/management/',pathname:'/management/'},history:{replaceState(){}},URL,URLSearchParams,AbortSignal,Intl,Date,console,setInterval(){},setTimeout(){},clearTimeout(){},fetch:async(url,init)=>{calls.push({url,init});return Response.json(status===200?{memo:{...record,id:record?.id||new URL(url).searchParams.get('id')}}:{error:'غير مصرح.'},{status});}});
   const click=async dataset=>{events.get('click')({target:{closest:()=>({dataset,disabled:false,hasAttribute:()=>false})}});await new Promise(resolve=>setImmediate(resolve));};
-  return {open:async(id='synthetic-record')=>{await click({memo:id});return node('detail-content').innerHTML;},list:()=>listHTML,close:()=>click({action:'close-dialog'}),node,calls};
+  return {open:async(id=record?.id||'synthetic-record')=>{await click({memo:id});return node('detail-content').innerHTML;},list:()=>listHTML,close:()=>click({action:'close-dialog'}),node,calls};
 }
 const base={client_name:'طلب اصطناعي',case_type:'مدني',status:'needs_review',created_at:'2026-10-29 01:00:00'};
 test('a recovery checkpoint is separate, unverified and escaped, with no approval action',async()=>{
@@ -101,4 +101,10 @@ test('memo list and detail show the classified form and flag ambiguity without a
  assert.match(f.list(),/صيغة المستند/);assert.match(f.list(),/مذكرة دفاع/);
  const html=await f.open();assert.match(html,/صيغة المستند/);assert.match(html,/تعارض مع الصيغة المطلوبة — يحتاج مراجعة/);
  assert.equal(record.case_type,'مدني');assert.ok(f.calls.every(call=>!call.init?.method||call.init.method==='GET'));
+});
+
+
+test('office completion gaps appear beside their own original case and are escaped',async()=>{
+ const record={...base,id:'synthetic-office-request',status:'needs_information',input_json:JSON.stringify({caseStory:'الرواية الأصلية الاصطناعية للقضية ألف',officeReviewNeeds:[{key:'clientName',question:'استكمل اسم الموكل <img src=x>'},{key:'partyRole',question:'راجع صفة مقدم هذه القضية'}]}),output_text:''};
+ const f=fixture(record,200,'administrator');const html=await f.open();assert.match(html,/مطلوب استكماله من المكتب/);assert.match(html,/استكمل اسم الموكل &lt;img/);assert.doesNotMatch(html,/<img/);assert.match(html,/استكمال بيانات هذه القضية/);assert.match(html,/الرواية الأصلية الاصطناعية للقضية ألف/);assert.ok(f.calls.every(c=>!c.init?.method||c.init.method==='GET'));
 });
