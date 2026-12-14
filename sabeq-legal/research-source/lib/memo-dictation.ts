@@ -13,5 +13,5 @@ export async function understandMemoStory(request: (path: string, init: RequestI
   const response = await request("/api/legal/memo-dictation", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ transcript, language }), signal });
   const data = await response.json();
   if (!response.ok || !data.analysis || typeof data.analysis !== "object") throw new Error(data.error || "MEMO_STORY_UNAVAILABLE");
-  return { fields: dictationFields(data.analysis), text: typeof data.analysis.correctedTranscript === "string" && data.analysis.correctedTranscript.trim() ? data.analysis.correctedTranscript : transcript, warnings: Array.isArray(data.analysis.warnings) ? data.analysis.warnings.filter((warning: unknown): warning is string => typeof warning === "string") : [] };
+  return { fields: dictationFields(data.analysis), text: transcript, warnings: Array.isArray(data.analysis.warnings) ? data.analysis.warnings.filter((warning: unknown): warning is string => typeof warning === "string") : [] };
 }

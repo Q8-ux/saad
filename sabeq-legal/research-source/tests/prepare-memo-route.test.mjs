@@ -14,6 +14,30 @@ test("provider extraction failure still returns available facts and reviewable f
  const response=await endpoint(async()=>{throw Error("synthetic outage");})(request({facts}));
  assert.equal(response.status,200);const result=await response.json();assert.equal(result.input.facts,facts);assert.equal(result.input.draftMode,"available_evidence");assert.match(result.input.clientName,/غير مذكور/);assert.ok(result.notes.length);
 });
+test("a long narrative reaches extraction intact alongside independent document details",async()=>{
+ const facts="وقائع اختبارية مستقلة وملخص سابق. ".repeat(470).trim();
+ const tail="في ختام الوصف أضيف الطلب الاصطناعي: فحص إيصال التسليم المتأخر.";
+ const caseStory=("تفاصيل اصطناعية متتابعة عن التعامل دون أسماء حقيقية. ".repeat(800)).slice(0, 28_500)+"\n"+tail;
+ const receipt="مرفق اصطناعي مستقل يثبت وجود إيصال.";
+ let seen="";
+ const response=await endpoint(async context=>{seen=context;return {requests:"فحص إيصال التسليم المتأخر"};})(request({facts,caseStory,documentContext:receipt}));
+ assert.equal(response.status,200);
+ assert.ok(seen.includes(caseStory));
+ assert.ok(seen.includes(receipt));
+ assert.equal((await response.json()).input.requests,"فحص إيصال التسليم المتأخر");
+});
+test("oversized narratives return a length error before any extraction",async()=>{
+ const response=await endpoint(async()=>assert.fail("unexpected model request"))(request({caseStory:"س".repeat(30_001)}));
+ assert.equal(response.status,422);
+ assert.match((await response.json()).error,/30,000/);
+});
+test("dictation display preserves the original narrative independently of the extracted summary",async()=>{
+ const {understandMemoStory}=load("../lib/memo-dictation.ts",{"./pleading-document":{pleadingFields:{}}});
+ const transcript="وقائع اصطناعية مفصلة للتجربة.\nفي النهاية المرجع اختبار-123 والطلب فحص الإيصال.";
+ const result=await understandMemoStory(async()=>Response.json({analysis:{facts:"ملخص",correctedTranscript:"نص أقصر",requests:"فحص الإيصال"}}),transcript,"ar");
+ assert.equal(result.text,transcript);
+ assert.equal(result.fields.requests,"فحص الإيصال");
+});
 test("attachments supplement missing names and requests while reviewed facts survive",async()=>{
  const facts="وقائع اصطناعية سبق أن راجعها المستخدم دون تغيير.";
  const response=await endpoint(async()=>({facts:"إعادة صياغة غير مطلوبة",clientName:"طرف تجريبي",otherParty:"اسم مخترع",requests:"رفض المطالبة الاصطناعية"}))(request({facts,documentContext:"مستند اصطناعي مقدم من طرف تجريبي"}));
