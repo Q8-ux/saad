@@ -274,10 +274,22 @@
     toast('تم تنزيل المشروع شاملاً الطلبات التي لم يصدر لها رد.');
   }
   function memoCheckpointNotice(memo) {
-    const checkpoint=memo.generationCheckpoint;
-    if(!checkpoint||checkpoint.verified!==false||!checkpoint.content)return '';
-    const content=checkpoint.content;
-    return `<section class="record-section" aria-label="نسخة استرداد غير معتمدة"><h3>نسخة استرداد أولية — غير معتمدة</h3><p class="banner warning">هذه نسخة كتابة أولية محفوظة للمكتب فقط، وليست المذكرة النهائية. لم يثبت اجتيازها فحوص المصادر والصفات والطلبات والدفوع. لا تُقدّم للمحكمة قبل مراجعتها.</p><p class="service-status">تاريخ الحفظ: ${date(checkpoint.savedAt)} · رمز المرحلة أو السبب: <bdi>${esc(memo.error_code||'غير محدد')}</bdi></p><details><summary>عرض النص الأولي المحفوظ</summary>${[['الوقائع',content.facts],['الأسباب والدفوع',content.grounds],['الطلبات',content.requests]].map(([title,text])=>`<h4>${title}</h4><article class="record-document record-prose" dir="rtl" lang="ar">${esc(text||'لم يُكتب نص لهذا القسم.')}</article>`).join('')}</details></section>`;
+    const cp=memo.generationCheckpoint;
+    const preview=memo.workingPreview;
+    const content=cp?.verified===false?cp.content:preview?.origin==='working'?preview.content:null;
+    if(!content||memoHasOutput(memo)||memo.status==='cancelled')return '';
+    const data=savedValue(memo.input_json)||{};
+    const title=preview?'مسودة عمل من بيانات الطلب — معاينة غير محفوظة':cp.origin==='working'?'مسودة عمل محفوظة — غير معتمدة':'نسخة استرداد أولية — غير معتمدة';
+    const notes=new Set(Array.isArray(content.factualNotes)?content.factualNotes.filter(x=>typeof x==='string'&&x.trim()):[]);
+    const missing={clientName:'اسم مقدم المذكرة',otherParty:'اسم الخصم',partyRole:'صفة مقدم المذكرة',court:'المحكمة الحالية'};
+    for(const [key,label] of Object.entries(missing))if(!String(data[key]||'').trim()||/^\[.*غير /u.test(data[key]))notes.add('استكمال '+label+' من أوراق هذه القضية.');
+    if(!content.requests?.trim())notes.add('تثبيت الطلبات الختامية من الصحيفة، وفصلها عن طلبات الخصم.');
+    if(content.legalResearchNotes)notes.add(content.legalResearchNotes);
+    if(memo.error_code==='defense_review')notes.add('مراجعة كل دفع مع الواقعة والسند والطلب المرتبط به؛ لم يكتمل فحص الدفوع.');
+    if(memo.error_code==='source_review')notes.add('مطابقة المواد والأحكام مع المصادر المعتمدة قبل استعمالها.');
+    if(memo.error_code==='legal_route_review')notes.add('مطابقة صفة مقدم الطلب والمرحلة مع صيغة المستند.');
+    const sections=[['الوقائع',content.facts],['الأسباب والدفوع',content.grounds],['الطلبات',content.requests]];
+    return `<section class="record-section" aria-label="مسودة للمراجعة"><h3>${esc(title)}</h3><p class="service-status">للمكتب فقط. لا تُقدّم للمحكمة قبل التحقق من الصفة والوقائع والأسانيد والطلبات.</p>${sections.filter(([,v])=>v).map(([label,value])=>`<h4>${label}</h4><article class="record-document record-prose" dir="rtl" lang="ar">${esc(value)}</article>`).join('')}<h3>يرجى الانتباه قبل اعتماد المذكرة</h3><ul>${[...notes].map(note=>`<li>${esc(note)}</li>`).join('')}</ul>${memoOfficeNeeds(memo)}</section>`;
   }
   function memoProjectHistory(memo) {
     const file=memo.projectFile;if(!file)return '';
@@ -518,7 +530,8 @@
   }
   function memoRecord(memo) {
     const actions = `${memoRevisionControls(memo)}${canReviewMemos()?'<div class="actions"><button type="button" data-memo-file="true">تنزيل ملف الطلب والردود</button></div>':''}${manager?.role==='administrator'&&/^[A-Za-z0-9_-]+$/.test(memo.id)&&memo.status!=='running'?'<div class="actions"><button data-memo-generate="true">مراجعة البيانات وتوليد نسخة مستقلة</button></div>':''}`;
-    return `<header class="record-heading"><h2 id="memo-detail-title" class="detail-title">${esc(memo.client_name || 'طلب مذكرة')}</h2><p class="detail-meta">آخر تعديل: ${date(memo.updated_at||memo.created_at)} · تاريخ الإنشاء: ${date(memo.created_at)}${memo.case_type?` · ${esc(memo.case_type)}`:''}</p><p class="detail-meta">صيغة المستند: ${memoDocumentLabel(memo)}</p>${memoStatusBadge(memo)}${actions?`<details class="memo-actions"><summary>إجراءات المذكرة</summary><div class="memo-actions-body">${actions}</div></details>`:''}</header><div class="record-scroll" tabindex="0" role="region" aria-label="تفاصيل الطلب والمذكرة">${memoFailureNotice(memo)}${memoOfficeNeeds(memo)}${memoContactDetails(memo)}<section class="record-section" aria-labelledby="record-input-title"><h3 id="record-input-title">بيانات الطلب</h3>${requestDetails(memo.input_json)}</section><section class="record-section" aria-labelledby="record-output-title"><h3 id="record-output-title">المذكرة المحفوظة</h3><article class="record-document record-prose" dir="rtl" lang="ar">${memoOCRNotice(memo.output_text)}${memoContent(memo.output_text)}</article></section>${memoCheckpointNotice(memo)}${memoProjectHistory(memo)}</div>`;
+    const work=memoCheckpointNotice(memo);
+    return `<header class="record-heading"><h2 id="memo-detail-title" class="detail-title">${esc(memo.client_name || 'طلب مذكرة')}</h2><p class="detail-meta">آخر تعديل: ${date(memo.updated_at||memo.created_at)} · تاريخ الإنشاء: ${date(memo.created_at)}${memo.case_type?` · ${esc(memo.case_type)}`:''}</p><p class="detail-meta">صيغة المستند: ${memoDocumentLabel(memo)}</p>${memoStatusBadge(memo)}${actions?`<details class="memo-actions"><summary>إجراءات المذكرة</summary><div class="memo-actions-body">${actions}</div></details>`:''}</header><div class="record-scroll" tabindex="0" role="region" aria-label="تفاصيل الطلب والمذكرة">${work||memoFailureNotice(memo)}${work?"":memoOfficeNeeds(memo)}${memoContactDetails(memo)}<section class="record-section" aria-labelledby="record-input-title"><h3 id="record-input-title">بيانات الطلب</h3>${requestDetails(memo.input_json)}</section>${work?"":`<section class="record-section" aria-labelledby="record-output-title"><h3 id="record-output-title">المذكرة المحفوظة</h3><article class="record-document record-prose" dir="rtl" lang="ar">${memoOCRNotice(memo.output_text)}${memoContent(memo.output_text)}</article></section>`}${memoProjectHistory(memo)}</div>`;
   }
   async function openMemoGeneration(id, documentKind) {
     if(manager?.role!=='administrator')throw Error('التوليد متاح للمسؤول فقط.');
