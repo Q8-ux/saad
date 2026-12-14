@@ -66,13 +66,14 @@
   const panel = (title,body,action='') => `<section class="panel"><div class="panel-head"><h3>${esc(title)}</h3>${action}</div>${body}</section>`;
   const input = (name,label,value='',options='') => `<label class="field"><span>${esc(label)}</span><input name="${esc(name)}" value="${esc(value)}" ${options}></label>`;
   let token='',manager=null,section='overview',snapshot=null,wa=null,mail=null,gmail=null,gmailInboxRows=[],verificationMail=null,notificationMail=null,mailboxData=null,paymentsData=null,rows=[],offset=0,query='',memoStatus='',memoView='all',recoveryReport=null,memoArchiveAvailable=false,memoArchiveError='',pendingMemoId='',hasMore=false,busy=false,autoRefreshBusy=false,refreshRevision=0,toastTimer;
+  let memoRenderedParams=null;
   try { token=sessionStorage.getItem(SESSION)||''; } catch { /* storage is checked when signing in */ }
   async function api(path,body,method,signal) {
     const requestToken=token;
     const response=await fetch(API+path,{method:method || (body?'POST':'GET'),headers:{...(requestToken?{Authorization:'Bearer '+requestToken}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(path==='memo-generation'?300_000:35_000)]):AbortSignal.timeout(path==='memo-generation'?300_000:30_000)});
     const data=await response.json().catch(()=>({error:'لم تصل استجابة قابلة للقراءة.'}));
     if(response.status===401 && token===requestToken && !['exchange','password-login','password-recovery-request','password-recovery-confirm'].includes(path)) {token='';manager=null;sessionStorage.removeItem(SESSION);loginScreen('انتهت الجلسة. سجّل الدخول للمتابعة.');}
-    if(!response.ok)throw Error(data.error||'تعذر الاتصال بخدمة الإدارة.');
+    if(!response.ok)throw Object.assign(Error(data.error||'تعذر الاتصال بخدمة الإدارة.'),{status:response.status});
     return data;
   }
   async function managementFile(path,signal) {
@@ -110,6 +111,7 @@
   }
   function canSection(id){return Object.hasOwn(labels,id)&&(!manager?.sections||manager.sections.includes(id));}
   function shell() {
+    memoRenderedParams=null;
     if(!canSection(section)){section=manager?.sections?.[0]||'overview';sessionStorage.setItem('sabeq-admin-section',section);history.replaceState(null,'',location.pathname+'#'+section);}
     const groups=[['المتابعة',['overview','memos','forms','inbox','notifications']],['إدارة الموقع',['users','site','services','bookings']],['إدارة المكتب',['legislation','programmer','paths','commands','updates']],['الربط والإعدادات',['payments','mailboxes','whatsapp','mail']]].map(([title,ids])=>[title,ids.filter(canSection)]).filter(([,ids])=>ids.length);
     app.innerHTML=`<aside class="sidebar" id="admin-navigation"><div class="brand"><img src="./sabeq-logo.png" alt="شعار سابق" width="49" height="49"><div><strong>سابق القانونية</strong><small>مركز إدارة المكتب</small></div></div><nav aria-label="أقسام الإدارة">${groups.map(([title,ids])=>`<p class="nav-group">${title}</p>${ids.map(id=>`<button data-section="${id}" class="${id===section?'active':''}" ${id===section?'aria-current="page"':''}>${icon(id)}<span>${labels[id]}</span><span id="badge-${id}"></span></button>`).join('')}`).join('')}</nav><div class="sidebar-footer"><button data-action="logout">${icon('logout')}<span>تسجيل الخروج</span></button><small>مجموعة سابق القانونية</small></div></aside><button class="scrim" aria-label="إغلاق القائمة" data-action="menu"></button><div class="workspace"><header class="topbar"><div class="page-context"><button class="mobile-menu" data-action="menu" aria-label="فتح القائمة" aria-controls="admin-navigation" aria-expanded="false">${icon('menu')}</button><div class="title-block"><span class="context-label">مركز إدارة سابق</span><h1 id="section-title">${labels[section]}</h1><p id="last-updated">متابعة أعمال المكتب وطلبات الموقع</p></div></div><div class="top-actions"><span class="live">${manager?.role==='reviewer'?'مراجع المذكرات: ':''}${esc(privateActorLabel(manager?.username||manager?.name))}</span><button data-action="refresh" aria-label="تحديث البيانات">${icon('refresh')}<span>تحديث</span></button></div></header><main id="workspace" class="content" tabindex="-1"></main></div>`;
@@ -130,14 +132,48 @@
     return `<div class="source-row"><div><strong>الموقع الرسمي ولوحة التحكم</strong><small>${connected?'الطلبات والمذكرات والرسائل من قاعدة بيانات مشتركة':'لم تصل حالة تحقق من مصدر بيانات الموقع'}${connected&&s.connection.checkedAt?'<br>آخر تحقق: '+date(s.connection.checkedAt):''}</small></div>${badge(connected?'متصل':'لم يُتحقق',connected?'':'warning')}</div>`;
   }
   function memoParams(){return new URLSearchParams({offset:String(offset),q:query,status:memoStatus,view:memoView}).toString();}
+  function temporaryMemoFetch(error){return [502,503,504].includes(error.status)||['TypeError','TimeoutError'].includes(error.name);}
+  async function loadMemoList(workspace) {
+    const params=memoParams(),session=token,account=manager;
+    const current=()=>session===token&&account===manager&&section==='memos'&&params===memoParams()&&workspace===content();
+    const keepList=memoRenderedParams===params;
+    if(!keepList){
+      memoRenderedParams=null;rows=[];hasMore=false;memoArchiveAvailable=false;memoArchiveError='';
+      workspace.innerHTML=heading()+'<div class="skeleton" role="status">جارٍ تحميل البيانات الفعلية…</div>';
+    }
+    try{
+      const path='memos?'+params;
+      let data;
+      try{data=await api(path);}catch(error){
+        if(!current()||!temporaryMemoFetch(error))throw error;
+        data=await api(path+'&source=current',undefined,undefined,AbortSignal.timeout(8_000));
+      }
+      if(!current())return;
+      if(!Array.isArray(data.memos))throw Error('لم تصل قائمة طلبات قابلة للقراءة.');
+      rows=data.memos;hasMore=data.hasMore;memoArchiveAvailable=data.officialAvailable;memoArchiveError=data.officialError;
+      renderMemos();
+      const last=document.getElementById('last-updated');if(last)last.textContent='آخر تحديث: '+date(new Date().toISOString());
+    }catch(error){
+      if(!current())return;
+      const temporary=temporaryMemoFetch(error),last=document.getElementById('last-updated');
+      if(temporary&&keepList){
+        if(last)last.textContent='تعذر تحديث طلبات المذكرات مؤقتًا؛ هذه آخر بيانات متاحة. ستتم إعادة المحاولة تلقائيًا.';
+        return;
+      }
+      memoRenderedParams=null;rows=[];hasMore=false;memoArchiveAvailable=false;memoArchiveError='';
+      if(last)last.textContent='لم يُحدَّث عرض طلبات المذكرات.';
+      workspace.innerHTML=heading()+`<div class="banner error" role="alert">${esc(temporary?'تعذر جلب طلبات المذكرات مؤقتًا. أعد المحاولة بعد التحقق من الاتصال.':error.message)}</div><button data-action="refresh">إعادة المحاولة</button>`;
+    }
+  }
   async function load() {
     if(!token||busy)return;
     busy=true;refreshRevision++;
-    content().innerHTML=heading()+'<div class="skeleton" role="status">جارٍ تحميل البيانات الفعلية…</div>';
     try {
+      if(section==='memos'){await loadMemoList(content());return;}
+      memoRenderedParams=null;
+      content().innerHTML=heading()+'<div class="skeleton" role="status">جارٍ تحميل البيانات الفعلية…</div>';
       if(section==='overview'||section==='notifications'){snapshot=await api('snapshot');renderSnapshot();}
       else if(section==='forms'){rows=(await api('ready-forms')).forms;renderReadyForms();}
-      else if(section==='memos'){const d=await api('memos?'+memoParams());rows=d.memos;hasMore=d.hasMore;memoArchiveAvailable=d.officialAvailable;memoArchiveError=d.officialError;renderMemos(d.officialAvailable,d.officialError);}
       else if(section==='inbox'){const d=await api('inbox?'+new URLSearchParams({offset:String(offset),q:query}));rows=d.messages;hasMore=d.hasMore;renderInbox(d.officialAvailable);}
       else if(['users','site','services','bookings'].includes(section)){await globalThis.SabeqControl.mount(content(),section,api,toast,()=>{token='';manager=null;sessionStorage.removeItem(SESSION);loginScreen('حُفظت بيانات الدخول. سجّل الدخول مجدداً للمتابعة.');},manager.role);}
       else if(section==='legislation'){await globalThis.SabeqLegislation.mount(content(),api,managementFile,toast);}
@@ -238,10 +274,22 @@
     toast('تم تنزيل المشروع شاملاً الطلبات التي لم يصدر لها رد.');
   }
   function memoCheckpointNotice(memo) {
-    const checkpoint=memo.generationCheckpoint;
-    if(!checkpoint||checkpoint.verified!==false||!checkpoint.content)return '';
-    const content=checkpoint.content;
-    return `<section class="record-section" aria-label="نسخة استرداد غير معتمدة"><h3>نسخة استرداد أولية — غير معتمدة</h3><p class="banner warning">هذه نسخة كتابة أولية محفوظة للمكتب فقط، وليست المذكرة النهائية. لم يثبت اجتيازها فحوص المصادر والصفات والطلبات والدفوع. لا تُقدّم للمحكمة قبل مراجعتها.</p><p class="service-status">تاريخ الحفظ: ${date(checkpoint.savedAt)} · رمز المرحلة أو السبب: <bdi>${esc(memo.error_code||'غير محدد')}</bdi></p><details><summary>عرض النص الأولي المحفوظ</summary>${[['الوقائع',content.facts],['الأسباب والدفوع',content.grounds],['الطلبات',content.requests]].map(([title,text])=>`<h4>${title}</h4><article class="record-document record-prose" dir="rtl" lang="ar">${esc(text||'لم يُكتب نص لهذا القسم.')}</article>`).join('')}</details></section>`;
+    const cp=memo.generationCheckpoint;
+    const preview=memo.workingPreview;
+    const content=cp?.verified===false?cp.content:preview?.origin==='working'?preview.content:null;
+    if(!content||memoHasOutput(memo)||memo.status==='cancelled')return '';
+    const data=savedValue(memo.input_json)||{};
+    const title=preview?'مسودة عمل من بيانات الطلب — معاينة غير محفوظة':cp.origin==='working'?'مسودة عمل محفوظة — غير معتمدة':'نسخة استرداد أولية — غير معتمدة';
+    const notes=new Set(Array.isArray(content.factualNotes)?content.factualNotes.filter(x=>typeof x==='string'&&x.trim()):[]);
+    const missing={clientName:'اسم مقدم المذكرة',otherParty:'اسم الخصم',partyRole:'صفة مقدم المذكرة',court:'المحكمة الحالية'};
+    for(const [key,label] of Object.entries(missing))if(!String(data[key]||'').trim()||/^\[.*غير /u.test(data[key]))notes.add('استكمال '+label+' من أوراق هذه القضية.');
+    if(!content.requests?.trim())notes.add('تثبيت الطلبات الختامية من الصحيفة، وفصلها عن طلبات الخصم.');
+    if(content.legalResearchNotes)notes.add(content.legalResearchNotes);
+    if(memo.error_code==='defense_review')notes.add('مراجعة كل دفع مع الواقعة والسند والطلب المرتبط به؛ لم يكتمل فحص الدفوع.');
+    if(memo.error_code==='source_review')notes.add('مطابقة المواد والأحكام مع المصادر المعتمدة قبل استعمالها.');
+    if(memo.error_code==='legal_route_review')notes.add('مطابقة صفة مقدم الطلب والمرحلة مع صيغة المستند.');
+    const sections=[['الوقائع',content.facts],['الأسباب والدفوع',content.grounds],['الطلبات',content.requests]];
+    return `<section class="record-section" aria-label="مسودة للمراجعة"><h3>${esc(title)}</h3><p class="service-status">للمكتب فقط. لا تُقدّم للمحكمة قبل التحقق من الصفة والوقائع والأسانيد والطلبات.</p>${sections.filter(([,v])=>v).map(([label,value])=>`<h4>${label}</h4><article class="record-document record-prose" dir="rtl" lang="ar">${esc(value)}</article>`).join('')}<h3>يرجى الانتباه قبل اعتماد المذكرة</h3><ul>${[...notes].map(note=>`<li>${esc(note)}</li>`).join('')}</ul>${memoOfficeNeeds(memo)}</section>`;
   }
   function memoProjectHistory(memo) {
     const file=memo.projectFile;if(!file)return '';
@@ -265,7 +313,7 @@
       action('file','تنزيل ملف الطلب والردود')].join(''):''}</div>${!hasText?'<p class="service-status">يُتاح تصدير المذكرة ومشاركتها بعد حفظ النص وانتهاء التوليد. يمكنك تنزيل ملف الطلب والردود الآن.</p>':''}${review&&hasText&&!memo.edit?.editable?'<p class="service-status">هذا السجل للقراءة؛ تعديل النص غير متاح له.</p>':''}<p class="service-status">حفظ التعديلات يتم داخل المحرر. الصادرات والمشاركة تخص هذه المذكرة وحدها، وتبقى خاضعة للمراجعة القانونية.</p>`;
   }
   function memoActionSheet(memo){return `<header class="record-heading"><h2 id="memo-detail-title" class="detail-title">إجراءات المذكرة</h2><p>${esc(memo.client_name||'طلب مذكرة')} · <bdi>${esc(memo.case_number||memo.id)}</bdi></p>${memoStatusBadge(memo)}</header><div class="record-scroll">${memoOfficeNeeds(memo)}${memoActionControls(memo)}</div>`;}
-  function renderMemos(){content().innerHTML=heading()+memoExportControls()+filters(true)+`<div id="memo-live-list">${memoListHTML()}</div>`+memoRecoveryPanel();}
+  function renderMemos(){content().innerHTML=heading()+memoExportControls()+filters(true)+`<div id="memo-live-list">${memoListHTML()}</div>`+memoRecoveryPanel();memoRenderedParams=memoParams();}
   function renderInbox(available){content().innerHTML=heading()+filters(false)+connectionNotice(available)+`<div class="banner ok">رسائل نموذج الموقع مستقلة عن البريد الإلكتروني. إعداد صندوق البريد ومفتاح مزوده متاحان في «ربط البريد».</div>`+panel('الوارد',rows.length?`<div class="table-scroll" tabindex="0" role="region" aria-label="جدول السجلات — مرر أفقياً على الجوال"><table><thead><tr><th>المرسل والموضوع</th><th>المصدر</th><th>الحالة</th><th>الاستلام</th></tr></thead><tbody>${rows.map((row,i)=>`<tr><td><button class="text-button" data-message="${i}">${esc(row.subject||'بدون عنوان')}</button><small>${esc(row.sender)} · <bdi>${esc(row.email||'')}</bdi></small></td><td>${esc(({contact:'نموذج الموقع',email:'البريد الإلكتروني',official:'الموقع الرسمي',user:'حسابات المستخدمين'})[row.source]||row.source)}</td><td>${badge(row.status)}</td><td>${date(row.received_at)}</td></tr>`).join('')}</tbody></table></div>`:empty('لا توجد رسائل محفوظة في هذه الصفحة.'))+pager();}
   function renderCommands(){content().innerHTML=heading()+panel('أمر متابعة جديد',`<form class="panel-body" data-form="command">${input('title','عنوان الأمر','','required minlength="3" maxlength="240"')}<label class="field"><span>تفاصيل المتابعة</span><textarea name="details" rows="3" maxlength="6000"></textarea></label><div class="toolbar"><select name="priority" aria-label="الأولوية"><option value="normal">أولوية عادية</option><option value="urgent">عاجل</option></select><button class="primary" type="submit">تسجيل الأمر</button></div><p class="muted">الأمر تكليف للمتابعة داخل المكتب. لا يشغّل أوامر برمجية أو يرسل رسائل تلقائياً.</p></form>`)+panel('سجل الأوامر',rows.length?rows.map(row=>`<article class="command"><div class="command-head"><h3>${esc(row.title)} ${row.priority==='urgent'?badge('عاجل','warning'):''}</h3><select data-command-status="${esc(row.id)}" aria-label="حالة ${esc(row.title)}">${['pending','running','blocked','completed'].map(s=>`<option value="${s}" ${s===row.status?'selected':''}>${states[s]}</option>`).join('')}</select></div><p>${esc(row.details)}</p><small>آخر تحديث ${date(row.updated_at)} · <bdi>${esc(privateActorLabel(row.created_by,'فريق المكتب'))}</bdi></small></article>`).join(''):empty('لم تسجل أوامر متابعة بعد.'));}
   function renderWhatsApp(){content().innerHTML=heading()+`<div class="grid"><div>`+panel('إعدادات الاتصال — Configuration',`<form class="panel-body" data-form="whatsapp"><div class="key-state">${icon('shield')}${wa.hasApiKey?'مفتاح الربط محفوظ على الخادم بصورة مشفرة':'لم يُحفظ مفتاح ربط بعد'}</div>${input('baseUrl','عنوان بوابة OpenWA',wa.baseUrl,'required type="url" dir="ltr" placeholder="https://whatsapp.example.com" maxlength="2000"')}${input('apiKey',wa.hasApiKey?'مفتاح API جديد — اتركه فارغاً للاحتفاظ بالمحفوظ':'مفتاح API','','type="password" dir="ltr" autocomplete="new-password" maxlength="500"')}${input('sessionId','معرف جلسة المكتب — Session ID',wa.sessionId,'dir="ltr" maxlength="80" placeholder="UUID"')}${input('officePhone','رقم واتساب المكتب',wa.officePhone,'type="tel" dir="ltr" maxlength="40"')}<label class="checkbox"><input name="enabled" type="checkbox" ${wa.enabled?'checked':''}><span>تفعيل استقبال أحداث هذه الجلسة في لوحة الإدارة</span></label><button class="primary" type="submit">حفظ الإعدادات</button></form>`)+panel('حالة الربط — Integration',`<div class="panel-body"><div class="source-row"><div><strong>حالة الجلسة</strong><small>${wa.testedAt?'آخر اختبار '+date(wa.testedAt):'احفظ الإعدادات ثم اختبر الاتصال.'}</small></div>${badge(wa.connectionStatus)}</div><div class="actions"><button data-wa="test">اختبار الإعدادات المحفوظة</button><button data-wa="create">إنشاء جلسة المكتب</button><button data-wa="start">بدء ربط الجلسة</button><button data-wa="qr">عرض رمز QR</button></div><div id="wa-sessions"></div><p class="service-status">اختبار الاتصال يقرأ الجلسات فقط. الإرسال الآلي ورموز تحقق العملاء غير مفعّلين من هذه الشاشة.</p></div>`)+`</div><div>`+panel('استقبال الأحداث — Webhook',`<div class="panel-body"><p>استقبال حالة الاتصال، وصول رسالة أو فشل التسليم في مركز التنبيهات. تُحفظ بيانات الحدث العامة دون نص محادثة العميل أو مرفقاته.</p><label class="field"><span>رابط الاستقبال</span><input value="${esc(wa.webhookUrl)}" readonly dir="ltr"></label><p>${wa.webhookConfigured?badge('تم تسجيل الربط'):badge('لم يُسجل Webhook','warning')}</p><button data-wa="webhook" class="secondary">ربط استقبال التنبيهات</button></div>`)+panel('خطوات تشغيل رقم المكتب',`<div class="panel-body"><ol class="step-list"><li>أدخل عنوان بوابة OpenWA ومفتاحها ثم احفظ.</li><li>اختبر الاتصال واختر الجلسة الموجودة، أو أنشئ جلسة للمكتب.</li><li>ابدأ ربط الجلسة ثم اعرض QR وامسحه من الأجهزة المرتبطة في هاتف المكتب.</li><li>اختبر مجدداً للتأكد من ظهور «متصل»، ثم اربط استقبال الأحداث.</li></ol><p class="service-status">OpenWA اتصال غير رسمي بواتساب. اختيار رقم التشغيل ومسح QR من مسؤول المكتب.</p></div>`)+`</div></div>`;}
@@ -482,7 +530,8 @@
   }
   function memoRecord(memo) {
     const actions = `${memoRevisionControls(memo)}${canReviewMemos()?'<div class="actions"><button type="button" data-memo-file="true">تنزيل ملف الطلب والردود</button></div>':''}${manager?.role==='administrator'&&/^[A-Za-z0-9_-]+$/.test(memo.id)&&memo.status!=='running'?'<div class="actions"><button data-memo-generate="true">مراجعة البيانات وتوليد نسخة مستقلة</button></div>':''}`;
-    return `<header class="record-heading"><h2 id="memo-detail-title" class="detail-title">${esc(memo.client_name || 'طلب مذكرة')}</h2><p class="detail-meta">آخر تعديل: ${date(memo.updated_at||memo.created_at)} · تاريخ الإنشاء: ${date(memo.created_at)}${memo.case_type?` · ${esc(memo.case_type)}`:''}</p><p class="detail-meta">صيغة المستند: ${memoDocumentLabel(memo)}</p>${memoStatusBadge(memo)}${actions?`<details class="memo-actions"><summary>إجراءات المذكرة</summary><div class="memo-actions-body">${actions}</div></details>`:''}</header><div class="record-scroll" tabindex="0" role="region" aria-label="تفاصيل الطلب والمذكرة">${memoFailureNotice(memo)}${memoOfficeNeeds(memo)}${memoContactDetails(memo)}<section class="record-section" aria-labelledby="record-input-title"><h3 id="record-input-title">بيانات الطلب</h3>${requestDetails(memo.input_json)}</section><section class="record-section" aria-labelledby="record-output-title"><h3 id="record-output-title">المذكرة المحفوظة</h3><article class="record-document record-prose" dir="rtl" lang="ar">${memoOCRNotice(memo.output_text)}${memoContent(memo.output_text)}</article></section>${memoCheckpointNotice(memo)}${memoProjectHistory(memo)}</div>`;
+    const work=memoCheckpointNotice(memo);
+    return `<header class="record-heading"><h2 id="memo-detail-title" class="detail-title">${esc(memo.client_name || 'طلب مذكرة')}</h2><p class="detail-meta">آخر تعديل: ${date(memo.updated_at||memo.created_at)} · تاريخ الإنشاء: ${date(memo.created_at)}${memo.case_type?` · ${esc(memo.case_type)}`:''}</p><p class="detail-meta">صيغة المستند: ${memoDocumentLabel(memo)}</p>${memoStatusBadge(memo)}${actions?`<details class="memo-actions"><summary>إجراءات المذكرة</summary><div class="memo-actions-body">${actions}</div></details>`:''}</header><div class="record-scroll" tabindex="0" role="region" aria-label="تفاصيل الطلب والمذكرة">${work||memoFailureNotice(memo)}${work?"":memoOfficeNeeds(memo)}${memoContactDetails(memo)}<section class="record-section" aria-labelledby="record-input-title"><h3 id="record-input-title">بيانات الطلب</h3>${requestDetails(memo.input_json)}</section>${work?"":`<section class="record-section" aria-labelledby="record-output-title"><h3 id="record-output-title">المذكرة المحفوظة</h3><article class="record-document record-prose" dir="rtl" lang="ar">${memoOCRNotice(memo.output_text)}${memoContent(memo.output_text)}</article></section>`}${memoProjectHistory(memo)}</div>`;
   }
   async function openMemoGeneration(id, documentKind) {
     if(manager?.role!=='administrator')throw Error('التوليد متاح للمسؤول فقط.');
@@ -538,7 +587,7 @@
 
     if(['sign-in','switch-account'].includes(button.dataset.action)){button.disabled=true;try{await signIn(button.dataset.action==='switch-account');}catch{button.disabled=false;toast('يلزم السماح بتخزين الجلسة لإكمال الدخول.');}return;}
     if(button.dataset.action==='refresh'){globalThis.SabeqControl?.leave();globalThis.SabeqProgrammer?.leave();globalThis.SabeqLegislation?.leave();await load();return;}
-    if(button.dataset.page){offset=Math.max(0,offset+(button.dataset.page==='next'?50:-50));await load();return;}
+    if(button.dataset.page){if(busy)return;offset=Math.max(0,offset+(button.dataset.page==='next'?50:-50));await load();return;}
     button.disabled=true;
     try{
       if(button.dataset.memoActions){await openMemo(button.dataset.memoActions,'actions');return;}
@@ -628,7 +677,7 @@
         recoveryReport=await api('memo-recovery?'+params.toString());
         renderMemos(memoArchiveAvailable,memoArchiveError);return;
       }
-      if(kind==='search'){query=String(values.q||'');memoStatus=String(values.status||'');memoView=values.view==='all'?'all':'generated';offset=0;await load();}
+      if(kind==='search'){if(busy)return;query=String(values.q||'');memoStatus=String(values.status||'');memoView=values.view==='all'?'all':'generated';offset=0;await load();}
       if(kind==='command'){await api('commands',values);await load();toast('تم تسجيل أمر المتابعة.');}
       if(kind==='whatsapp'){wa=await api('whatsapp',{...values,action:'save',enabled:form.elements.enabled.checked});renderWhatsApp();toast('حُفظت إعدادات واتساب على الخادم.');}
       if(kind==='gmail-config'){gmail=await api('gmail',{...values,action:'save'});form.reset();renderMail();toast('حُفظ إعداد OAuth مشفراً. أكمل تفويض Google.');}
