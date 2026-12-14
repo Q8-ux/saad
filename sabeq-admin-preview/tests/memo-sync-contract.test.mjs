@@ -8,7 +8,7 @@ const js=readFileSync(new URL('../admin.js',import.meta.url),'utf8');
 test('admin memo section reads protected shared database rather than Bolt',()=>{
   assert.match(js,/const API = SERVICE \+ '\/api\/management\/';/);
   assert.match(js,/const params=memoParams\(\),session=token,account=manager;/);
-  assert.match(js,/const path='memos\?'\+params;\s*try\{data=await api\(path\);\}catch\(error\)/);
+  assert.match(js,/const path='memos\?'\+params;\s*let data;\s*try\{data=await api\(path\);\}catch\(error\)\{\s*if\(!current\(\)\|\|!temporaryMemoFetch\(error\)\)throw error;/);
   assert.match(js,/data=await api\(path\+'&source=current',undefined,undefined,AbortSignal\.timeout\(8_000\)\)/);
   assert.doesNotMatch(js,/const (?:API|SERVICE)\s*=\s*['"][^'"]*bolt\.host/);
 });
