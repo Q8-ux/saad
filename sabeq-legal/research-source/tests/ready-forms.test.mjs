@@ -11,10 +11,10 @@ function blankHarness(){
  return templateHarness({sourceOverrides:{'@/data/drafting-templates/claim-source.json':seed('claim'),'@/data/drafting-templates/appeal-source.json':seed('appeal')}});
 }
 function api(h){return load('../lib/ready-forms.ts',{'@/db':{getD1:()=>h.database},'./request-security':h.security});}
-test('eight classified office drafts contain empty placeholders and no copied case values or source files',async t=>{
+test('eleven classified office drafts contain empty placeholders and no copied case values or source files',async t=>{
  const h=blankHarness();t.after(h.cleanup);const forms=await api(h).listReadyForms();
- assert.equal(forms.length,8);assert.equal(new Set(forms.map(f=>f.kind)).size,8);
- assert.deepEqual(new Set(forms.map(f=>f.category)),new Set(['الطعون','التنفيذ','التظلمات','المستندات','الشكاوى','الإنذارات','الطلبات والأوامر']));
+ assert.equal(forms.length,11);assert.equal(new Set(forms.map(f=>f.kind)).size,11);
+ assert.deepEqual(new Set(forms.map(f=>f.category)),new Set(['الدعاوى','المذكرات','الطعون','التنفيذ','التظلمات','المستندات','الشكاوى','الإنذارات','الطلبات والأوامر']));
  for(const f of forms){
   assert.equal(f.status,'draft');assert.equal(f.caseDataIncluded,false);assert.equal(f.originalFileStored,false);assert.equal(f.sourceMode,'blank_structure_only');
   assert.ok(f.fields.length>=6);assert.deepEqual(new Set(f.fields),new Set(Array.from(f.content.matchAll(/\{\{([^{}]+)\}\}/g),m=>m[1])));
@@ -26,14 +26,14 @@ test('eight classified office drafts contain empty placeholders and no copied ca
 test('initialization is idempotent and preserves a stored office draft',async t=>{
  const h=blankHarness();t.after(h.cleanup);const store=api(h);await store.listReadyForms();
  h.sql("UPDATE legal_drafting_templates SET title='عنوان هيكلي اختباري محفوظ' WHERE kind='ready_document_inventory'");
- await store.ensureReadyForms();const forms=await store.listReadyForms();assert.equal(forms.length,8);assert.equal(forms.find(f=>f.kind==='document_inventory').title,'عنوان هيكلي اختباري محفوظ');
+ await store.ensureReadyForms();const forms=await store.listReadyForms();assert.equal(forms.length,11);assert.equal(forms.find(f=>f.kind==='document_inventory').title,'عنوان هيكلي اختباري محفوظ');
 });
 test('office drafts persist beside approved templates and never enter the public template response',async t=>{
  const h=blankHarness();t.after(h.cleanup);
  const route=load('../app/api/legal/templates/route.ts',{'@/lib/service-settings':{requireServiceEnabled:async()=>{}},'@/lib/approved-templates':h.templates,'@/lib/request-security':h.security});
  const response=await route.GET(new Request('https://example.test/api/legal/templates'));assert.equal(response.status,200);const body=await response.json();
  assert.equal(body.templates.length,2);assert.ok(body.templates.every(f=>['claim','appeal'].includes(f.kind)));assert.doesNotMatch(JSON.stringify(body),/sabeq-ready-form-|blank_structure_only/);
- assert.equal(h.sql("SELECT count(*) n FROM legal_drafting_templates WHERE status='draft'")[0].n,8);assert.equal(h.objects.size,2);
+ assert.equal(h.sql("SELECT count(*) n FROM legal_drafting_templates WHERE status='draft'")[0].n,11);assert.equal(h.objects.size,2);
 });
 test('malformed stored office content fails explicitly instead of being displayed as an empty or approved form',async t=>{
  const h=blankHarness();t.after(h.cleanup);const store=api(h);await store.ensureReadyForms();

@@ -22,12 +22,21 @@ export function managementCorsResponse(request: Request, response: Response) {
 type Manager = { email: string; name: string; username?: string; role: "operator" | "administrator" | "memo_supervisor" };
 const MEMO_SUPERVISOR_SECTIONS = ["memos", "bookings", "inbox"];
 const OPERATOR_SECTIONS = ["overview", "memos", "inbox", "notifications", "users", "legislation", "commands", "updates"];
+function formEditor(user:{username?:string;role:string;identity?:string;email?:string}) {
+  const principal=user.identity??user.email;
+  return user.username==="ahmad" && ((user.role==="operator" && principal==="staff:ahmad") ||
+    (user.role==="memo_supervisor" && principal==="staff-memo:ahmad"));
+}
 export function managerProfile(manager: Manager) {
+  const extra=formEditor(manager)?["forms","legislation"]:[];
   return { email: manager.email, name: manager.name, ...(manager.username ? { username: manager.username } : {}), role: manager.role,
-    sections: manager.role === "operator" ? [] : manager.role === "memo_supervisor" ? [...MEMO_SUPERVISOR_SECTIONS] : [...OPERATOR_SECTIONS, "forms", "site", "services", "bookings", "programmer", "paths", "payments", "mailboxes", "whatsapp", "mail"] };
+    sections: manager.role === "operator" ? extra : manager.role === "memo_supervisor" ? [...MEMO_SUPERVISOR_SECTIONS,...extra] : [...OPERATOR_SECTIONS, "forms", "site", "services", "bookings", "programmer", "paths", "payments", "mailboxes", "whatsapp", "mail"] };
 }
 export function assertManagerAction(manager: Manager, action: string, method: "GET" | "POST") {
   if (manager.role === "administrator") return;
+  if (formEditor(manager) && (method==="GET"
+    ? ["session","ready-forms","legislation","legislation-workbench","legislation-articles","legislation-asset","legislation-report"]
+    : ["logout","form-reference"]).includes(action)) return;
   const allowed = method === "GET" ? ["session", "memos", "memo-revision", "bookings", "inbox"] : ["logout", "memo-revision", "bookings", "inbox"];
   if (manager.role !== "memo_supervisor" || !allowed.includes(action)) throw new RequestError("لا يملك هذا الحساب صلاحية الوصول إلى هذا القسم.", 403);
 }
@@ -99,7 +108,7 @@ export async function passwordManagerLogin(request: Request, data: Record<string
   await enforceRateLimit(rateRequest, "management-password-login", 30);
   await enforceRateLimit(rateRequest, `management-password-account:${await digest(normalizeManagementUsername(data.username).slice(0, 64))}`, 8);
   const account = await authenticateManagementPassword(data);
-  if (account.role !== "administrator" && account.role !== "memo_supervisor") throw new RequestError("لوحة التحكم متاحة للإداريين فقط.", 403);
+  if (account.role !== "administrator" && account.role !== "memo_supervisor" && !formEditor(account)) throw new RequestError("لوحة التحكم متاحة للإداريين فقط.", 403);
   const now = Math.floor(Date.now() / 1000), token = randomToken(), expiresAt = now + 8 * 3600;
   await getD1().prepare("INSERT INTO management_sessions (token_hash, email, name, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?)")
     .bind(await digest(token), account.sessionPrincipal, account.username, expiresAt, now).run();
@@ -113,7 +122,7 @@ export async function requireManager(request: Request) {
   const row = await getD1().prepare("SELECT email, name FROM management_sessions WHERE token_hash = ? AND expires_at > ? AND last_seen_at > ?").bind(hash, now, now - 3600).first<{ email: string; name: string }>();
   const passwordSession = !!row && /^(staff|staff-admin|staff-memo):/.test(row.email);
   const staff = passwordSession ? await managementPasswordSession(row!.email) : null;
-  if (staff?.role === "operator") throw new RequestError("لوحة التحكم متاحة للإداريين فقط.", 403);
+  if (staff?.role === "operator" && !formEditor(staff)) throw new RequestError("لوحة التحكم متاحة للإداريين فقط.", 403);
   if (!row || (passwordSession ? !staff : !(await managerAllowed(row.email)))) throw new RequestError("انتهت الجلسة الإدارية. سجّل الدخول مجدداً.", 401);
   await getD1().prepare("UPDATE management_sessions SET last_seen_at = ? WHERE token_hash = ?").bind(now, hash).run();
   return { email: staff?.identity || row.email, name: staff?.username || row.name, ...(staff ? { username: staff.username } : {}), role: staff?.role || "administrator" as const, hash };

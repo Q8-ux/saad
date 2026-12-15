@@ -8,6 +8,9 @@ function form(kind: string, title: string, category: string, lines: string[]) {
   return { id: `sabeq-ready-form-${kind}-v1`, kind, title, category, version: 1, status: "draft", fields, content, sourceMode: "blank_structure_only", caseDataIncluded: false, originalFileStored: false };
 }
 export const readyFormCatalog = [
+  form("appeal","صحيفة استئناف","الطعون",["{{المحكمة}}","{{المستأنف}}","{{المستأنف ضده}}","{{الإعلان}}","{{الحكم المستأنف}}","{{الوقائع}}","{{أسباب الاستئناف}}","{{الطلبات}}"]),
+  form("claim","صحيفة دعوى","الدعاوى",["{{المحكمة}}","{{المدعي}}","{{المدعى عليه}}","{{الإعلان}}","{{الوقائع}}","{{الأسانيد}}","{{الطلبات}}"]),
+  form("memorandum","مذكرة دفاع","المذكرات",["{{المحكمة}}","{{رقم القضية}}","{{مقدم المذكرة}}","{{الخصم}}","{{الوقائع}}","{{الدفوع}}","{{الطلبات}}"]),
   form("cassation_petition", "صحيفة طعن بالتمييز", "الطعون", [
     "المحكمة والدائرة: {{المحكمة والدائرة}}", "تاريخ الإعلان: {{تاريخ الإعلان}}",
     "بناء على طلب: {{بيانات الطاعن وصفته}}", "وموطنه المختار: {{الموطن المختار}}",
@@ -80,6 +83,80 @@ export async function listReadyForms() {
   return rows.results.map(row => {
     const definition = JSON.parse(row.definition_json);
     if (definition.sourceMode !== "blank_structure_only" || definition.caseDataIncluded !== false || definition.originalFileStored !== false || !Array.isArray(definition.fields) || typeof definition.content !== "string") throw new RequestError("تعذر قراءة الصيغة المفرغة.", 503);
-    return { ...definition, id: row.id, title: row.title, status: row.status };
+    return { ...definition, content:officeLayout(definition.kind,definition.content,definition.officeOrder), generationKind: ["claim","appeal","memorandum"].includes(definition.kind)?definition.kind:undefined, id: row.id, title: row.title, status: row.status };
   });
+}
+
+const movable=["الوقائع والإجراءات السابقة","الوقائع والإجراءات","الوقائع","الأدلة والمستندات","الأسانيد","أسباب الاستئناف","الحكم المستأنف","أسباب الطعن","أسباب التظلم وأوجه الاعتراض","أسباب التظلم","أسباب الإشكال وأسانيده","أسباب الطلب وأسانيده","وجه الاستعجال إن كان لازماً","موضوع الإنذار","بيان المطالبة","مضمون الإنذار","الدفوع","المستندات","المرفقات"];
+const phrases=[...new Set([...movable,"التاريخ","عدد الصفحات","البيان","بناء على طلب","أنا مندوب الإعلان","وأعلنته بالآتي","الموضوع","الحكم المستأنف","الحكم المطعون فيه","الوقائع والإجراءات","الوقائع","أسباب الاستئناف","أسباب الطعن","الدفاع","الدفوع","الأسانيد","وحيث إن","ولما كان","ومن ثم","بناء عليه","لذلك","الطلبات","أصليا","احتياطيا","المستندات","مستند رقم","وصف المستند","وجه الدلالة","التوقيع"])];
+const normalize=(v:string)=>v.replace(/[\u064b-\u065fـ]/g,"").replace(/[إأآ]/g,"ا").replace(/\s+/g," ").trim();
+export function formStructure(kind:string,text:string){
+  const entry=readyFormCatalog.find(x=>x.kind===kind);
+  const body=normalize(text);
+  const title=readyFormCatalog.map(x=>({kind:x.kind,pos:body.indexOf(normalize(x.title))})).filter(x=>x.pos>=0).sort((a,b)=>a.pos-b.pos)[0];
+  if(!entry || title?.kind!==kind || title.pos>500)throw new RequestError("تأكد من أن عنوان المستند يطابق الصيغة المختارة.",422);
+  const order=phrases.map(label=>({label,pos:body.indexOf(normalize(label),title.pos+normalize(entry.title).length)}))
+    .filter(x=>x.pos>=0).sort((a,b)=>a.pos-b.pos||b.label.length-a.label.length)
+    .filter((x,i,all)=>!all.slice(0,i).some(y=>x.pos<y.pos+normalize(y.label).length)).map(x=>x.label);
+  if(order.length<2)throw new RequestError("لم تتضح بنية النموذج. اختر نسخة أوضح تتضمن العنوان والأقسام.",422);
+  return order;
+}
+export async function storeReference(id:string,text:string,version:number){
+  const entry=readyFormCatalog.find(x=>x.id===id);
+  if(!entry)throw new RequestError("صيغة غير موجودة.",404);
+  const order=formStructure(entry.kind,text);
+  const result=await getD1().prepare(`UPDATE legal_drafting_templates SET definition_json=json_set(definition_json,'$.officeOrder',json(?),'$.officeRevision',?)
+    WHERE id=? AND kind=? AND status='draft' AND COALESCE(json_extract(definition_json,'$.officeRevision'),0)=?`)
+    .bind(JSON.stringify(order),version+1,id,"ready_"+entry.kind,version).run();
+  if(result.meta.changes!==1)throw new RequestError("تغيّرت الصيغة أو لا تتاح لتعديلها. حدّث القائمة.",409);
+  return {order,revision:version+1};
+}
+export async function officeStyle(kind:string){
+  const entry=readyFormCatalog.find(x=>x.kind===kind);
+  if(!entry)return "";
+  const row=await getD1().prepare("SELECT definition_json FROM legal_drafting_templates WHERE id=? AND kind=? AND status='draft'")
+    .bind(entry.id,"ready_"+kind).first<{definition_json:string}>();
+  const order=row&&JSON.parse(row.definition_json).officeOrder;
+  if(!Array.isArray(order)||order.length<2||order.length>phrases.length||!order.every(x=>phrases.includes(x)))return "";
+  return "استرشد بترتيب وأسلوب نموذج المكتب في الأقسام المناسبة فقط دون مخالفة القالب المعتمد أو إضافة وقائع أو طلبات أو مراجع: "+order.join("، ");
+}
+
+function inventoryLayout(content:string,order?:string[]){
+  if(!Array.isArray(order))return content;
+  const columns=[
+    {title:"التاريخ",field:"{{تاريخ المستند}}"},
+    {title:"عدد الصفحات",field:"{{عدد صفحاته}}"},
+    {title:"البيان",field:"{{وصف المستند المرفق فعلياً}}"}
+  ];
+  const rank=(label:string)=>{const i=order.findIndex(x=>x===label||(label==="البيان"&&x==="وصف المستند"));return i<0?Infinity:i;};
+  columns.sort((a,b)=>rank(a.title)-rank(b.title));
+  return content.replace("التاريخ | عدد الصفحات | البيان",columns.map(c=>c.title).join(" | "))
+    .replace("{{تاريخ المستند}} | {{عدد صفحاته}} | {{وصف المستند المرفق فعلياً}}",columns.map(c=>c.field).join(" | "));
+}
+
+function officeLayout(kind:string,content:string,order?:string[]){
+  if(!Array.isArray(order))return content;
+  if(kind==="document_inventory")return inventoryLayout(content,order);
+  // Reorder only matched blocks. The title, service, party data, relief and signature stay anchored.
+  const lines=content.split("\n");
+  const blocks:{label:string;start:number;end:number;body:string[]}[]=[];
+  for(let i=2;i<lines.length;i++){
+    const line=lines[i].trim();
+    const label=movable.find(x=>line===x||line==="{{"+x+"}}"||line.startsWith(x+":"));
+    if(!label||!order.includes(label))continue;
+    let end=i+1;
+    if(line===label){
+      if(label==="مضمون الإنذار"&&lines[end]==="ينذر الطالب المعلن إليه بما يلي:")end++;
+      if(!lines[end]?.startsWith("{{"))continue;
+      end++;
+    }
+    blocks.push({label,start:i,end,body:lines.slice(i,end)});
+    i=end-1;
+  }
+  const sorted=blocks.slice().sort((a,b)=>order.indexOf(a.label)-order.indexOf(b.label));
+  for(let i=blocks.length-1;i>=0;i--){
+    const block=blocks[i];
+    lines.splice(block.start,block.end-block.start,...sorted[i].body);
+  }
+  return lines.join("\n");
 }
