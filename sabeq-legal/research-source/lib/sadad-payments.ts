@@ -49,7 +49,7 @@ async function purgeExpiredPaymentResults() {
 }
 export async function memoPaymentPolicy() {
   const settings = await policy(), config = await configuration();
-  return { ...settings, publicCheckoutEnabled: config.publicCheckoutEnabled === true, provider: "sadad", ready: config.publicCheckoutEnabled === true && isReady(config) && settings.priceFils > 0 && settings.currency === "KWD", environment: config.environment };
+  return { ...settings, generationGate:"writer-reviewer-v1", publicCheckoutEnabled: config.publicCheckoutEnabled === true, provider: "sadad", ready: config.publicCheckoutEnabled === true && isReady(config) && settings.priceFils > 0 && settings.currency === "KWD", environment: config.environment };
 }
 async function provider(config: Config, path: string, authorization: string, body?: unknown): Promise<Record<string, any>> {
   let kind = "network", status: number | undefined, providerCode: string | undefined;
@@ -138,13 +138,14 @@ export async function createMemoPayment(data: Record<string, unknown>) {
   const input = data.input as Record<string, unknown>;
   requireMemoContact(input);
   validateMemoInput(input);
-  if (new TextEncoder().encode(JSON.stringify(input)).byteLength > 190_000) throw new RequestError("بيانات المذكرة أكبر من الحد المسموح للدفع.", 413);
+  if (new TextEncoder().encode(JSON.stringify(input)).byteLength > 2_090_000) throw new RequestError("تعذر نقل الطلب كاملاً. لم يتم إنشاء فاتورة.", 413);
   const tokenHash = await digest(token), inputHash = await paymentInputHash(input), config = await configuration();
   let existing = await getD1().prepare("SELECT * FROM sadad_payments WHERE id = ? AND token_hash = ?").bind(id, tokenHash).first<Payment>();
   if (!existing) {
     if (!settings.required) return { required: false };
     if (config.publicCheckoutEnabled !== true) throw new RequestError("خطوة الدفع مخفية عن الموقع؛ راجع إدارة المكتب قبل إنشاء فاتورة.", 409);
     if (!isReady(config) || settings.priceFils <= 0 || settings.currency !== "KWD") throw new RequestError("إعداد التحصيل يحتاج استكمالاً من إدارة المكتب.", 503);
+    await requireGenerationReady();
     const created = await getD1().prepare("INSERT INTO sadad_payments (id, token_hash, input_hash, environment, amount_fils, currency, reference, status) VALUES (?, ?, ?, ?, ?, 'KWD', ?, 'creating') ON CONFLICT(id) DO NOTHING RETURNING id")
       .bind(id, tokenHash, inputHash, config.environment, settings.priceFils, `sabeq-${id}`).first();
     if (!created) existing = await ownedPayment(id, token);
@@ -157,6 +158,9 @@ export async function createMemoPayment(data: Record<string, unknown>) {
       if (!amended) throw new RequestError("لا يمكن تغيير بيانات طلب قيد التوليد أو طلب مكتمل. احتفظ بإيصالك وراجع المكتب.", 409);
     }
     if (existing.invoice_id) return publicPayment(await refreshPayment(existing, config));
+    if (existing.status !== "retryable") throw new RequestError("طلب الدفع قيد التحقق. لا تدفع مجدداً.",409);
+    if (!settings.required || !config.publicCheckoutEnabled || !isReady(config)) throw new RequestError("الدفع غير متاح حالياً.",503);
+    await requireGenerationReady();
     const retry = await getD1().prepare("UPDATE sadad_payments SET status = 'creating', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'retryable' RETURNING id").bind(id).first();
     if (!retry) throw new RequestError("إنشاء الفاتورة قيد التحقق. لا تنشئ دفعة أخرى؛ راجع المكتب بمعرف الطلب.", 409);
   }
@@ -172,6 +176,15 @@ export async function createMemoPayment(data: Record<string, unknown>) {
   } catch (error) {
     await getD1().prepare("UPDATE sadad_payments SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('creating','pending')").bind(insertionStarted ? "uncertain" : "retryable", id).run();
     throw error;
+  }
+}
+async function requireGenerationReady() {
+  try {
+    const {probeMemoEngines} = await import("./memo-readiness");
+    await probeMemoEngines(env as unknown as Record<string,string>);
+  } catch {
+    await operationEvent("payment","memo_not_ready","تعذر فحص محركات المذكرات قبل إصدار الفاتورة","warning").catch(()=>undefined);
+    throw new RequestError("تعذر تجهيز المذكرة حالياً. لم نُصدر فاتورة جديدة. حاول لاحقاً.",503);
   }
 }
 export async function memoPaymentStatus(id: unknown, token: unknown) { return publicPayment(await refreshPayment(await ownedPayment(id, token))); }

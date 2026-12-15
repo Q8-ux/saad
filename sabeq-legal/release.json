@@ -1,5 +1,6 @@
 {
-  "release": "2026-12-13-public-memo-receipt",
+  "release": "2026-12-13-checkout-guard",
+  "checkoutGuard": {"base":"index-BQG7Kj2c.js","build":"deployment/checkout-guard.mjs","sha256":"ef365a2b4cc0df8dec08de0f74e6de614a9d8f04c82fa8d8b50df493390bc0b8","requiresGenerationGate":"writer-reviewer-v1","workerUpdatedByPages":false,"livePaymentTested":false},
   "clientSource": "f1fe182d2621bff50416c95975c75a3a1e52d822",
   "backendSource": "f1fe182d2621bff50416c95975c75a3a1e52d822",
   "assistant": "indirect-intake-completeness-1",
@@ -21,7 +22,7 @@
   "finalMemo": "clean-no-review-notes-1",
   "memoResultTools": "bottom-vector-actions-1",
   "memoPreview": "document-derived-clean-text-1",
-  "githubPagesAsset": "index-BQG7Kj2c.js",
+  "githubPagesAsset": "index-ef365a2b4cc0.js",
   "memoLanguage": "ar-KW",
   "memoDirection": "rtl",
   "memoAlignment": "right",

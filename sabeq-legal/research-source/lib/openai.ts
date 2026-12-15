@@ -300,7 +300,7 @@ export function openAIErrorResponse(error: unknown, fallback: string) {
     empty_response: "لم تُرجع خدمة الذكاء الاصطناعي نصاً صالحاً. يرجى المحاولة مجدداً.",
     upstream: fallback,
   }[error.kind];
-  return { message, status: error.status, code: error.kind, upstreamStatus: error.upstreamStatus };
+  return { message: ["timeout","rate_limit"].includes(error.kind) ? message : (fallback || "الخدمة غير متاحة مؤقتاً."), status: error.status, code: error.kind, upstreamStatus: error.upstreamStatus };
 }
 
 export async function generateText(options: { instructions: string; input: string; maxOutputTokens?: number; schema?: Record<string,unknown>; signal?: AbortSignal }) {
@@ -612,7 +612,7 @@ export async function deriveLegalResearchPlan(caseContext: string, signal?: Abor
     body: JSON.stringify({
       model,
       instructions: `أنت محلل مسائل قانونية كويتية. من الوقائع والطلبات فقط استنتج تصنيفات ومسائل قانونية وكلمات بحث عربية عالية الدقة للبحث داخل مكتبة تشريعات موجودة. لا تذكر رقم مادة أو قانون أو حكم ولا تفترض أنه موجود؛ دورك هو اقتراح عبارات بحث فقط. اجعل كل عبارة قصيرة (2 إلى 8 كلمات) وركّز على نوع النزاع والإجراء والحق أو الالتزام محل النزاع.`,
-      input: caseContext.slice(0, 22_000),
+      input: caseContext,
       ...responseModelOptions(model),
       text: {
         format: {

@@ -7,7 +7,7 @@ import { manageDialogFocus } from "@/lib/dialog-focus";
 
 import type { SitePublicSettings } from "@/lib/site-controls";
 
-import { ASSISTANT_MESSAGE_LIMIT, assistantInputCopy, validateAssistantInput } from "@/lib/assistant-input";
+import { assistantInputCopy, validateAssistantInput } from "@/lib/assistant-input";
 import { runMemoGeneration, MemoGenerationStopped, memoGenerationCopy } from "@/lib/memo-generation";
 import { MemoSubmissionSession, MemoSubmissionError, readMemoServiceJson, memoSubmissionCopy, type MemoRequestStage } from "@/lib/memo-submission";
 import { newPaymentAttempt, loadPaymentAttempt, rememberPaymentAttempt, clearPaymentAttempt, paymentCopy, type SadadCheckout } from "@/lib/sadad-client";
@@ -132,7 +132,7 @@ async function memoFetch(path: string, token: string, init: RequestInit = {}) {
       }
       return response;
     } catch (error) {
-      if (init.signal?.aborted || ["/api/legal/memo", "/api/legal/assistant", "/api/legal/transcribe", "/api/legal/speech", "/api/legal/voice-turn", "/api/legal/memo-dictation", "/api/legal/tools"].includes(path)) throw error;
+      if ((path === "/api/payments/sadad" && init.method === "POST") || init.signal?.aborted || ["/api/legal/memo", "/api/legal/assistant", "/api/legal/transcribe", "/api/legal/speech", "/api/legal/voice-turn", "/api/legal/memo-dictation", "/api/legal/tools"].includes(path)) throw error;
       lastError = error;
       if (attempt < 2) await new Promise((resolve) => window.setTimeout(resolve, 550 * (attempt + 1)));
     }
@@ -1011,7 +1011,6 @@ function Assistant({ t, language, token, initialSession, onSession, openBooking,
       <textarea aria-label={tr(language, "رسالتك للمساعد القانوني")} value={question} onChange={event => setQuestion(event.target.value)} placeholder={voiceUi.placeholder} rows={4} disabled={voiceActive || loading} />
       <div className="voice-chat-actions"><button type="button" className={`voice-chat-button voice-wave-button phase-${voicePhase}`} onClick={() => { void voiceRef.current?.toggle(); }} disabled={loading && !voiceActive} aria-label={voiceLabel} title={voiceLabel} aria-pressed={voiceActive} aria-describedby="assistant-voice-status"><VoiceWaveform /></button><button type="submit" className="voice-chat-send" aria-label={tr(language, "إرسال الرسالة")} disabled={loading || voiceActive || !question.trim()}><Send size={21} /></button></div>
     </form>
-    <p className="assistant-input-limit" aria-live="polite">{question.trim().length.toLocaleString(language)} / {ASSISTANT_MESSAGE_LIMIT.toLocaleString(language)} — {assistantInputCopy(language).hint}</p>
     <p id="assistant-voice-status" className={`assistant-voice-status phase-${voicePhase}`} role="status" aria-live="polite">{voiceUi.phases[voicePhase]}{voicePhase === "listening" && <small>{voiceUi.hint}</small>}</p>
     {["transcribing", "analyzing", "preparing"].includes(voicePhase) && <VoiceCountdown language={language} />}
     {voicePhase === "listening" && <div className="voice-session-actions"><button type="button" className="button button-primary" onClick={() => voiceRef.current?.finish()}><Send size={18} />{voiceUi.finish}</button><button type="button" className="text-button" onClick={stopSpeaking}>{voiceUi.stop}</button></div>}
@@ -1678,11 +1677,11 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
       const input: Record<string, unknown> = { ...memoInput, informationConfirmed: memoApproved, interfaceLanguage: language, outputLanguage: "ar" };
       failureStage = "payment";
       const policyResponse = await memoFetch("/api/payments/sadad", token, { signal: controller.signal });
-      const currentPolicy = await readServiceJson<{ required: boolean; publicCheckoutEnabled: boolean; priceFils: number; ready: boolean; environment: string; error?: string }>(policyResponse);
+      const currentPolicy = await readServiceJson<{ required: boolean; enabled: boolean; generationGate?: string; publicCheckoutEnabled: boolean; priceFils: number; ready: boolean; environment: string; error?: string }>(policyResponse);
       if (!policyResponse.ok || typeof currentPolicy.required !== "boolean") throw new Error(currentPolicy.error || payUi.policyError);
       setPaymentPolicy(currentPolicy);
       if (currentPolicy.required || paymentAttempt.current) {
-        if (currentPolicy.publicCheckoutEnabled !== true && !paymentAttempt.current) throw new Error(payUi.policyError);
+        if (!paymentAttempt.current && (currentPolicy.publicCheckoutEnabled !== true || currentPolicy.ready !== true || currentPolicy.enabled !== true || currentPolicy.generationGate !== "writer-reviewer-v1")) throw new Error(payUi.policyError);
         setCheckingPayment(true);
         if (!paymentAttempt.current) {
           const attempt = newPaymentAttempt();
@@ -1759,7 +1758,6 @@ function MemoWizard({ t, language, token, initialData = null, assistantSession, 
         <summary>{language === "ar" ? "المحادثة وملخص القضية المنقولان من المساعد" : language === "en" ? "Conversation and case summary from the assistant" : "معاون سے منتقل گفتگو اور مقدمے کا خلاصہ"}</summary>
         <p>{language === "ar" ? "راجع الأسماء والأرقام والوقائع والطلبات أدناه. يتولى المساعد التصحيح اللغوي والبحث القانوني؛ كلام المساعد ليس مصدراً قانونياً." : language === "en" ? "Confirm names, numbers and case facts. The assistant corrects the language and researches legal sources; assistant messages are not legal authorities." : "گفتگو اور خلاصے کی تصحیح کریں۔ منظور شدہ حقائق اور مطالبات بنیاد ہیں؛ معاون کی بات قانونی ماخذ نہیں۔"}</p>
         <p>{memoData.conversationSummary}</p><pre className="memo-transcript-readonly">{memoData.conversationTranscript}</pre>
-        {memoData.conversationTranscript.length > 30000 && <p role="alert">{tr(language, "التفريغ طويل. صدّر النسخة الكاملة ثم اختصر النص إلى 30,000 حرف قبل التوليد؛ لن يُحذف جزء منه تلقائياً.")}</p>}
       </details>}
       {assistantReview ? <p className="form-notice">{language === "ar" ? "راجع البيانات المنقولة وعدّل ما يلزم، ثم وافق وولّد المذكرة من هذه الصفحة." : language === "en" ? "Review the transferred details, edit if needed, then approve and generate here." : "منتقل تفصیلات دیکھیں، ضرورت ہو تو درست کریں، پھر یہیں منظوری دے کر یادداشت تیار کریں۔"}</p> : <MemoProgress labels={journeySteps} current={step} label={t.memoModal} language={language} />}
 

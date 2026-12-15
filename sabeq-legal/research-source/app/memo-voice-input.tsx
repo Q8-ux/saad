@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Mic, Send, Sparkles, X } from "lucide-react";
 import { MAX_AUDIO_BYTES } from "@/lib/legal-voice";
-import { MAX_MEMO_STORY_CHARS, understandMemoStory } from "@/lib/memo-dictation";
+import { understandMemoStory } from "@/lib/memo-dictation";
 import { interfaceError } from "@/lib/interface-language";
 
 type Props = {
@@ -71,7 +71,7 @@ export default function MemoVoiceInput({ language, disabled, request, apply, onB
   }
   return <section className="memo-voice-entry" aria-label={t.title}>
     <label htmlFor="memo-case-story"><h3>{t.title}</h3></label><p id="memo-case-story-hint">{t.hint}</p>
-    <textarea id="memo-case-story" name="caseStory" aria-describedby="memo-case-story-hint" placeholder={t.placeholder} value={text} maxLength={MAX_MEMO_STORY_CHARS} required disabled={phase !== "idle" || disabled} onChange={event => { setText(event.target.value); setNotice(""); setWarnings([]); }} rows={7} />
+    <textarea id="memo-case-story" name="caseStory" aria-describedby="memo-case-story-hint" placeholder={t.placeholder} value={text} required disabled={phase !== "idle" || disabled} onChange={event => { setText(event.target.value); setNotice(""); setWarnings([]); }} rows={7} />
     <div className="memo-voice-buttons">
       {phase === "listening" ? <button type="button" className="button button-primary" onClick={() => { if (recorder.current?.state === "recording") { sending.current = true; setPhase("working"); recorder.current.stop(); } }}><Send size={18} />{t.finish}</button> : <button type="button" className="button button-outline" disabled={disabled || phase !== "idle"} onClick={start}><Mic size={20} />{t.record}</button>}
       {phase === "idle" ? <button type="button" className="button button-primary" disabled={disabled || text.trim().length < 2} onClick={parseText}><Sparkles size={18} />{t.analyze}</button> : <button type="button" className="button button-outline" onClick={cancel}><X size={18} />{t.cancel}</button>}

@@ -104,7 +104,7 @@ export async function POST(request: Request) {
     const user = management ? null : await requireMemoUserOrGuest(request);
     await requireServiceEnabled("memo", request);
     requestStage = "input_validation";
-    const raw = await readJsonObject(request, 200_000);
+    const raw = await readJsonObject(request, 2_097_152);
     const contact = management ? {} : requireMemoContact(raw);
     // Memo sign-in is temporarily disabled for the pilot. The previous guest
     // limit was too low for a normal test flow (retrying after document review
@@ -328,10 +328,10 @@ export async function POST(request: Request) {
     if (managementRequestId) await finishMemoRequest(managementRequestId, request.signal.aborted ? "cancelled" : "failed", "", error instanceof MetaMemoReviewError ? `meta_${error.code}` : providerError ? `openai_${providerError.code}` : error instanceof RequestError ? `request_${error.status}` : "generation_failed").catch(() => undefined);
     if (error instanceof MetaMemoReviewError) {
       console.error("Memo secondary review failed", { requestId: managementRequestId, code: error.code, upstreamStatus: error.upstreamStatus });
-      return privateJson({ error: error.code === "configuration" ? "ربط مراجع Meta غير مكتمل على خادم المذكرات. احتُفظ ببيانات الطلب؛ يلزم حفظ مفتاح المراجع في إعدادات الربط." : "تعذرت مراجعة Meta للمسودة. احتُفظ ببيانات الطلب للمراجعة دون اعتمادها أو استهلاك الدفع.", requestId: managementRequestId, stage: "meta_review", serviceCode: `meta_${error.code}`, ...(error.upstreamStatus ? {upstreamStatus:error.upstreamStatus} : {}) }, 503);
+      return privateJson({ error: "تعذرت مراجعة المسودة حالياً. لا تدفع مجدداً، واحتفظ برقم الطلب.", requestId: managementRequestId, stage: "generation" }, 503);
     }
     const openAIError = openAIErrorResponse(error, "تعذر توليد المذكرة حالياً. يرجى المحاولة لاحقاً.");
-    if (openAIError) return privateJson({ error: openAIError.message, ...(managementRequestId ? { requestId: managementRequestId } : {}), stage: requestStage, serviceCode: openAIError.code, upstreamStatus: openAIError.upstreamStatus }, openAIError.status);
+    if (openAIError) return privateJson({ error: "تعذر إكمال المذكرة حالياً. احتفظ برقم الطلب ولا تدفع مجدداً.", ...(managementRequestId ? { requestId: managementRequestId } : {}), stage: requestStage }, 503);
     if (error instanceof RequestError && "stage" in error && "missingFacts" in error) return privateJson({ error: error.message, stage: error.stage, missingFacts: error.missingFacts, ...(managementRequestId ? {requestId:managementRequestId} : {}), ...("legalRoute" in error ? {legalRoute:error.legalRoute} : {}), ...("conflictingFields" in error ? {conflictingFields:error.conflictingFields} : {}) }, error.status);
     if (error instanceof RequestError) return privateJson({ error: error.message, stage: requestStage, ...(managementRequestId ? {requestId:managementRequestId} : {}) }, error.status);
     return privateJson({ error: "تعذر توليد المذكرة حالياً. يرجى المحاولة لاحقاً.", stage: requestStage, ...(managementRequestId ? {requestId:managementRequestId} : {}) }, 503);

@@ -21,7 +21,7 @@ export async function POST(request: Request) {
     assertSameOrigin(request);
     const user = await requireMemoUserOrGuest(request);
     await enforceRateLimit(request, "sadad-create", 12);
-    const input = await readJsonObject(request, 210_000);
+    const input = await readJsonObject(request, 2_097_152);
     let continuesExistingInvoice = false;
     try { continuesExistingInvoice = await memoPaymentHasInvoice(input.attemptId, input.paymentToken); }
     catch { /* Invalid or new attempts still pass through the normal validation below. */ }

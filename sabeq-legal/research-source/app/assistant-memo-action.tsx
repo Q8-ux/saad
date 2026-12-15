@@ -15,9 +15,7 @@ export function AssistantMemoAction({ language, intake, messages, busy, onContin
     ? (language === "en" ? "Wait for the current response to finish." : language === "ur" ? "موجودہ جواب مکمل ہونے کا انتظار کریں۔" : "انتظر اكتمال الرد الحالي.")
     : !intake
       ? (language === "en" ? "Describe your case to prepare the memorandum details." : language === "ur" ? "یادداشت کی تیاری کے لیے اپنا مقدمہ بیان کریں۔" : "ابدأ بوصف قضيتك لتجهيز بيانات المذكرة.")
-      : conversationTranscript(messages).length > 30000
-        ? (language === "en" ? "Export the conversation and shorten it to 30,000 characters before transfer." : language === "ur" ? "منتقلی سے پہلے گفتگو برآمد کریں اور اسے 30,000 حروف تک مختصر کریں۔" : "صدّر المحادثة واختصرها إلى 30,000 حرف قبل نقلها للمذكرة.")
-        : !ready
+      : !ready
           ? memoConversationGaps(intake, language)[0]?.question || (language === "en" ? "Continue with the assistant to complete the case review." : language === "ur" ? "مقدمے کا جائزہ مکمل کرنے کے لیے معاون کے ساتھ جاری رکھیں۔" : "تابع مع المساعد لاستكمال مراجعة بيانات القضية.")
           : (language === "en" ? "Review the case summary, party role and court. Continue to approve the details before generation." : language === "ur" ? "خلاصہ، فریق کی حیثیت اور عدالت دیکھیں؛ تیاری سے پہلے تفصیلات منظور کرنے کے لیے جاری رکھیں۔" : "سيستكمل المساعد البيانات من المحادثة والمرفقات ويجهّز المسودة للمراجعة دون إعادة الأسئلة.");
   return <div className="memo-consent assistant-memo-action">

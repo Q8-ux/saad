@@ -37,8 +37,13 @@ test('completed action preserves fields and transcript and opens reviewed handof
  assert.equal(results[0].conversationTranscript,handoff.conversationTranscript(messages));assert.equal(results[0].clientName,complete.memoPrefill.clientName);
  assert.equal(handoff.isCompleteMemoHandoff(results[0]),true);
 });
-test('busy and oversized states cannot invoke the handoff', () => {
- for (const overrides of [{busy:true},{messages:[{role:'user',content:'س'.repeat(30001)}]}]) {
+test('long narratives reach review intact, busy and empty states stay blocked', () => {
+ const content='س'.repeat(90001)+' آخر واقعة';
+ let received;
+ const ready=control({intake:complete,messages:[{role:'user',content}],onContinue:data=>received=data});
+ assert.equal(button(ready).props.disabled,false);button(ready).props.onClick();
+ assert.equal(received.conversationTranscript,'الزائر:\n'+content);
+ for (const overrides of [{busy:true},{messages:[]}]) {
   let calls=0;const element=control({intake:complete,messages,onContinue:()=>calls++,...overrides});
   assert.equal(button(element).props.disabled,true);button(element).props.onClick();assert.equal(calls,0);
  }
@@ -58,4 +63,3 @@ test('missing administrative fields allow preparation but never skip final form 
 });
 
 test('conflicts stay marked for review while draft preparation remains available',()=>{const results=[];const intake={...complete,contradictions:['تعارض اصطناعي']};const element=control({intake,messages,onContinue:data=>results.push(data)});assert.equal(button(element).props.disabled,false);button(element).props.onClick();assert.ok(results[0].handoffIssues.includes('procedure.conflict'));assert.equal(handoff.isCompleteMemoHandoff(results[0]),false);});
-

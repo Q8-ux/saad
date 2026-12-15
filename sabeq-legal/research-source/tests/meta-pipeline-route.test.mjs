@@ -49,7 +49,7 @@ test('a Meta edit containing an invented article cannot pass source review or co
 });
 test('a missing Meta key cannot be marked reviewed or consume payment',async()=>{
  const p=pipeline(async(_data,MetaError)=>{throw new MetaError('configuration');});
- const result=await p.run();assert.equal(result.status,503);assert.equal(result.body.stage,'meta_review');assert.equal(result.body.serviceCode,'meta_configuration');assert.equal(result.body.memo,undefined);assert.equal(p.completed,0);assert.equal(p.saved.at(-1)[3],'meta_configuration');
+ const result=await p.run();assert.equal(result.status,503);assert.equal(result.body.stage,'generation');assert.equal(result.body.serviceCode,undefined);assert.equal(result.body.memo,undefined);assert.equal(p.completed,0);assert.equal(p.saved.at(-1)[3],'meta_configuration');
 });
 
 test('the public research mirror keeps OpenAI as writer even if an unavailable alternate is named',async()=>{

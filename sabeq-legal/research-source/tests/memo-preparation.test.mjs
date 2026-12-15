@@ -6,6 +6,13 @@ import ts from 'typescript';
 const cache=new Map();
 function load(path){if(cache.has(path))return cache.get(path);const exports={};cache.set(path,exports);vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../lib/'+path+'.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:name=>load(name.replace(/^\.\//,''))});return exports;}
 const {prepareMemoDraft}=load('memo-preparation');
+test('labelled parties respect the represented side and explicit corrections',()=>{
+ const facts='المدعي: طرف أول\nالمدعى عليه: طرف ثان\nصفتي: المدعى عليه\nالمحكمة: المحكمة الكلية\nالدائرة: مدني ٢\nنوع الدعوى: مدني';
+ const {input}=prepareMemoDraft({facts,documentKind:'claim'},{clientName:'طرف أول',documentKind:'appeal'});
+ assert.equal(input.clientName,'طرف ثان');assert.equal(input.otherParty,'طرف أول');assert.equal(input.courtCircuit,'مدني ٢');assert.equal(input.court,'المحكمة الكلية');assert.equal(input.caseType,'مدني');assert.equal(input.documentKind,'claim');
+ assert.match(prepareMemoDraft({facts:facts+'\nالمدعي: طرف ثالث'}).input.clientName,/غير مذكور/);
+ assert.match(prepareMemoDraft({facts:facts.replace('صفتي: المدعى عليه','')}).input.clientName,/غير مذكور/);
+});
 test('available case facts continue with explicit review blanks and no invented identities',()=>{
  const result=prepareMemoDraft({facts:'وقائع اصطناعية: يطالب الخصم بمبلغ غير ثابت في المستندات المقدمة.'});
  assert.equal(result.input.draftMode,'available_evidence');
