@@ -1,6 +1,6 @@
 const fields = ["clientName","otherParty","partyRole","court","caseType","caseNumber","facts","requests"] as const;
 type Field = typeof fields[number];
-type Reading = Record<Field,string> & { warnings:string[] };
+type Reading = Record<Field,string> & { warnings:string[]; parties?:Array<{name:string;role:string}>; phone?:string };
 const present = (value:string) => !!value?.trim() && !/^(?:\[?غير (?:مذكور|محدد|متوفر)|unknown|n\/a)/i.test(value.trim());
 
 export function reviewPrompt(pass:number, missing:readonly Field[]) {
@@ -25,8 +25,12 @@ export async function reread<T extends Reading>(read:(pass:number, missing:reado
       const gaps = fields.filter(k=>!present(candidate[k]));
       // Never splice identities or requests across different readings.
       const prior:T|undefined = best;
-      if (prior && fields.some(k=>present(prior[k]) && (!present(candidate[k]) ||
-          (k!=="facts" && k!=="requests" && prior[k].trim()!==candidate[k].trim())))) continue;
+      if (prior && (prior.parties?.some(person=>!candidate.parties?.some(p=>p.name===person.name && p.role===person.role)) ||
+          (prior.phone && candidate.phone!==prior.phone) || fields.some(k=>present(prior[k]) && (!present(candidate[k]) ||
+          prior[k].trim()!==candidate[k].trim())))) {
+        best = {...prior,warnings:[...new Set([...prior.warnings,"اختلفت القراءات أو نقصت بيانات سابقة. راجع الأصل قبل الاعتماد."])]};
+        continue;
+      }
       if (!prior || gaps.length < missing.length) {
         best = candidate;
         if (prior) best.warnings = [...new Set([...prior.warnings,...candidate.warnings])];

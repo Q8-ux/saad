@@ -1,0 +1,12 @@
+diff --git a/lib/memo-pipeline-recovery.ts b/lib/memo-pipeline-recovery.ts
+--- a/lib/memo-pipeline-recovery.ts
++++ b/lib/memo-pipeline-recovery.ts
+@@ -5,7 +5,7 @@
+ 
+ type Checkpoint = { verified: false; documentKind: string; content: PleadingContent; savedAt: string };
+ const key = (id: string) => `memo-checkpoint:${id}`;
+-const stages = new Set(["generation", "retrieval", "openai_case_plan", "openai_draft", "meta_review", "source_review", "defense_review", "openai_revision", "saving", "payment"]);
++const stages = new Set(["generation", "retrieval", "openai_case_plan", "openai_planning", "checkpoint_save", "openai_draft", "meta_review", "source_review", "defense_review", "openai_revision", "saving", "payment"]);
+ 
+ /** A private recovery copy, never canonical output or evidence of legal approval.
+  * First writer wins; a retry must not silently replace the original candidate. */

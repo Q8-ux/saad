@@ -20,8 +20,8 @@ function fixture(record,status=200,role=null) {
 const base={client_name:'طلب اصطناعي',case_type:'مدني',status:'needs_review',created_at:'2026-10-29 01:00:00'};
 test('a recovery checkpoint is separate, unverified and escaped, with no approval action',async()=>{
  const record={...base,id:'synthetic-checkpoint',has_checkpoint:1,has_output:0,output_text:'',error_code:'source_review',generationCheckpoint:{verified:false,savedAt:'2026-12-07T10:00:00Z',content:{facts:'وقائع اصطناعية <img src=x onerror=alert(1)>',grounds:'نص أولي اصطناعي غير معتمد',requests:'طلب اصطناعي'}}};
- const f=fixture(record,200,'administrator');assert.match(f.list(),/نص أولي غير معتمد/);assert.doesNotMatch(f.list(),/محفوظ بلا مسودة/);
- const html=await f.open();assert.match(html,/نسخة استرداد أولية — غير معتمدة/);assert.match(html,/نص أولي اصطناعي غير معتمد/);assert.match(html,/&lt;img/);assert.doesNotMatch(html,/<img|data-memo-reviewed/);assert.equal(record.output_text,'');assert.ok(f.calls.every(call=>!call.init?.method||call.init.method==='GET'));
+ const f=fixture(record,200,'administrator');assert.match(f.list(),/lawyer-review">بانتظار اعتماد المحامي/);assert.doesNotMatch(f.list(),/محفوظ بلا مسودة/);
+ const html=await f.open();assert.match(html,/مسودة للمراجعة/);assert.doesNotMatch(html,/سبب عدم حفظ المسودة|لم ينتج هذا الطلب مذكرة محفوظة بعد/);assert.match(html,/نص أولي اصطناعي غير معتمد/);assert.match(html,/&lt;img/);assert.doesNotMatch(html,/<img|data-memo-reviewed/);assert.equal(record.output_text,'');assert.ok(f.calls.every(call=>!call.init?.method||call.init.method==='GET'));
 });
 test('billing failures show the saved cause in the list and actionable detail without changing a request',async()=>{
  const record={...base,id:'synthetic-billing-request',status:'failed',error_code:'openai_billing',input_json:'{}',output_text:''},f=fixture(record,200,'administrator');
@@ -53,7 +53,7 @@ test('review still appears for stored text and for a list row with only its outp
   const record={...base,id:'synthetic-has-draft',error_code:'defense_review',...output};
   const f=fixture(record,200,'administrator');
   for(const html of [f.list(),await f.open(record.id)]) {
-   assert.match(html,/بانتظار المراجعة/);assert.doesNotMatch(html,/محفوظ بلا مسودة|لم يكتمل فحص الدفوع/);
+   assert.match(html,/بانتظار اعتماد المحامي/);assert.doesNotMatch(html,/محفوظ بلا مسودة|لم يكتمل فحص الدفوع/);
   }
  }
 });

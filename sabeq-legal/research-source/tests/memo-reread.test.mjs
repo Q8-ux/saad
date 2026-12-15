@@ -31,3 +31,16 @@ test('retry authentication but not malformed requests',async()=>{
     assert.equal(count,status===400?1:2);
   }
 });
+
+test('a later result cannot silently replace facts or relief to fill the court',async()=>{
+  const first={...full,court:''};
+  const result=await reread(async pass=>pass?{...full,facts:'different facts',requests:'different relief'}:first);
+  assert.equal(result.facts,full.facts);
+  assert.equal(result.requests,full.requests);
+  assert.ok(result.warnings.length);
+});
+test('do not discard extracted parties on a more complete reading',async()=>{
+  const first={...full,court:'',parties:[{name:'A',role:'role'}]};
+  const result=await reread(async pass=>pass?{...full,parties:[]}:first);
+  assert.deepEqual(result.parties,first.parties);
+});
