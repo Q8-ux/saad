@@ -31,7 +31,7 @@ function fixture(options={}){
     }
   });
   vm.runInContext(documents,context);
-  vm.runInContext(source.replace('void boot();',`manager={role:'administrator'};token='synthetic-session';section='memos';globalThis.actions={openMemo,handleMemoRowAction,memoActionControls,memoRowControls,sharePreparedMemo,editMemo,handleClick,setRole:role=>manager={role},logout:()=>{token='';manager=null;},getCurrent:()=>currentMemo};`),context);
+  vm.runInContext(source.replace('void boot();',`manager={role:'administrator'};token='synthetic-session';section='memos';globalThis.actions={memoStatusBadge,memoFailureNotice,memoCheckpointNotice,openMemo,handleMemoRowAction,memoActionControls,memoRowControls,sharePreparedMemo,editMemo,handleClick,setRole:role=>manager={role},logout:()=>{token='';manager=null;},getCurrent:()=>currentMemo};`),context);
   const button=(id,action)=>({dataset:{memoRowId:id,memoRowAction:action}});
   const form=(id,text)=>({dataset:{form:'memo-revision',memoId:id,memoHash:id+'-hash',memoRevision:'2'},values:{text},matches:()=>true,querySelector:()=>({disabled:false})});
   return {api:context.actions,context,memos,node,calls,downloads,blobs,shared,copied,
@@ -114,6 +114,19 @@ test('share is prepared separately, contains selected text only and supports can
 test('generated documents are mirrored and both entrypoints load exports before the admin',()=>{
   assert.equal(documents,readFileSync(new URL('../../sabeq-legal/research-source/public/management/memo-documents.js',import.meta.url),'utf8'));
   for(const path of ['../index.html','../../sabeq-legal/research-source/public/management/index.html']){
-    const html=readFileSync(new URL(path,import.meta.url),'utf8');assert.ok(html.indexOf('./memo-documents.js')<html.indexOf('./admin.js'));assert.match(html,/admin.js\?v=20261213-actions2/);
+    const html=readFileSync(new URL(path,import.meta.url),'utf8');assert.ok(html.indexOf('./memo-documents.js')<html.indexOf('./admin.js'));assert.match(html,/admin.js\?v=20261215-lawyer1/);
   }
+});
+
+test('lawyer review requires saved text and never approves a recovery copy',()=>{
+  const {api}=fixture();
+  const memo={status:'needs_review',generationCheckpoint:{verified:false,content:{facts:'<unsafe>'}},error_code:'checkpoint_request_400'};
+  for(const record of [memo,{status:'needs_review',output_text:'draft'},{status:'needs_review',has_checkpoint:1}]){
+    assert.match(api.memoStatusBadge(record),/lawyer-review">بانتظار اعتماد المحامي/);
+    assert.equal(api.memoFailureNotice(record),'');
+  }
+  for(const record of [{status:'needs_review'},{...memo,generationCheckpoint:{verified:false,content:{}}},{...memo,status:'failed'},{...memo,status:'approved'}])
+    assert.doesNotMatch(api.memoStatusBadge(record),/lawyer-review/);
+  assert.match(api.memoCheckpointNotice(memo),/&lt;unsafe&gt;/);
+  assert.equal(memo.generationCheckpoint.verified,false);
 });

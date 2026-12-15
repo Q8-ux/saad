@@ -31,9 +31,15 @@
   const badge = (value, type) => `<span class="badge ${esc(type || (/failed|blocked|cancelled|disconnected/.test(value)?'error':/needs_|pending|unconfigured|untested/.test(value)?'warning':''))}">${esc(states[value] || value)}</span>`;
   const memoHasOutput = (memo) => memo.has_output===1||memo.has_output===true||Boolean(String(memo.output_text||'').trim());
   const memoWithoutDraft = (memo) => memo.status==='needs_review'&&!memoHasOutput(memo);
-  const memoHasCheckpoint = (memo) => memo.has_checkpoint===1||memo.has_checkpoint===true||Boolean(memo.generationCheckpoint);
-  const memoStatusBadge = (memo) => !memoHasOutput(memo)&&memoHasCheckpoint(memo)?badge('نص أولي غير معتمد','warning'):memoWithoutDraft(memo)?badge('محفوظ بلا مسودة','warning'):badge(memo.status);
+  const memoHasCheckpoint = (memo) => {
+    const checkpoint=memo.generationCheckpoint;
+    if(!checkpoint)return memo.has_checkpoint===1||memo.has_checkpoint===true;
+    return checkpoint.verified===false&&['facts','grounds','requests'].some(key=>String(checkpoint.content?.[key]||'').trim());
+  };
+  const awaitingLawyer = memo => memo.status==='needs_review' && (memoHasOutput(memo)||memoHasCheckpoint(memo));
+  const memoStatusBadge = memo => awaitingLawyer(memo)?badge('بانتظار اعتماد المحامي','lawyer-review'):memoWithoutDraft(memo)?badge('محفوظ بلا مسودة','warning'):badge(memo.status);
   function memoFailureReason(memo) {
+    if(awaitingLawyer(memo))return null;
     if(!memoHasOutput(memo)&&memoHasCheckpoint(memo))return {title:'نص أولي محفوظ للاسترداد — لم تكتمل الفحوص',explanation:'حُفظت نسخة خاصة من كتابة المحرك. لم تُعتمد كمذكرة مكتملة، ولم تُرسل أو تُصرف عليها الدفعة. بيانات الطلب الأصلية لم تتغير.',action:'افتح نسخة الاسترداد أسفل الطلب وراجع السبب والمرحلة قبل إعادة التوليد. وجود النص لا يثبت صحة أسانيده أو اكتمال الدفوع.'};
     if(memoWithoutDraft(memo)){
       if(memo.error_code==='source_review')return {title:'الأسانيد غير مكتملة — لا توجد مسودة',explanation:'الطلب محفوظ ولم تُسلّم مذكرة. لم تجتز الأسانيد مرحلة التحقق.',action:'راجع نتيجة البحث في المصدر المعتمد قبل إعادة التوليد.'};
@@ -275,9 +281,9 @@
   }
   function memoCheckpointNotice(memo) {
     const checkpoint=memo.generationCheckpoint;
-    if(!checkpoint||checkpoint.verified!==false||!checkpoint.content)return '';
+    if(!checkpoint||!memoHasCheckpoint(memo))return '';
     const content=checkpoint.content;
-    return `<section class="record-section" aria-label="نسخة استرداد غير معتمدة"><h3>نسخة استرداد أولية — غير معتمدة</h3><p class="banner warning">هذه نسخة كتابة أولية محفوظة للمكتب فقط، وليست المذكرة النهائية. لم يثبت اجتيازها فحوص المصادر والصفات والطلبات والدفوع. لا تُقدّم للمحكمة قبل مراجعتها.</p><p class="service-status">تاريخ الحفظ: ${date(checkpoint.savedAt)} · رمز المرحلة أو السبب: <bdi>${esc(memo.error_code||'غير محدد')}</bdi></p><details><summary>عرض النص الأولي المحفوظ</summary>${[['الوقائع',content.facts],['الأسباب والدفوع',content.grounds],['الطلبات',content.requests]].map(([title,text])=>`<h4>${title}</h4><article class="record-document record-prose" dir="rtl" lang="ar">${esc(text||'لم يُكتب نص لهذا القسم.')}</article>`).join('')}</details></section>`;
+    return `<section class="record-section" aria-label="نسخة استرداد غير معتمدة"><h3>مسودة للمراجعة</h3><p>نسخة داخلية لم يعتمدها المحامي بعد. تُراجع المصادر والصفات والطلبات والدفوع قبل الاستخدام.</p>${[['الوقائع',content.facts],['الأسباب والدفوع',content.grounds],['الطلبات',content.requests]].map(([title,text])=>`<h4>${title}</h4><article class="record-document record-prose" dir="rtl" lang="ar">${esc(text||'لم يُكتب نص لهذا القسم.')}</article>`).join('')}<details><summary>تفاصيل الحفظ والفحوص</summary>${date(checkpoint.savedAt)} · <bdi>${esc(memo.error_code||'غير محدد')}</bdi></details></section>`;
   }
   function memoProjectHistory(memo) {
     const file=memo.projectFile;if(!file)return '';
@@ -518,7 +524,9 @@
   }
   function memoRecord(memo) {
     const actions = `${memoRevisionControls(memo)}${canReviewMemos()?'<div class="actions"><button type="button" data-memo-file="true">تنزيل ملف الطلب والردود</button></div>':''}${manager?.role==='administrator'&&/^[A-Za-z0-9_-]+$/.test(memo.id)&&memo.status!=='running'?'<div class="actions"><button data-memo-generate="true">مراجعة البيانات وتوليد نسخة مستقلة</button></div>':''}`;
-    return `<header class="record-heading"><h2 id="memo-detail-title" class="detail-title">${esc(memo.client_name || 'طلب مذكرة')}</h2><p class="detail-meta">آخر تعديل: ${date(memo.updated_at||memo.created_at)} · تاريخ الإنشاء: ${date(memo.created_at)}${memo.case_type?` · ${esc(memo.case_type)}`:''}</p><p class="detail-meta">صيغة المستند: ${memoDocumentLabel(memo)}</p>${memoStatusBadge(memo)}${actions?`<details class="memo-actions"><summary>إجراءات المذكرة</summary><div class="memo-actions-body">${actions}</div></details>`:''}</header><div class="record-scroll" tabindex="0" role="region" aria-label="تفاصيل الطلب والمذكرة">${memoFailureNotice(memo)}${memoOfficeNeeds(memo)}${memoContactDetails(memo)}<section class="record-section" aria-labelledby="record-input-title"><h3 id="record-input-title">بيانات الطلب</h3>${requestDetails(memo.input_json)}</section><section class="record-section" aria-labelledby="record-output-title"><h3 id="record-output-title">المذكرة المحفوظة</h3><article class="record-document record-prose" dir="rtl" lang="ar">${memoOCRNotice(memo.output_text)}${memoContent(memo.output_text)}</article></section>${memoCheckpointNotice(memo)}${memoProjectHistory(memo)}</div>`;
+    const recovery=!memoHasOutput(memo)?memoCheckpointNotice(memo):'';
+    const draft=recovery||`<section class="record-section" aria-labelledby="record-output-title"><h3 id="record-output-title">المذكرة المحفوظة</h3><article class="record-document record-prose" dir="rtl" lang="ar">${memoOCRNotice(memo.output_text)}${memoContent(memo.output_text)}</article></section>${memoCheckpointNotice(memo)}`;
+    return `<header class="record-heading"><h2 id="memo-detail-title" class="detail-title">${esc(memo.client_name || 'طلب مذكرة')}</h2><p class="detail-meta">آخر تعديل: ${date(memo.updated_at||memo.created_at)} · تاريخ الإنشاء: ${date(memo.created_at)}${memo.case_type?` · ${esc(memo.case_type)}`:''}</p><p class="detail-meta">صيغة المستند: ${memoDocumentLabel(memo)}</p>${memoStatusBadge(memo)}${actions?`<details class="memo-actions"><summary>إجراءات المذكرة</summary><div class="memo-actions-body">${actions}</div></details>`:''}</header><div class="record-scroll" tabindex="0" role="region" aria-label="تفاصيل الطلب والمذكرة">${memoFailureNotice(memo)}${draft}${memoOfficeNeeds(memo)}${memoContactDetails(memo)}<section class="record-section" aria-labelledby="record-input-title"><h3 id="record-input-title">بيانات الطلب</h3>${requestDetails(memo.input_json)}</section>${memoProjectHistory(memo)}</div>`;
   }
   async function openMemoGeneration(id, documentKind) {
     if(manager?.role!=='administrator')throw Error('التوليد متاح للمسؤول فقط.');

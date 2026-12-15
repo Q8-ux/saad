@@ -7,13 +7,13 @@ import {readFileSync} from 'node:fs';
 const js=readFileSync(new URL('../admin.js',import.meta.url),'utf8');
 test('admin memo section reads protected shared database rather than Bolt',()=>{
   assert.match(js,/const API = SERVICE \+ '\/api\/management\/';/);
-  assert.match(js,/api\('memos\?'\+memoParams\(\)\)/);
+  assert.ok(js.includes("const path='memos?'+params;") && js.includes('data=await api(path)'));
   assert.doesNotMatch(js,/const (?:API|SERVICE)\s*=\s*['"][^'"]*bolt\.host/);
 });
 test('memo records expose source and manual sync without inventing records',()=>{
   assert.match(js,/مصدر الطلبات الحالي: قاعدة بيانات الموقع الرسمية المشتركة/);
   assert.match(js,/مزامنة الطلبات الآن/);
-  assert.match(js,/api\('memos\?'\+params\+'&source=current'\)/);
+  assert.ok(js.includes("api(path+'&source=current'"));
   assert.match(js,/id="memo-live-list"/);
   assert.match(js,/await api\('memos\?id='\+encodeURIComponent\(id\)\)/);
 });
