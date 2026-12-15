@@ -76,3 +76,7 @@ html:has(dialog.memo-detail[open]){overflow:hidden}
 @media(max-width:480px){.memo-action-grid{grid-template-columns:minmax(0,1fr)}.memo-row-action{min-width:112px;padding-inline:10px}}
 
 .memo-office-needs{border-inline-start:4px solid var(--accent,#17677a);background:var(--paper,#f4f8f9);padding:18px}.memo-office-needs li{margin-block:10px}
+
+.badge.lawyer-review{color:#075736;background:#e5f7ed;border:1px solid #80c6a3;white-space:normal}
+
+.badge.language-review{background:#edf4f6;color:#224f5a;white-space:normal}
