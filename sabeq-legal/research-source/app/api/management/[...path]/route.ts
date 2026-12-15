@@ -90,7 +90,9 @@ async function managementPost(request: Request) {
         if(analysis.documentReadability?.[0]?.status!=="readable")throw new RequestError("لم تكتمل قراءة المستند. استخدم نسخة نصية مفرغة.",422);
         text=analysis.reviewText||"";
       }
-      return managementJson(await storeReference(id,text,version));
+      const saved=await storeReference(id,text,version);
+      const row=(await listReadyForms()).find(item=>item.id===id);
+      return managementJson({...saved,content:row?.content,order:row?.officeOrder??saved.order,revision:row?.officeRevision??saved.revision});
     }
     const data = await readJsonObject(request, action === "password-login" ? 4_096 : action === "memo-revision" ? 500_000 : action === "site" ? 200_000 : 20_000);
     if (action === "exchange") { await enforceRateLimit(request, "management-exchange", 30); return managementJson(await exchangeManagerCode(data)); }

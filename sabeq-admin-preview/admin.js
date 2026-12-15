@@ -302,6 +302,7 @@
       const result=await api('form-reference',{id,type,file:encoded,revision:row.officeRevision||0},'POST',new AbortController().signal);
       if(session!==token||!field.isConnected)return;
       row.officeOrder=result.order;row.officeRevision=result.revision;
+      if(typeof result.content==='string')row.content=result.content;
       info.textContent='ترتيب النموذج: '+result.order.join(' · ');
       toast('حُفظ أسلوب النموذج لهذه الصيغة فقط.');
     }catch(error){if(session===token){info.textContent='راجع حالة المرجع بتحديث القائمة.';toast(error.message);}}

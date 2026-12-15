@@ -83,11 +83,12 @@ export async function listReadyForms() {
   return rows.results.map(row => {
     const definition = JSON.parse(row.definition_json);
     if (definition.sourceMode !== "blank_structure_only" || definition.caseDataIncluded !== false || definition.originalFileStored !== false || !Array.isArray(definition.fields) || typeof definition.content !== "string") throw new RequestError("تعذر قراءة الصيغة المفرغة.", 503);
-    return { ...definition, content:definition.kind==="document_inventory"?inventoryLayout(definition.content,definition.officeOrder):definition.content, generationKind: ["claim","appeal","memorandum"].includes(definition.kind)?definition.kind:undefined, id: row.id, title: row.title, status: row.status };
+    return { ...definition, content:officeLayout(definition.kind,definition.content,definition.officeOrder), generationKind: ["claim","appeal","memorandum"].includes(definition.kind)?definition.kind:undefined, id: row.id, title: row.title, status: row.status };
   });
 }
 
-const phrases=["التاريخ","عدد الصفحات","البيان","بناء على طلب","أنا مندوب الإعلان","وأعلنته بالآتي","الموضوع","الحكم المستأنف","الحكم المطعون فيه","الوقائع والإجراءات","الوقائع","أسباب الاستئناف","أسباب الطعن","الدفاع","الدفوع","الأسانيد","وحيث إن","ولما كان","ومن ثم","بناء عليه","لذلك","الطلبات","أصليا","احتياطيا","المستندات","مستند رقم","وصف المستند","وجه الدلالة","التوقيع"];
+const movable=["الوقائع والإجراءات السابقة","الوقائع والإجراءات","الوقائع","الأدلة والمستندات","الأسانيد","أسباب الاستئناف","الحكم المستأنف","أسباب الطعن","أسباب التظلم وأوجه الاعتراض","أسباب التظلم","أسباب الإشكال وأسانيده","أسباب الطلب وأسانيده","وجه الاستعجال إن كان لازماً","موضوع الإنذار","بيان المطالبة","مضمون الإنذار","الدفوع","المستندات","المرفقات"];
+const phrases=[...new Set([...movable,"التاريخ","عدد الصفحات","البيان","بناء على طلب","أنا مندوب الإعلان","وأعلنته بالآتي","الموضوع","الحكم المستأنف","الحكم المطعون فيه","الوقائع والإجراءات","الوقائع","أسباب الاستئناف","أسباب الطعن","الدفاع","الدفوع","الأسانيد","وحيث إن","ولما كان","ومن ثم","بناء عليه","لذلك","الطلبات","أصليا","احتياطيا","المستندات","مستند رقم","وصف المستند","وجه الدلالة","التوقيع"])];
 const normalize=(v:string)=>v.replace(/[\u064b-\u065fـ]/g,"").replace(/[إأآ]/g,"ا").replace(/\s+/g," ").trim();
 export function formStructure(kind:string,text:string){
   const entry=readyFormCatalog.find(x=>x.kind===kind);
@@ -95,7 +96,8 @@ export function formStructure(kind:string,text:string){
   const title=readyFormCatalog.map(x=>({kind:x.kind,pos:body.indexOf(normalize(x.title))})).filter(x=>x.pos>=0).sort((a,b)=>a.pos-b.pos)[0];
   if(!entry || title?.kind!==kind || title.pos>500)throw new RequestError("تأكد من أن عنوان المستند يطابق الصيغة المختارة.",422);
   const order=phrases.map(label=>({label,pos:body.indexOf(normalize(label),title.pos+normalize(entry.title).length)}))
-    .filter(x=>x.pos>=0).sort((a,b)=>a.pos-b.pos).filter((x,i,all)=>!i||x.pos!==all[i-1].pos).map(x=>x.label);
+    .filter(x=>x.pos>=0).sort((a,b)=>a.pos-b.pos||b.label.length-a.label.length)
+    .filter((x,i,all)=>!all.slice(0,i).some(y=>x.pos<y.pos+normalize(y.label).length)).map(x=>x.label);
   if(order.length<2)throw new RequestError("لم تتضح بنية النموذج. اختر نسخة أوضح تتضمن العنوان والأقسام.",422);
   return order;
 }
@@ -130,4 +132,31 @@ function inventoryLayout(content:string,order?:string[]){
   columns.sort((a,b)=>rank(a.title)-rank(b.title));
   return content.replace("التاريخ | عدد الصفحات | البيان",columns.map(c=>c.title).join(" | "))
     .replace("{{تاريخ المستند}} | {{عدد صفحاته}} | {{وصف المستند المرفق فعلياً}}",columns.map(c=>c.field).join(" | "));
+}
+
+function officeLayout(kind:string,content:string,order?:string[]){
+  if(!Array.isArray(order))return content;
+  if(kind==="document_inventory")return inventoryLayout(content,order);
+  // Reorder only matched blocks. The title, service, party data, relief and signature stay anchored.
+  const lines=content.split("\n");
+  const blocks:{label:string;start:number;end:number;body:string[]}[]=[];
+  for(let i=2;i<lines.length;i++){
+    const line=lines[i].trim();
+    const label=movable.find(x=>line===x||line==="{{"+x+"}}"||line.startsWith(x+":"));
+    if(!label||!order.includes(label))continue;
+    let end=i+1;
+    if(line===label){
+      if(label==="مضمون الإنذار"&&lines[end]==="ينذر الطالب المعلن إليه بما يلي:")end++;
+      if(!lines[end]?.startsWith("{{"))continue;
+      end++;
+    }
+    blocks.push({label,start:i,end,body:lines.slice(i,end)});
+    i=end-1;
+  }
+  const sorted=blocks.slice().sort((a,b)=>order.indexOf(a.label)-order.indexOf(b.label));
+  for(let i=blocks.length-1;i>=0;i--){
+    const block=blocks[i];
+    lines.splice(block.start,block.end-block.start,...sorted[i].body);
+  }
+  return lines.join("\n");
 }

@@ -56,3 +56,42 @@ test('inventory orders blank columns without copying exhibit values',()=>{
  assert.match(out,/البيان \| التاريخ \| عدد الصفحات/);
  assert.match(out,/\{\{وصف المستند المرفق فعلياً\}\} \| \{\{تاريخ المستند\}\}/);
 });
+
+test('uploaded structure changes the blank preview without losing fields or copying sample text',async()=>{
+ const db=new DatabaseSync(':memory:');
+ db.exec("CREATE TABLE legal_drafting_templates(id TEXT PRIMARY KEY,kind TEXT,title TEXT,status TEXT,definition_json TEXT)");
+ const getD1=()=>({prepare(sql){return {all:()=>({results:db.prepare(sql).all()}),bind(...args){const st=db.prepare(sql);return {first:()=>st.get(...args),run:()=>({meta:st.run(...args)})}}}}});
+ const {readyFormCatalog,storeReference,listReadyForms}=load('ready-forms','readyFormCatalog,storeReference,listReadyForms',{getD1});
+ const add=db.prepare("INSERT INTO legal_drafting_templates VALUES(?,?,?,'draft',?)");
+ for(const form of readyFormCatalog)add.run(form.id,'ready_'+form.kind,form.title,JSON.stringify(form));
+ for(const [kind,first,second] of [['criminal_complaint','الأسانيد','الأدلة والمستندات'],['appeal','الوقائع','الحكم المستأنف'],['rent_payment_notice','بيان المطالبة','موضوع الإنذار']]){
+   const source=readyFormCatalog.find(x=>x.kind===kind);
+   await storeReference(source.id,[source.title,first,'خاص 34567',second].join('\n'),0);
+   const preview=(await listReadyForms()).find(x=>x.id===source.id).content;
+   assert.ok(preview.indexOf(first)>=0&&preview.indexOf(first)<preview.indexOf(second),kind);
+   assert.deepEqual(preview.match(/\{\{.*?\}\}/g).sort(),source.content.match(/\{\{.*?\}\}/g).sort());
+   assert.doesNotMatch(preview,/34567/);
+ }
+ db.close();
+});
+
+test('authenticated staff session keeps both sections but cannot administer users or edit legislation',async()=>{
+ const db=new DatabaseSync(':memory:');
+ db.exec("CREATE TABLE management_sessions(token_hash TEXT,email TEXT,name TEXT,expires_at INTEGER,last_seen_at INTEGER)");
+ const getD1=()=>({prepare(sql){return {bind(...args){const st=db.prepare(sql);return {first:()=>st.get(...args),run:()=>st.run(...args)}}}}});
+ const account={role:'operator',username:'ahmad',identity:'staff:ahmad',sessionPrincipal:'staff:synthetic'};
+ const api=load('management-auth','passwordManagerLogin,requireManager,managerProfile,assertManagerAction',{
+   getD1,Headers,Request,TextEncoder,crypto,btoa,enforceRateLimit:async()=>{},normalizeManagementUsername:String,
+   authenticateManagementPassword:async()=>account,managementPasswordSession:async id=>id===account.sessionPrincipal?account:null
+ });
+ const url='https://example.test/api/management/session';
+ const login=await api.passwordManagerLogin(new Request(url),{username:account.username});
+ const req=new Request(url,{headers:{authorization:'Bearer '+login.token}});
+ const restored=await api.requireManager(req);
+ for(const user of [login.manager,api.managerProfile(restored)])assert.deepEqual([...user.sections],['forms','legislation']);
+ api.assertManagerAction(restored,'form-reference','POST');
+ for(const path of ['users','payments','memos','programmer','legislation'])assert.throws(()=>api.assertManagerAction(restored,path,'POST'));
+ account.username='someone_else';
+ await assert.rejects(api.requireManager(req));
+ db.close();
+});
