@@ -108,3 +108,13 @@ test('office completion gaps appear beside their own original case and are escap
  const record={...base,id:'synthetic-office-request',status:'needs_information',input_json:JSON.stringify({caseStory:'الرواية الأصلية الاصطناعية للقضية ألف',officeReviewNeeds:[{key:'clientName',question:'استكمل اسم الموكل <img src=x>'},{key:'partyRole',question:'راجع صفة مقدم هذه القضية'}]}),output_text:''};
  const f=fixture(record,200,'administrator');const html=await f.open();assert.match(html,/مطلوب استكماله من المكتب/);assert.match(html,/استكمل اسم الموكل &lt;img/);assert.doesNotMatch(html,/<img/);assert.match(html,/استكمال بيانات هذه القضية/);assert.match(html,/الرواية الأصلية الاصطناعية للقضية ألف/);assert.ok(f.calls.every(c=>!c.init?.method||c.init.method==='GET'));
 });
+
+test('language review never claims an empty record is a draft',async()=>{
+ const f=fixture({...base,status:'failed',error_code:'input_language_review',output_text:''},200,'administrator');
+ const html=await f.open();
+ for(const view of [html,f.list()]){
+   assert.match(view,/بانتظار مراجعة بيانات الطلب/);
+   assert.doesNotMatch(view,/بانتظار اعتماد المحامي|تعذر التنفيذ|تعذر التحقق من لغة المدخلات/);
+ }
+ assert.doesNotMatch(html,/banner error|data-memo-reviewed/);
+});

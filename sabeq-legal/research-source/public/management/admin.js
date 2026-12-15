@@ -37,7 +37,8 @@
     return checkpoint.verified===false&&['facts','grounds','requests'].some(key=>String(checkpoint.content?.[key]||'').trim());
   };
   const awaitingLawyer = memo => memo.status==='needs_review' && (memoHasOutput(memo)||memoHasCheckpoint(memo));
-  const memoStatusBadge = memo => awaitingLawyer(memo)?badge('بانتظار اعتماد المحامي','lawyer-review'):memoWithoutDraft(memo)?badge('محفوظ بلا مسودة','warning'):badge(memo.status);
+  const languageReview = memo => memo.status==='failed' && memo.error_code==='input_language_review' && !memoHasOutput(memo) && !memoHasCheckpoint(memo);
+  const memoStatusBadge = memo => languageReview(memo)?badge('بانتظار مراجعة بيانات الطلب','language-review'): awaitingLawyer(memo)?badge('بانتظار اعتماد المحامي','lawyer-review'):memoWithoutDraft(memo)?badge('محفوظ بلا مسودة','warning'):badge(memo.status);
   function memoFailureReason(memo) {
     if(awaitingLawyer(memo))return null;
     if(!memoHasOutput(memo)&&memoHasCheckpoint(memo))return {title:'نص أولي محفوظ للاسترداد — لم تكتمل الفحوص',explanation:'حُفظت نسخة خاصة من كتابة المحرك. لم تُعتمد كمذكرة مكتملة، ولم تُرسل أو تُصرف عليها الدفعة. بيانات الطلب الأصلية لم تتغير.',action:'افتح نسخة الاسترداد أسفل الطلب وراجع السبب والمرحلة قبل إعادة التوليد. وجود النص لا يثبت صحة أسانيده أو اكتمال الدفوع.'};
@@ -51,7 +52,7 @@
     if(memo.status!=='failed')return null;
     if(memo.error_code==='meta_configuration')return {title:'ربط مراجع Meta غير مكتمل',explanation:'حُفظ الطلب، لكن مفتاح مراجع Meta أو إعداد نموذجه غير مهيأ. لم تُعتمد مذكرة.',action:'افتح ربط مراجع Meta وأكمل اختبار وحفظ وتفعيل الربط قبل إعادة التوليد.'};
     if(/^meta_(?:authentication|rate_limit|timeout|unavailable|incomplete)$/.test(memo.error_code||''))return {title:'تعذرت مراجعة Meta',explanation:'لم تكتمل المراجعة الثانية للمسودة. بقيت بيانات الطلب محفوظة دون اعتماد النتيجة.',action:'راجع حالة ربط Meta واختبار الاتصال ثم أعد التوليد بعد معالجة السبب.'};
-    if(memo.error_code==='input_language_review')return {title:'تعذر التحقق من لغة المدخلات',explanation:'أوقف الفحص تحويل النص لأن حفظ الأسماء أو الأرقام أو الرموز لم يتأكد.',action:'راجع النص والرموز الأصلية قبل إعادة التوليد. بيانات الطلب محفوظة.'};
+    if(languageReview(memo))return null;
     if(memo.error_code==='pipeline_timeout')return {title:'انتهت مهلة المعالجة',explanation:'لم تكتمل معالجة الطلب ضمن المهلة؛ لا يثبت ذلك خللاً في محتوى القضية.',action:'راجع زمن المرحلة في سجل التشغيل قبل إعادة التوليد.'};
     if(memo.error_code==='openai_billing')return {title:'رصيد OpenAI أو حد الإنفاق',explanation:'رفض OpenAI الطلب بسبب رصيد API أو حصة الاستخدام أو حد الإنفاق للحساب أو المشروع المرتبط بالمفتاح.',action:'لن تفيد إعادة المحاولة قبل معالجة الرصيد أو الحد في حساب OpenAI الصحيح. بعد تفعيله، راجع بيانات الطلب ثم أعد التوليد.',billing:true};
     if(memo.error_code==='openai_rate_limit')return {title:'كثرة الطلبات مؤقتاً',explanation:'بلغت طلبات OpenAI حد السرعة المؤقت. هذا يختلف عن نفاد الرصيد.',action:'انتظر قليلاً ثم أعد المحاولة دون إرسال طلبات متزامنة.'};
@@ -62,6 +63,7 @@
     return reason?`<small>${esc(reason.title)}</small>`:'';
   }
   function memoFailureNotice(memo) {
+    if(languageReview(memo))return '<section class="record-section" role="status"><h3>مراجعة النص الأصلي</h3><p>لم تُحفظ مسودة بعد. راجع الأسماء والأرقام والمعرّفات في بيانات الطلب قبل إعادة التوليد.</p></section>';
     const reason=memoFailureReason(memo);
     if(!reason)return '';
     const links=reason.billing&&manager?.role==='administrator'?'<div class="actions"><a href="https://platform.openai.com/settings/organization/billing" target="_blank" rel="noopener noreferrer">رصيد وفوترة OpenAI</a><a href="https://platform.openai.com/settings/organization/limits" target="_blank" rel="noopener noreferrer">حدود استخدام OpenAI</a></div>':'';
