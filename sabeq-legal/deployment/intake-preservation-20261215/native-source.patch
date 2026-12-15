@@ -1,0 +1,32 @@
+diff --git a/lib/memo-office-intake.ts b/lib/memo-office-intake.ts
+--- a/lib/memo-office-intake.ts
++++ b/lib/memo-office-intake.ts
+@@ -5,23 +5,23 @@
+ import { reviewMemoCaseContext } from "./memo-case-context";
+ 
+ const labels: Record<string,string> = {clientName:"اسم مقدم المذكرة",otherParty:"اسم الطرف الآخر",partyRole:"صفة مقدم المذكرة",court:"المحكمة الحالية",caseType:"نوع القضية",requests:"الطلبات",caseNumber:"رقم القضية إن كانت مقيدة"};
+-const keys = ["clientName","otherParty","partyRole","court","courtCircuit","caseType","caseNumber","allParties","facts","requests","legalIssues","caseStory","conversationTranscript","conversationSummary","assistantResearch","documentKind","caseStage",...Object.keys(pleadingFields)];
++const keys = ["clientName","otherParty","partyRole","court","courtCircuit","caseType","caseNumber","allParties","facts","requests","legalIssues","documentContext","caseStory","conversationTranscript","conversationSummary","assistantResearch","documentKind","caseStage",...Object.keys(pleadingFields)];
+ const text = (value:unknown) => typeof value === "string" ? value.replace(/\u0000/g," ").replace(/\r\n?/g,"\n").trim() : "";
+ const unavailable = (value:unknown) => !text(value) || /^\[.*غير (?:مذكور|مذكورة|واردة)/u.test(text(value)) || /^(?:غير (?:مذكور|محدد|معلوم|معروف)|مجهول|لا (?:أعلم|اعلم|أعرف|اعرف)|لم يذكر)$/u.test(text(value));
+ 
+ export function prepareOfficeIntake(raw:Record<string,unknown>) {
+   const original = Object.fromEntries(keys.map(key=>[key,text(raw[key])]));
+-  const context = [original.caseStory,original.facts,original.requests,original.allParties].filter(Boolean).join("\n\n");
++  const context = [original.caseStory,original.facts,original.requests,original.allParties,original.documentContext].filter(Boolean).join("\n\n");
+   const prepared = prepareMemoDraft(original,dictationFields(literalMemoAnalysis(context)));
+   const input = Object.fromEntries(keys.map(key=>[key,text(prepared.input[key])]));
+   // Formal blanks belong to office tasks, never fabricated names in a heading.
+   for (const key of Object.keys(labels)) if (unavailable(input[key])) input[key]="";
+   const needs:Array<{key:string;question:string}>=[];
+-  for (const [key,label] of Object.entries(labels)) if (unavailable(input[key])) needs.push({key,question:`استكمل ${label} من ملف هذه القضية.`});
++  for (const [key,label] of Object.entries(labels)) if (!(key==="caseNumber" && input.documentKind==="claim") && unavailable(input[key])) needs.push({key,question:`استكمل ${label} من ملف هذه القضية.`});
+   for (const gap of prepared.routeQuestions) needs.push({key:gap.key,question:gap.question});
+   const contextReview=reviewMemoCaseContext(input);
+   for (const key of contextReview.conflictingFields) needs.push({key,question:"تحقق من ارتباط هذا الحقل بالقضية الحالية قبل استخدامه في التوليد."});
+-  if(raw.officeCompletionPending==="1") needs.push({key:"office.analysis",question:"استكمل تحليل هذه القضية من المدخلات المحفوظة؛ لم يعتمد تحليل النموذج عند استلام الطلب."});
++
+   const unique=[...new Map(needs.map(gap=>[gap.key,gap])).values()];
+-  return {input,officeReviewNeeds:unique.length?unique:[{key:"office.analysis",question:"راجع المعطيات المحفوظة وأكمل إعداد المذكرة لهذه القضية."}]};
++  return {input,officeReviewNeeds:unique};
+ }
