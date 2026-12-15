@@ -132,6 +132,8 @@ export async function POST(request: Request) {
     const kind = legalRoute.kind;
     memoInput.legalRouteId=legalRoute.id;memoInput.legalRouteRevision=legalDraftingRouteRevision;
     const template = await loadApprovedTemplate(kind === "appeal" ? "appeal" : "claim");
+    const style=await import("@/lib/ready-forms").then(mod=>mod.officeStyle(kind)).catch(()=> "");
+    if(style)draftingInstructions+="\n"+style;
     const referenceStyle = selectDraftingReference(legalRoute, template.referenceStyle, memoInput);
     if (referenceStyle.instructions) draftingInstructions += "\n" + referenceStyle.instructions;
     const researchContext = `المسار المحدد: ${legalRoute.id}\nنوع القضية: ${caseType}\nالوقائع: ${facts}\nالطلبات: ${requests}\nملاحظات إضافية: ${legalIssues || "لا توجد"}`;

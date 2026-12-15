@@ -1,4 +1,4 @@
-import { listReadyForms } from "@/lib/ready-forms";
+import { listReadyForms, readyFormCatalog, storeReference } from "@/lib/ready-forms";
 import { engineeringPathStatus } from "@/lib/engineering-paths";
 import { siteAction, servicesAction, bookingsAction } from "@/lib/site-controls";
 import { listManagedUsers, updateManagedUser } from "@/lib/user-management";
@@ -68,7 +68,31 @@ async function managementGet(request: Request) {
 async function managementPost(request: Request) {
   try {
     assertManagementOrigin(request);
-    const action = actionPath(request), data = await readJsonObject(request, action === "password-login" ? 4_096 : action === "memo-revision" ? 500_000 : action === "site" ? 200_000 : 20_000);
+    const action = actionPath(request);
+    if(action==="form-reference"){
+      const editor=await requireManager(request);
+      assertManagerAction(editor,action,"POST");
+      await enforceRateLimit(request,"office-form-reference",10);
+      const body=await readJsonObject(request,7_100_000);
+      const id=String(body.id||""),version=Number(body.revision);
+      if(!readyFormCatalog.some(x=>x.id===id)||!Number.isSafeInteger(version)||version<0||typeof body.file!=="string"||!body.file||body.file.length>6990508||!/^[A-Za-z0-9+/]+={0,2}$/.test(body.file))throw new RequestError("بيانات النموذج غير صحيحة.",400);
+      let data:string;
+      try{data=atob(body.file);}catch{throw new RequestError("تعذرت قراءة الملف.",400);}
+      if(data.length>5242880)throw new RequestError("الحد الأقصى ٥ ميغابايت.",413);
+      const bytes=Uint8Array.from(data,c=>c.charCodeAt(0));
+      const ext=data.startsWith("%PDF-")?"pdf":data.startsWith("PK\x03\x04")&&data.includes("word/document.xml")?"docx":body.type==="txt"&&!data.includes("\0")?"txt":"";
+      if(!ext||ext!==body.type)throw new RequestError("اختر ملف PDF أو DOCX أو TXT صالحاً.",415);
+      let text="";
+      if(ext==="txt")text=new TextDecoder().decode(bytes);
+      else {
+        const {analyzeLegalDocuments}=await import("@/lib/openai");
+        const analysis=await analyzeLegalDocuments([new File([bytes],"sample."+ext,{type:ext==="pdf"?"application/pdf":"application/vnd.openxmlformats-officedocument.wordprocessingml.document"})],true,request.signal);
+        if(analysis.documentReadability?.[0]?.status!=="readable")throw new RequestError("لم تكتمل قراءة المستند. استخدم نسخة نصية مفرغة.",422);
+        text=analysis.reviewText||"";
+      }
+      return managementJson(await storeReference(id,text,version));
+    }
+    const data = await readJsonObject(request, action === "password-login" ? 4_096 : action === "memo-revision" ? 500_000 : action === "site" ? 200_000 : 20_000);
     if (action === "exchange") { await enforceRateLimit(request, "management-exchange", 30); return managementJson(await exchangeManagerCode(data)); }
     if (action === "password-login") return managementJson(await passwordManagerLogin(request, data));
     if (action === "password-recovery-request") {
