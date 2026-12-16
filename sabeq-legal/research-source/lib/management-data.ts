@@ -39,7 +39,7 @@ function pagination(url: URL) {
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100_000) throw new RequestError("رقم الصفحة غير صحيح.");
   return { offset, limit: 50, query: (url.searchParams.get("q") || "").trim().slice(0, 160), status: (url.searchParams.get("status") || "").slice(0, 50) };
 }
-export async function managerMemos(url: URL) {
+export async function managerMemos(url: URL, allowInitial = false) {
   const id = url.searchParams.get("id");
   if (id?.startsWith("official:")) {
     const data = await officialOperations(new URLSearchParams({ recordId: id.slice(9) }));
@@ -52,7 +52,7 @@ export async function managerMemos(url: URL) {
     if (id.startsWith("legacy:")) row = await getD1().prepare("SELECT r.id, r.title AS client_name, u.email, r.service_type AS case_type, '' AS case_number, r.input_text AS input_json, r.output_text, r.status, r.created_at, r.created_at AS updated_at, '' AS error_code FROM service_records r LEFT JOIN public_users u ON u.id = r.user_id WHERE r.id = ? AND r.service_type IN ('memo','memo_archive')").bind(id.slice(7)).first();
     else row = await getD1().prepare("SELECT * FROM management_memo_requests WHERE id = ?").bind(id).first();
     if (!row) throw new RequestError("المذكرة غير موجودة.", 404);
-    const edit = id.startsWith("legacy:") ? { editable: false } : await memoEditState(id, String(row.output_text || ""), String(row.status));
+    const edit = id.startsWith("legacy:") ? { editable: false } : await memoEditState(id, String(row.output_text || ""), String(row.status), allowInitial);
     return { memo: { ...row, id, source: "hosted", edit } };
   }
   const { offset, limit, query, status } = pagination(url);
@@ -112,4 +112,5 @@ export async function managerUpdates() {
     return { available: true, commits: results.flat().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 20) };
   } catch { return { available: false, commits: [] }; }
 }
+
 

@@ -21,16 +21,20 @@ import { selectDraftingReference } from "./memorandum-reference-style";
 import { cleanString, cleanMultiline, RequestError } from "./request-security";
 import { splitMemoResearchInstruction } from "./memo-research-instructions";
 
-export const chatMemoBridgeRevision = "owner-chat-memo-3";
+export const chatMemoBridgeRevision = "owner-chat-memo-4";
 export function requireChatOwner(request: Request, runtime = env as unknown as { SABEQ_CHAT_OWNER_EMAIL?: string }) {
   const email = request.headers.get("oai-authenticated-user-email")?.trim().toLowerCase();
   const userId = request.headers.get("oai-authenticated-user-id")?.trim();
+  return verifiedChatOwner(email, userId, runtime);
+}
+function verifiedChatOwner(email: string | undefined, userId: string | undefined, runtime = env as unknown as { SABEQ_CHAT_OWNER_EMAIL?: string }) {
   const owner = runtime.SABEQ_CHAT_OWNER_EMAIL?.trim().toLowerCase();
   if (!owner || !email || email !== owner || !userId) throw new RequestError("هذا الربط خاص بمالك سابق المسجل في ChatGPT.", 403);
   return { userId, email };
 }
 const textSchema = { type: "string" };
 export const chatMemoTools = [
+  { name: "sabeq_replace_memo_text", description: "At the verified owner's explicit instruction, replace the exact text of one existing local memo, or save its first text in a paused empty request. Read that exact request first and provide its snapshotHash as expectedHash. Preserves original case inputs, contact details and every text revision. Refuses active generation, stale snapshots, archive IDs and changed case inputs. Manual text is not source-verified or approved; it stays pending legal review. Does not create requests, call a model, charge payment or send email.", inputSchema: { type: "object", additionalProperties: false, required: ["requestId", "text", "expectedHash"], properties: { requestId: textSchema, text: textSchema, expectedHash: textSchema } }, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false } },
   { name: "sabeq_recover_stale_memo", description: "Owner-authorized recovery of an empty running memo abandoned for at least 24 hours. Read recovery.expectedHash first. Does not generate, overwrite saved text, charge payment or send mail; preserves the original in history.", inputSchema: { type: "object", additionalProperties: false, required: ["requestId", "expectedHash", "reason"], properties: { requestId: textSchema, expectedHash: textSchema, reason: textSchema } }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
   { name: "sabeq_review_meta_draft", description: "Send an exact existing memo plus its original case inputs and rechecked bound sources to the configured Meta reviewer with the owner's existing model-cost approval, at the owner's request. Read snapshotHash first. Stores a private review candidate with provenance; never replaces the court text or approves filing. No unapproved paid model, model fallback or settings changes. Reports provider/source/concurrency failure without claiming review success.", inputSchema: { type: "object", additionalProperties: false, required: ["requestId", "expectedHash"], properties: { requestId: textSchema, expectedHash: textSchema } }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true } },
   { name: "sabeq_search_legal_sources", description: "Search Sabeq's bound uploaded Kuwaiti legal library and reviewed judgments. Returns exact passages and verification limits, not legal conclusions. Use these sources when drafting in the conversation; do not invent authorities.", inputSchema: { type: "object", additionalProperties: false, required: ["query"], properties: { query: textSchema, caseFacts: textSchema } }, annotations: { readOnlyHint: true, openWorldHint: false } },
@@ -53,6 +57,18 @@ function sourceCard(source: LegalEvidence, index: number) {
   return { marker: `م${index + 1}`, sourceId: source.chunkId, title: source.title, reference: source.reference || "", text: source.text, sourceUrl: source.sourceUrl || null, verification: source.verification || null, corpus: source.corpus || null, judgment: source.judgment || null, statutory: draftStatutoryText(source) };
 }
 export async function chatMemoTool(name: string, args: Record<string, unknown>, actor: { userId: string; email: string }) {
+  if (name === "sabeq_replace_memo_text") {
+    const owner = verifiedChatOwner(actor.email?.trim().toLowerCase(), actor.userId?.trim());
+    if (Object.keys(args).some(key => !["requestId", "text", "expectedHash"].includes(key))) throw new RequestError("حقول أمر تعديل المذكرة غير صحيحة.");
+    const id = cleanString(args.requestId, "رقم الطلب", { min: 8, max: 100 });
+    if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new RequestError("تعديل الأرشيف غير متاح من هذا المسار.", 409);
+    const row = await getD1().prepare("SELECT id,input_json,output_text,status,error_code,updated_at FROM management_memo_requests WHERE id=?").bind(id).first<{ id: string; input_json: string; output_text: string; status: string; error_code: string; updated_at: string }>();
+    if (!row) throw new RequestError("طلب المذكرة غير موجود.", 404);
+    if (args.expectedHash !== await memoSnapshotHash(row)) throw new RequestError("اقرأ أحدث نسخة من الطلب قبل تعديل نصه.", 409);
+    const edit = await memoEditState(id, row.output_text, row.status, true);
+    const receipt = await saveMemoRevision({ id, text: args.text, expectedHash: edit.hash, expectedRevision: edit.revision }, owner.userId, { allowInitial: true, expectedInput: row.input_json });
+    return { requestId: id, ...receipt, status: receipt.unchanged ? row.status : "needs_review", humanReviewRequired: true, automaticModelReview: false, notice: "حُفظ النص اليدوي في الطلب نفسه مع سجل النسخ. لم تُفحص أسانيده آليًا ولم يُعتمد أو يُرسل بالبريد." };
+  }
   if (name === "sabeq_recover_stale_memo") return recoverStaleMemo({ id: args.requestId, expectedHash: args.expectedHash, reason: args.reason }, actor.userId);
   if (name === "sabeq_review_meta_draft") {
     const id = cleanString(args.requestId, "رقم الطلب", { min: 8, max: 100 });
@@ -164,3 +180,4 @@ export async function chatMemoTool(name: string, args: Record<string, unknown>, 
   }
   throw new RequestError("أداة الربط غير معروفة.", 404);
 }
+

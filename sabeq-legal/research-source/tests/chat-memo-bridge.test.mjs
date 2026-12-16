@@ -42,7 +42,7 @@ test('only the verified configured Sites owner can call case tools',()=>{
 test('tool discovery exposes schemas but never case records or credentials',async()=>{
  const h=harness();try{
   const result=await (await h.route.POST(new Request('https://sabeq.example/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})}))).json();
-  assert.equal(result.result.tools.length,6);assert.doesNotMatch(JSON.stringify(result),/sk-or|OPENAI_API_KEY|سالم الاختباري/);
+  assert.equal(result.result.tools.length,7);assert.ok(result.result.tools.some(tool=>tool.name==='sabeq_replace_memo_text'));assert.doesNotMatch(JSON.stringify(result),/sk-or|OPENAI_API_KEY|سالم الاختباري/);
   const blocked=await h.route.POST(new Request('https://sabeq.example/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:2,method:'tools/call',params:{name:'sabeq_read_memo_request',arguments:{requestId:'synthetic'}}})}));assert.equal(blocked.status,403);
  }finally{h.cleanup();}
 });
@@ -106,7 +106,7 @@ test('owner-requested contact cleanup preserves the exact memo and only clears t
   const result=await h.api.chatMemoTool('sabeq_remove_memo_email',{requestId:first.requestId},actor);
   const after=h.sql('SELECT * FROM management_memo_requests WHERE id = ?',[first.requestId])[0];
   assert.equal(result.emailRemoved,true);assert.equal(after.email,'');assert.deepEqual({...after,email:before.email},before);
-  const readable=await h.api.chatMemoTool('sabeq_read_memo_request',{requestId:first.requestId},actor);assert.equal(readable.contactEmailPresent,false);assert.equal(readable.bridgeRevision,'owner-chat-memo-3');
+  const readable=await h.api.chatMemoTool('sabeq_read_memo_request',{requestId:first.requestId},actor);assert.equal(readable.contactEmailPresent,false);assert.equal(readable.bridgeRevision,'owner-chat-memo-4');
   await h.api.chatMemoTool('sabeq_remove_memo_email',{requestId:first.requestId},actor);
   await assert.rejects(h.api.chatMemoTool('sabeq_remove_memo_email',{requestId:second.requestId},actor),e=>e.status===409);
   await assert.rejects(h.api.chatMemoTool('sabeq_remove_memo_email',{requestId:'unknown-request'},actor),e=>e.status===404);
@@ -170,3 +170,4 @@ test('Meta review rejects paid models, failed transport, factual changes, false 
 });
 
 test('an already approved paid Meta model needs no new model or billing settings',async()=>{const options={model:'meta-llama/llama-test',allowPaid:true},h=harness(options);try{const saved=await h.api.chatMemoTool('sabeq_save_chat_draft',{caseData,grounds,sourceIds:[101]},actor);const opened=await h.api.chatMemoTool('sabeq_read_memo_request',{requestId:saved.requestId},actor);const result=await h.api.chatMemoTool('sabeq_review_meta_draft',{requestId:saved.requestId,expectedHash:opened.snapshotHash},actor);assert.equal(options.called,1);assert.equal(result.metaReview.model,options.model);}finally{h.cleanup();}});
+

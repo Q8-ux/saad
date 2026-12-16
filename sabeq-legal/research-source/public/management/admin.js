@@ -258,7 +258,7 @@
     const review=canReviewMemos(),hasText=memoHasOutput(memo)&&memo.status!=='running';
     const action=(name,label,enabled=true)=>`<button type="button" data-memo-row-id="${esc(memo.id)}" data-memo-row-action="${name}"${enabled?'':' disabled'}>${label}</button>`;
     return `<div class="memo-action-grid">${action('view','عرض المذكرة والطلب')}${review?[
-      action('edit','تعديل وحفظ',hasText&&memo.edit?.editable),
+      action('edit','تعديل وحفظ',memo.edit?.editable&&memo.status!=='running'),
       action('text','حفظ نسخة نصية',hasText),action('word','تصدير Word',hasText),
       action('print','طباعة / حفظ PDF',hasText),action('share','مشاركة',hasText),
       action('history','سجل النسخ والأصل',hasText&&memo.edit?.editable),
@@ -455,10 +455,10 @@
     return typeof data==='string'?data.replace(/\\r\\n|\\n|\\r/g,'\n').replace(/\r\n?/g,'\n'):savedText(data,true);
   }
   function memoRevisionControls(memo) {
-    return canReviewMemos()&&memo.edit?.editable&&memoHasOutput(memo)?`<div class="actions">${memo.status==='needs_review'?'<button data-memo-reviewed="true">تمت المراجعة</button>':''}<button data-memo-edit="true">تعديل نص المذكرة</button><button data-memo-history="true">سجل النسخ والأصل</button></div>`:'';
+    return canReviewMemos()&&memo.edit?.editable?`<div class="actions">${memo.status==='needs_review'?'<button data-memo-reviewed="true">تمت المراجعة</button>':''}<button data-memo-edit="true">تعديل نص المذكرة</button><button data-memo-history="true">سجل النسخ والأصل</button></div>`:'';
   }
   function editMemo(text) {
-    if(!canReviewMemos()||!currentMemo?.edit?.editable||!memoHasOutput(currentMemo)||currentMemo.status==='running')throw Error('تعديل النص متاح للمشرف على الطلبات ذات النص المحفوظ فقط.');
+    if(!canReviewMemos()||!currentMemo?.edit?.editable||currentMemo.status==='running')throw Error('تعديل النص متاح للمشرف ويتطلب إذنًا من الخادم وأن يكون الطلب متوقفًا عن التوليد.');
     openDetail(`<header class="record-heading"><h2 id="memo-detail-title" class="detail-title">تعديل المذكرة المحفوظة</h2><p>${esc(currentMemo.client_name||'طلب مذكرة')} · <bdi>${esc(currentMemo.case_number||currentMemo.id)}</bdi></p><p class="service-status">يحفظ الخادم الأصل وكل تعديل. تبقى الوقائع وبيانات الطلب ثابتة، وتبقى المذكرة بانتظار المراجعة القانونية.</p></header><div class="record-scroll"><form data-form="memo-revision" data-memo-id="${esc(currentMemo.id)}" data-memo-hash="${esc(currentMemo.edit.hash)}" data-memo-revision="${currentMemo.edit.revision}"><label class="field"><span>نص المذكرة</span><textarea name="text" dir="rtl" lang="ar" rows="22" required minlength="80" maxlength="100000">${esc(text??editableMemoText(currentMemo.output_text))}</textarea></label><div class="actions"><button class="primary" type="submit">حفظ نسخة مصححة</button><button type="button" data-memo-current="true">العودة إلى النص المحفوظ</button></div></form></div>`,true);
   }
   async function memoHistory() {
@@ -689,4 +689,5 @@
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)return refreshLive();});
   void boot();
 })();
+
 
