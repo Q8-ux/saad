@@ -55,7 +55,7 @@ async function managementGet(request: Request) {
     if (action === "session") return managementJson({ manager: managerProfile(manager) });
     if (action === "snapshot") return managementJson(await managerSnapshot(manager.email));
     if (action === "ready-forms") return managementJson({ forms: await listReadyForms() });
-    if (action === "memos") return managementJson(await managerMemos(url));
+    if (action === "memos") return managementJson(await managerMemos(url, manager.role === "administrator"));
     if (action === "memo-revision") return managementJson(await readMemoRevision(url));
     if (action === "inbox") return managementJson(await managerInbox(url));
     if (action === "updates") return managementJson(await managerUpdates());
@@ -86,7 +86,7 @@ async function managementPost(request: Request) {
       await enforceRateLimit(request, "management-meta-provider", 8);
       return managementJson(await metaProviderAction(data, manager.email, request.signal));
     }
-    if (action === "memo-revision") return managementJson(await saveMemoRevision(data, manager.email));
+    if (action === "memo-revision") return managementJson(await saveMemoRevision(data, manager.email, { allowInitial: manager.role === "administrator" }));
     if (action === "gmail") {
       await enforceRateLimit(request, data.action === "send-test" ? "gmail-test" : "gmail-management", data.action === "send-test" ? 5 : 30);
       return managementJson(await gmailAction(data, manager.email, request));
@@ -151,3 +151,4 @@ async function managementPost(request: Request) {
 export async function OPTIONS(request: Request) { return managementCorsResponse(request, await managementOptions(request)); }
 export async function GET(request: Request) { return managementCorsResponse(request, await managementGet(request)); }
 export async function POST(request: Request) { return managementCorsResponse(request, await managementPost(request)); }
+

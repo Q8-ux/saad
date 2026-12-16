@@ -49,6 +49,8 @@ jobs:
         run: node --test tests/llama-openrouter.test.mjs tests/sequential-memo-review.test.mjs
       - name: Syntax-check administration login JavaScript
         run: node --check ../../sabeq-admin-preview/admin.js
+      - name: Verify owner and administrator text edits with isolated SQLite
+        run: node --test tests/owner-memo-text.test.mjs ../../sabeq-admin-preview/tests/memo-row-actions.test.mjs
       - name: Check management password recovery safeguards
         run: node --test tests/management-password-recovery.test.mjs
       - name: Validate memo citation controls without private corpus data
@@ -76,4 +78,5 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node --test tests/public-service.test.mjs
       - run: python -m unittest discover -s tools/spec-kit -p 'test_*.py' -v
+
 

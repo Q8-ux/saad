@@ -69,14 +69,14 @@ test('platform sign-in returns to a fixed approved console and keeps PKCE single
   const exchange=await routes.POST(request('exchange',undefined,{code:target.searchParams.get('code'),verifier},new URL(home).origin));assert.equal(exchange.status,200);assert.ok((await exchange.json()).token);assert.equal((await routes.POST(request('exchange',undefined,{code:target.searchParams.get('code'),verifier},new URL(home).origin))).status,401);
  }
 }finally{h.close();}});
-test('saved memo revisions reject staff, unexpected fields, empty and running records',async()=>{const h=harness();try{
+test('saved memo revisions allow administrator first text but reject staff, unexpected fields and running records',async()=>{const h=harness();try{
  const now=Math.floor(Date.now()/1000),auth=h.load('lib/management-auth.ts'),routes=h.load('app/api/management/[...path]/route.ts'),token='r'.repeat(43);
  h.sqlite.prepare('INSERT INTO management_sessions VALUES(?,?,?,?,?)').run(await auth.digest(token),'manager@example.test','Synthetic',now+3600,now);
  for(const [id,output,status] of [['synthetic-empty','','failed'],['synthetic-running','نص اصطناعي قيد الإنشاء','running']]){
  h.sqlite.prepare('INSERT INTO management_memo_requests(id,client_name,case_type,input_json,output_text,status) VALUES(?,?,?,?,?,?)').run(id,'اصطناعي','مدني','{}',output,status);
  const memo=(await(await routes.GET(request('memos?id='+id,token))).json()).memo;
  const body={id,text:'نص اصطناعي بديل طويل بما يكفي لفحص القيود، لا يمثل مراجعة قانونية أو وقائع فعلية لعميل.',expectedHash:memo.edit.hash,expectedRevision:memo.edit.revision};
- assert.equal((await routes.POST(request('memo-revision',token,body))).status,409);
+ assert.equal((await routes.POST(request('memo-revision',token,body))).status,id==='synthetic-empty'?200:409);
  assert.equal((await routes.POST(request('memo-revision',token,{...body,status:'approved'}))).status,400);
  }
  configureStaff(h);const staffAccount=await h.load('lib/management-password.ts').authenticateManagementPassword({username:'user1',password:staffPasswords.user1}),staffToken='s'.repeat(43);
@@ -84,7 +84,7 @@ test('saved memo revisions reject staff, unexpected fields, empty and running re
  assert.equal((await routes.GET(request('memo-revision?id=synthetic-empty',staffToken))).status,403);
  assert.equal((await routes.POST(request('memo-revision',staffToken,{id:'synthetic-empty'}))).status,403);
  assert.equal((await routes.POST(request('memo-revision',token,{id:'legacy:synthetic-empty',text:'نص اصطناعي لا يجوز أن يستبدل نص أرشيف مصدر مختلف من مسار الطلبات الحالية.'}))).status,409);
- assert.equal(h.sqlite.prepare('SELECT COUNT(*) n FROM management_memo_revisions').get().n,0);
+ assert.equal(h.sqlite.prepare('SELECT COUNT(*) n FROM management_memo_revisions').get().n,1);
 }finally{h.close();}});
 test('saved memo revision preserves original and rejects stale edits without changing facts or payments',async()=>{const h=harness();try{
  const token='m'.repeat(43),auth=h.load('lib/management-auth.ts'),routes=h.load('app/api/management/[...path]/route.ts');
@@ -644,4 +644,5 @@ test('office ready forms are administrator-only, blank and independent from memo
  const supervisorPassword=memoSupervisorConfiguration(h);const supervisor=await(await routes.POST(request('password-login',null,{username:'ahmad',password:supervisorPassword}))).json();
  assert.equal((await routes.GET(request('ready-forms',supervisor.token))).status,403);
 }finally{h.close();}});
+
 
