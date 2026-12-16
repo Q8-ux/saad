@@ -12,7 +12,7 @@ export type TemplateDefinition = {
   clauses: Record<string, string>;
 };
 export type TemplateInfo = { id: string; version: number; kind: string; title: string; sourceFilename: string; sourceSha256: string; approvedAt: string };
-export type PleadingBlock = { text: string; style?: "title" | "heading" | "note" | "center" };
+export type PleadingBlock = { text: string; style?: "title" | "heading" | "note" | "center" | "quote" };
 export type PleadingPage = { blocks: PleadingBlock[]; sidebar?: PleadingBlock[]; after?: PleadingBlock[]; emblem?: string; title?: string; court?: string; ministry?: string };
 export type PleadingDocument = { title: string; kind: PleadingKind; template: TemplateInfo; paper: "A4" | "Letter"; border: boolean; pages: PleadingPage[]; reviewNotes: string[]; approval: string };
 export type PleadingInput = Record<string, string>;
@@ -204,4 +204,5 @@ export function renderPleadingHtml(doc: PleadingDocument) {
 export function renderArabicMemoHtml(text: string) {
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>مذكرة قانونية</title><style>@font-face{font-family:Mohanad;src:url('https://q8-ux.github.io/saad/sabeq-legal/assets/al-mohanad.ttf')}html,body{direction:rtl;text-align:right}body{font-family:Mohanad,Arial,sans-serif;font-size:18px;line-height:1.9;padding:24px;white-space:pre-wrap;overflow-wrap:anywhere}@page{size:A4;margin:18mm}.continuation-page{padding:0}@media print{body{padding:0;font-size:14pt}}</style></head><body lang="ar" dir="rtl">${escapeDocument(stripPleadingResearchAnnotations(text))}</body></html>`;
 }
+
 

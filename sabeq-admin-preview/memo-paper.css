@@ -1,0 +1,15 @@
+@font-face{font-family:Amiri;src:url('./fonts/Amiri-Regular.ttf') format('truetype');font-weight:400;font-display:swap}
+@font-face{font-family:Amiri;src:url('./fonts/Amiri-Bold.ttf') format('truetype');font-weight:700;font-display:swap}
+.memo-paper{direction:rtl;text-align:right;color:#172b30;font-family:Amiri,serif;font-size:14pt;line-height:1.55;overflow-wrap:anywhere}
+.memo-paper *{box-sizing:border-box;font-family:inherit}
+.memo-paper .page{width:min(100%,210mm);min-height:297mm;margin:16px auto;padding:17.3mm 16.2mm;background:#fff;border:1px solid #d6dfe1;box-shadow:0 3px 14px #092c3a0d}
+.memo-paper h1{font-size:22pt;line-height:1.45;color:#123f49;margin:0 0 13pt;text-decoration:none}
+.memo-paper h2{font-size:17pt;line-height:1.5;color:#123f49;margin:13pt 0 7pt;text-decoration:none;break-after:avoid}
+.memo-paper p{margin:0 0 10pt;white-space:normal;orphans:3;widows:3}
+.memo-paper .quote{border-inline-start:2pt solid #52676d;padding:7pt 12pt;background:#f5f7f7}
+.memo-paper footer{text-align:center;font-size:10pt;margin-block-start:20pt;border-block-start:1px solid #d6dfe1;padding-block-start:7pt}
+.memo-document-downloads{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-block:14px}
+.memo-document-downloads small{flex-basis:100%;font-size:14px;color:#52676d}
+@media(max-width:600px){.memo-paper .page{padding:22px 16px;min-height:0}.memo-paper{font-size:14pt}.memo-document-downloads button{flex:1;min-height:44px}}
+@page{size:A4;margin:17.3mm 16.2mm}
+@media print{.memo-paper .page{width:auto;min-height:0;margin:0;padding:0;border:0;box-shadow:none;break-after:page}.memo-paper .page:last-child{break-after:auto}.memo-paper footer{display:none}.memo-document-downloads{display:none}}
