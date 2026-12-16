@@ -1,0 +1,461 @@
+diff --git a/app/api/legal/prepare-memo/route.ts b/app/api/legal/prepare-memo/route.ts
+index ed6264e..2b5168e 100644
+--- a/app/api/legal/prepare-memo/route.ts
++++ b/app/api/legal/prepare-memo/route.ts
+@@ -26,7 +26,8 @@ export async function POST(request: Request) {
+       }
+     }
+     const prepared = prepareMemoDraft(raw, extracted);
+-    if (extractionUnavailable || prepared.legalRoute.status !== "ready") prepared.input.officeCompletionPending = "1";
++    if (prepared.legalRoute.status !== "ready") prepared.input.officeCompletionPending = "1";
++    else delete prepared.input.officeCompletionPending;
+     if (String(prepared.input.facts || "").trim().length < 20) throw new RequestError("تعذرت قراءة الوقائع من المدخلات الحالية. بقيت بياناتك محفوظة لإعادة المحاولة.", 422);
+     return privateJson(prepared);
+   } catch (error) { return errorResponse(error); }
+diff --git a/app/sabeq-site.tsx b/app/sabeq-site.tsx
+index 5f596c4..c394b5a 100644
+--- a/app/sabeq-site.tsx
++++ b/app/sabeq-site.tsx
+@@ -1194,7 +1194,7 @@ function MemoWizard({ t, language, token, initialData = null, active, startNewCa
+   const [facts, setFacts] = useState(openingData.facts || "");
+   const [requests, setRequests] = useState(openingData.requests || "");
+   const draftingRoute=resolveLegalDraftingRoute({...memoData,facts,requests});
+-  const officeCompletionPending = memoData.officeCompletionPending === "1" || draftingRoute.status !== "ready";
++  const officeCompletionPending = draftingRoute.status !== "ready";
+   const publicReceiptCopy = memoPublicReceiptCopy(language);
+   const lastUnderstoodStory = useRef(openingData.facts && openingData.requests ? memoStoryText(openingData.facts, openingData.requests) : "");
+   const recognisedPosition = useMemo(() => recogniseMemoProcedure({ ...memoData, facts, requests }).position, [facts, requests, memoData]);
+@@ -1687,7 +1687,7 @@ function MemoWizard({ t, language, token, initialData = null, active, startNewCa
+       return;
+     }
+     const confirmedRoute=resolveLegalDraftingRoute(nextData);
+-    const needsOfficeCompletion = nextData.officeCompletionPending === "1" || confirmedRoute.status !== "ready";
++    const needsOfficeCompletion = confirmedRoute.status !== "ready";
+     if (!memoApproved) { setStatus("error"); setMemoError(generationUi.required); return; }
+     const controller = new AbortController();
+     generationRequest.current = controller;
+diff --git a/lib/chat-memo-bridge.ts b/lib/chat-memo-bridge.ts
+index 4a97253..b493bad 100644
+--- a/lib/chat-memo-bridge.ts
++++ b/lib/chat-memo-bridge.ts
+@@ -21,8 +21,9 @@ import { reviewLegalRouteContent } from "./legal-drafting-routes";
+ import { selectDraftingReference } from "./memorandum-reference-style";
+ import { cleanString, cleanMultiline, RequestError } from "./request-security";
+ import { splitMemoResearchInstruction } from "./memo-research-instructions";
++import { saveOwnerMemoText } from "./owner-memo-text";
+ 
+-export const chatMemoBridgeRevision = "owner-chat-memo-3";
++export const chatMemoBridgeRevision = "owner-chat-memo-4";
+ export function requireChatOwner(request: Request, runtime = env as unknown as { SABEQ_CHAT_OWNER_EMAIL?: string }) {
+   const email = request.headers.get("oai-authenticated-user-email")?.trim().toLowerCase();
+   const userId = request.headers.get("oai-authenticated-user-id")?.trim();
+@@ -38,7 +39,7 @@ export const chatMemoTools = [
+   { name: "sabeq_search_legal_sources", description: "Search Sabeq's bound uploaded Kuwaiti legal library and reviewed judgments. Returns exact passages and verification limits, not legal conclusions. Use these sources when drafting in the conversation; do not invent authorities.", inputSchema: { type: "object", additionalProperties: false, required: ["query"], properties: { query: textSchema, caseFacts: textSchema } }, annotations: { readOnlyHint: true, openWorldHint: false } },
+   { name: "sabeq_read_memo_request", description: "Read one existing Sabeq memo request by its exact ID, including its original case inputs, saved draft and review status. Owner only.", inputSchema: { type: "object", additionalProperties: false, required: ["requestId"], properties: { requestId: textSchema, historyOffset: { type: "integer", minimum: 0 } } }, annotations: { readOnlyHint: true, openWorldHint: false } },
+   { name: "sabeq_remove_memo_email", description: "Remove only the contact email from one exact chat-assisted Sabeq draft at the owner's explicit request. Preserves the memorandum, case inputs, journal, accounts and recovery settings. Owner only; cannot modify website client requests.", inputSchema: { type: "object", additionalProperties: false, required: ["requestId"], properties: { requestId: textSchema } }, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false } },
+-  { name: "sabeq_save_chat_draft", description: "Save a private Sabeq conversation draft for office review. Omit requestId for a NEW draft; supply an exact existing chat requestId to preserve its facts and save a guarded revision with full history. Original facts and requested relief are preserved by the server. Source IDs must come from Sabeq search and markers م1, م2 follow that array order. The server re-reads sources and blocks unverified citations. Does not approve a filing, destroy saved history, charge payment or send email. Requires the user's instruction to save. To repair an existing empty failed website request in place, provide caseData.repairExistingRequestId, repairExpectedHash from the read tool and repairReason. Identity and requested relief stay fixed; original inputs are retained privately.", inputSchema: { type: "object", additionalProperties: false, required: ["caseData", "grounds", "sourceIds"], properties: { requestId: { ...textSchema, description: "Optional exact existing chat-assisted request ID. The server rejects changed case inputs or source order and preserves the previous text." }, caseData: { type: "object", additionalProperties: { type: "string" }, description: "Approved case fields: caseType, clientName, otherParty, court, partyRole, facts, requests, documentKind and optional case details. Never infer missing identities. existingRequestId may carry the exact saved chat request ID for clients using this case-field map; it cannot change case facts. For explicitly authorized empty-request repair only, repairExistingRequestId selects the existing request, repairExpectedHash must come from its latest read, and repairReason records the reviewed correction. Never guess ambiguous facts." }, grounds: { ...textSchema, description: memoDraftingStyleInstructions }, sourceIds: { type: "array", maxItems: 12, items: { type: "integer", minimum: 1 } } } }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
++  { name: "sabeq_save_chat_draft", description: "Save a private Sabeq conversation draft for office review. For an explicitly owner-authored full text, caseData.mode=owner_manual_text, existingRequestId and expectedHash from the latest read select one paused request; optional court fills only an empty court. In that mode grounds is the complete text and sourceIds must be empty: no source verification is claimed and legal review remains required. Omit requestId for a NEW draft; supply an exact existing chat requestId to preserve its facts and save a guarded revision with full history. Original facts and requested relief are preserved by the server. Source IDs must come from Sabeq search and markers م1, م2 follow that array order. The server re-reads sources and blocks unverified citations. Does not approve a filing, destroy saved history, charge payment or send email. Requires the user's instruction to save. To repair an existing empty failed website request in place, provide caseData.repairExistingRequestId, repairExpectedHash from the read tool and repairReason. Identity and requested relief stay fixed; original inputs are retained privately.", inputSchema: { type: "object", additionalProperties: false, required: ["caseData", "grounds", "sourceIds"], properties: { requestId: { ...textSchema, description: "Optional exact existing chat-assisted request ID. The server rejects changed case inputs or source order and preserves the previous text." }, caseData: { type: "object", additionalProperties: { type: "string" }, description: "Approved case fields: caseType, clientName, otherParty, court, partyRole, facts, requests, documentKind and optional case details. Never infer missing identities. existingRequestId may carry the exact saved chat request ID for clients using this case-field map; it cannot change case facts. For explicitly authorized empty-request repair only, repairExistingRequestId selects the existing request, repairExpectedHash must come from its latest read, and repairReason records the reviewed correction. Never guess ambiguous facts." }, grounds: { ...textSchema, description: memoDraftingStyleInstructions }, sourceIds: { type: "array", maxItems: 12, items: { type: "integer", minimum: 1 } } } }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
+ ] as const;
+ 
+ async function selectedEvidence(value: unknown) {
+@@ -114,6 +115,12 @@ export async function chatMemoTool(name: string, args: Record<string, unknown>,
+   if (name === "sabeq_save_chat_draft") {
+     if (!args.caseData || typeof args.caseData !== "object" || Array.isArray(args.caseData) || Object.values(args.caseData).some(v => typeof v !== "string")) throw new RequestError("بيانات القضية غير صحيحة.");
+     const raw = args.caseData as Record<string, string>;
++    if(raw.mode==="owner_manual_text"){
++      const owner=(env as unknown as {SABEQ_CHAT_OWNER_EMAIL?:string}).SABEQ_CHAT_OWNER_EMAIL?.trim().toLowerCase();
++      if(!owner||actor.email?.trim().toLowerCase()!==owner||!actor.userId)throw new RequestError("هذا الحفظ خاص بمالك سابق.",403);
++      if(args.requestId!==undefined||!Array.isArray(args.sourceIds)||args.sourceIds.length||Object.keys(raw).some(k=>!["mode","existingRequestId","expectedHash","court"].includes(k)))throw new RequestError("حقول أمر النص اليدوي غير صحيحة.");
++      return saveOwnerMemoText({id:raw.existingRequestId,text:args.grounds,expectedHash:raw.expectedHash,court:raw.court},actor.userId);
++    }
+     const repairId = raw.repairExistingRequestId;
+     if (repairId !== undefined && (args.requestId !== undefined || raw.existingRequestId !== undefined)) throw new RequestError("اختر إصلاح طلب فارغ أو تعديل مسودة محفوظة، دون جمع المسارين.");
+     const checked = validateMemoInput(raw);
+diff --git a/lib/legal-drafting-routes.ts b/lib/legal-drafting-routes.ts
+index 0fc61fb..738535e 100644
+--- a/lib/legal-drafting-routes.ts
++++ b/lib/legal-drafting-routes.ts
+@@ -136,7 +136,9 @@ export function resolveLegalDraftingRoute(input:DraftingInput):LegalDraftingRout
+  let found=legalDraftingProfiles.filter(p=>p.matches.test(explicit));
+  // A broad civil label may be refined by a specific civil subject/circuit.
+  if(found.length>1&&found.some(p=>p.id==="civil")&&!found.some(p=>["misdemeanor","felony","administrative"].includes(p.id)))found=found.filter(p=>p.id!=="civil");
+- const family=found.length===1?found[0].id:null,role=roleOf(input.partyRole||""),purpose=purposeOf(input);
++ const purpose=purposeOf(input);
++ if(!found.length&&purpose==="medical_expert")found=legalDraftingProfiles.filter(p=>p.id==="civil");
++ const family=found.length===1?found[0].id:null,role=roleOf(input.partyRole||"");
+  const position=norm(`${input.court||""} ${input.courtCircuit||""} ${input.caseStage||""}`),request=norm(input.requests);
+  const degree:LegalDraftingRoute["degree"]=/تمييز|cassation/.test(position)||role.startsWith("cassation_")?"cassation":/استئناف|استيناف|اپيل|appeal/.test(position)||["appellant","respondent"].includes(role)?"appeal":/كليه|جزئيه|اسره|اول درجه|جنح|جناي|ابتدائي|ابتدايي|first.instance/.test(position)?"first_instance":"unspecified";
+  const selected=isDocumentType(input.documentKind)?input.documentKind:null;
+diff --git a/lib/memo-office-intake.ts b/lib/memo-office-intake.ts
+index 479e56a..3ffdd79 100644
+--- a/lib/memo-office-intake.ts
++++ b/lib/memo-office-intake.ts
+@@ -5,23 +5,22 @@ import { pleadingFields } from "./pleading-document";
+ import { reviewMemoCaseContext } from "./memo-case-context";
+ 
+ const labels: Record<string,string> = {clientName:"اسم مقدم المذكرة",otherParty:"اسم الطرف الآخر",partyRole:"صفة مقدم المذكرة",court:"المحكمة الحالية",caseType:"نوع القضية",requests:"الطلبات",caseNumber:"رقم القضية إن كانت مقيدة"};
+-const keys = ["clientName","otherParty","partyRole","court","courtCircuit","caseType","caseNumber","allParties","facts","requests","legalIssues","caseStory","conversationTranscript","conversationSummary","assistantResearch","documentKind","caseStage",...Object.keys(pleadingFields)];
++const keys = ["clientName","otherParty","partyRole","court","courtCircuit","caseType","caseNumber","allParties","facts","requests","legalIssues","documentContext","caseStory","conversationTranscript","conversationSummary","assistantResearch","documentKind","caseStage",...Object.keys(pleadingFields)];
+ const text = (value:unknown) => typeof value === "string" ? value.replace(/\u0000/g," ").replace(/\r\n?/g,"\n").trim() : "";
+ const unavailable = (value:unknown) => !text(value) || /^\[.*غير (?:مذكور|مذكورة|واردة)/u.test(text(value)) || /^(?:غير (?:مذكور|محدد|معلوم|معروف)|مجهول|لا (?:أعلم|اعلم|أعرف|اعرف)|لم يذكر)$/u.test(text(value));
+ 
+ export function prepareOfficeIntake(raw:Record<string,unknown>) {
+   const original = Object.fromEntries(keys.map(key=>[key,text(raw[key])]));
+-  const context = [original.caseStory,original.facts,original.requests,original.allParties].filter(Boolean).join("\n\n");
++  const context = [original.caseStory,original.facts,original.requests,original.allParties,original.documentContext].filter(Boolean).join("\n\n");
+   const prepared = prepareMemoDraft(original,dictationFields(literalMemoAnalysis(context)));
+   const input = Object.fromEntries(keys.map(key=>[key,text(prepared.input[key])]));
+   // Formal blanks belong to office tasks, never fabricated names in a heading.
+   for (const key of Object.keys(labels)) if (unavailable(input[key])) input[key]="";
+   const needs:Array<{key:string;question:string}>=[];
+-  for (const [key,label] of Object.entries(labels)) if (unavailable(input[key])) needs.push({key,question:`استكمل ${label} من ملف هذه القضية.`});
++  for (const [key,label] of Object.entries(labels)) if (!(key==="caseNumber"&&input.documentKind==="claim")&&unavailable(input[key])) needs.push({key,question:`استكمل ${label} من ملف هذه القضية.`});
+   for (const gap of prepared.routeQuestions) needs.push({key:gap.key,question:gap.question});
+   const contextReview=reviewMemoCaseContext(input);
+   for (const key of contextReview.conflictingFields) needs.push({key,question:"تحقق من ارتباط هذا الحقل بالقضية الحالية قبل استخدامه في التوليد."});
+-  if(raw.officeCompletionPending==="1") needs.push({key:"office.analysis",question:"استكمل تحليل هذه القضية من المدخلات المحفوظة؛ لم يعتمد تحليل النموذج عند استلام الطلب."});
+   const unique=[...new Map(needs.map(gap=>[gap.key,gap])).values()];
+-  return {input,officeReviewNeeds:unique.length?unique:[{key:"office.analysis",question:"راجع المعطيات المحفوظة وأكمل إعداد المذكرة لهذه القضية."}]};
++  return {input,officeReviewNeeds:unique};
+ }
+diff --git a/lib/memo-preparation.ts b/lib/memo-preparation.ts
+index add736d..696814d 100644
+--- a/lib/memo-preparation.ts
++++ b/lib/memo-preparation.ts
+@@ -33,6 +33,11 @@ export function prepareMemoDraft(raw: Record<string, unknown>, extracted: Record
+   if (!position.conflict && !position.needsActor) input.partyRole=memoPartyRole(present(input.partyRole)?text(input.partyRole):"",position);
+   if (!forumConflict && !position.conflict && !present(input.court) && position.court) input.court=position.court;
+   if (!forumConflict && !position.conflict && !present(input.courtCircuit) && position.courtCircuit) input.courtCircuit=position.courtCircuit;
++  const currentRequest=text(input.requests).normalize("NFKC").replace(/[أإآ]/g,"ا");
++  const previousJudgment=[raw.judgmentNumber,raw.judgmentDate,raw.judgmentOperative].some(present)||/(?:صدر|صدور)[^\n.]{0,35}حكم|حكم\s+سابق/u.test(context);
++  const newClaim=input.documentKind==="claim"||(!text(input.documentKind)||input.documentKind==="auto")&&text(input.partyRole).startsWith("مدع")&&!/عليه|عليها/u.test(text(input.partyRole))&&/ندب\s+خبير/u.test(text(raw.caseType));
++  // Owner-requested provisional default for a new medical-expert claim only.
++  if (!present(input.court)&&newClaim&&!forumConflict&&!position.conflict&&position.level==="unknown"&&!previousJudgment&&/(?:ندب|تعيين)\s+خبير/u.test(currentRequest)&&/خطا\s+(?:ال)?طبي|مسؤولي[^\n.]{0,10}طبي/u.test(currentRequest)) {input.court="المحكمة الكلية";input.documentKind="claim";}
+   const missingFields: string[] = [];
+   for (const [key, label] of Object.entries(required)) if (!present(input[key])) {
+     missingFields.push(label);
+diff --git a/lib/owner-memo-text.ts b/lib/owner-memo-text.ts
+new file mode 100644
+index 0000000..a6b71aa
+--- /dev/null
++++ b/lib/owner-memo-text.ts
+@@ -0,0 +1,32 @@
++import { getD1 } from "@/db";
++import { cleanMultiline, cleanString, RequestError } from "./request-security";
++import { memoSnapshotHash } from "./memo-request-repair";
++import { intakeCourtNames } from "./procedural-position";
++
++type Row={id:string;input_json:string;output_text:string;status:string;error_code:string;updated_at:string};
++// Called only after the configured chat owner has been authenticated.
++export async function saveOwnerMemoText(data:{id:unknown;text:unknown;expectedHash:unknown;court?:unknown},actor:string){
++ const id=cleanString(data.id,"رقم الطلب",{min:8,max:100});
++ const text=cleanMultiline(data.text,"نص المذكرة",{min:80,max:Infinity});
++ if(!/^[A-Za-z0-9_-]+$/.test(id)||typeof data.expectedHash!=="string"||!/^[a-f0-9]{64}$/.test(data.expectedHash))throw new RequestError("اقرأ الطلب المحدد قبل حفظ نصه.",409);
++ const db=getD1(),row=await db.prepare("SELECT id,input_json,output_text,status,error_code,updated_at FROM management_memo_requests WHERE id=?").bind(id).first<Row>();
++ if(!row)throw new RequestError("الطلب غير موجود.",404);
++ if(!["needs_information","needs_review","failed"].includes(row.status)||await memoSnapshotHash(row)!==data.expectedHash)throw new RequestError("الطلب نشط أو تغير؛ لم يحفظ النص.",409);
++ const original=JSON.parse(row.input_json),court=cleanString(data.court,"المحكمة",{max:200,required:false});
++ if(court&&(!intakeCourtNames.includes(court)||original.court&&original.court!==court))throw new RequestError("لا يغير هذا الأمر محكمة محددة سابقًا.",409);
++ const input=JSON.stringify({...original,...(court?{court}:{}),officeCompletionPending:false,ownerManualText:{actorId:actor,sourceVerification:"not_performed",automaticModelReview:false,courtOrigin:court?"owner_instruction":null}});
++ const previous=await db.prepare("SELECT COALESCE(MAX(revision),0) AS revision FROM management_memo_revisions WHERE request_id=?").bind(id).first<{revision:number}>();
++ const revision=Number(previous?.revision||0)+1,receipt=crypto.randomUUID();
++ const result=await db.batch([
++  db.prepare(`INSERT INTO management_memo_revisions(id,request_id,revision,before_text,after_text,before_status,before_error_code,created_by)
++   SELECT ?,id,?,output_text,?,status,error_code,? FROM management_memo_requests WHERE id=? AND input_json=? AND output_text=? AND status=? AND error_code=? AND updated_at=?
++   AND (SELECT COALESCE(MAX(revision),0) FROM management_memo_revisions WHERE request_id=?)=?`)
++   .bind(receipt,revision,text,actor,id,row.input_json,row.output_text,row.status,row.error_code,row.updated_at,id,revision-1),
++  db.prepare(`UPDATE management_memo_requests SET input_json=?,output_text=?,status='needs_review',error_code='manual_revision',updated_at=CURRENT_TIMESTAMP
++   WHERE id=? AND input_json=? AND output_text=? AND status=? AND error_code=? AND updated_at=? AND EXISTS(SELECT 1 FROM management_memo_revisions WHERE id=?)`)
++   .bind(input,text,id,row.input_json,row.output_text,row.status,row.error_code,row.updated_at,receipt),
++  db.prepare("SELECT id FROM management_memo_requests WHERE id=? AND input_json=? AND output_text=? AND status='needs_review' AND EXISTS(SELECT 1 FROM management_memo_revisions WHERE id=?)").bind(id,input,text,receipt)
++ ]);
++ if(result[2].results?.length!==1)throw new RequestError("تغير الطلب أثناء الحفظ؛ أعد قراءة النسخة الأحدث.",409);
++ return {requestId:id,status:"needs_review",revision,receiptId:receipt,originalPreserved:true,humanReviewRequired:true,automaticModelReview:false,sourceVerification:"not_performed",notice:"حفظ النص المعد في المحادثة في الطلب نفسه، دون توليد مدفوع أو إرسال بريد؛ لم يعتمد للتقديم."};
++}
+diff --git a/lib/procedural-position.ts b/lib/procedural-position.ts
+index f08c056..c4f17d5 100644
+--- a/lib/procedural-position.ts
++++ b/lib/procedural-position.ts
+@@ -36,10 +36,10 @@ const matterLabels: Array<[string,RegExp]> = [
+   ["عقاري",/عقاري(?:ه)?|جائيداد|real estate/], ["تنفيذ",/^(?:تنفيذ|منازعه التنفيذ)|enforcement/],
+ ];
+ const matterFamily=(value:string)=>matterLabels.find(([,pattern])=>pattern.test(normalize(value)))?.[0]||(/جنح|جناي/.test(normalize(value))?"جزائي":value);
+-export const matterTypeDisagrees=(stated:string,inferred:string)=>Boolean(stated&&inferred&&matterFamily(stated)!==matterFamily(inferred));
++export const matterTypeDisagrees=(stated:string,inferred:string)=>Boolean(stated&&inferred&&!/^(?:دعوي\s+)?(?:ندب|تعيين)\s+خبير(?:\s+طبي)?$/u.test(normalize(stated).trim())&&matterFamily(stated)!==matterFamily(inferred));
+ const chargeGrade=(value:string)=>/جنح|misdemeanou?r/u.test(normalize(value))?"جنحة":/جنايه|جنايات|felon/u.test(normalize(value))?"جناية":"";
+ export const criminalGradeDisagrees=(stated:string,inferred:string)=>Boolean(chargeGrade(stated)&&chargeGrade(inferred)&&chargeGrade(stated)!==chargeGrade(inferred));
+-export const refineMatterType=(stated:string,inferred:string)=>matterFamily(stated)==="جزائي"&&!chargeGrade(stated)&&chargeGrade(inferred)?chargeGrade(inferred):stated||inferred;
++export const refineMatterType=(stated:string,inferred:string)=>inferred&&/^(?:دعوي\s+)?(?:ندب|تعيين)\s+خبير(?:\s+طبي)?$/u.test(normalize(stated).trim())?inferred:matterFamily(stated)==="جزائي"&&!chargeGrade(stated)&&chargeGrade(inferred)?chargeGrade(inferred):stated||inferred;
+ export function inspectMatterType(text: string, statedCourt = "") {
+   const s=normalize(currentMatterText(text));
+   const denied=matterLabels.filter(([,pattern])=>s.split("\n").some(clause=>{
+diff --git a/scripts/restore-nonblocking-draft.mjs b/scripts/restore-nonblocking-draft.mjs
+new file mode 100644
+index 0000000..fe69588
+--- /dev/null
++++ b/scripts/restore-nonblocking-draft.mjs
+@@ -0,0 +1,11 @@
++import {readFileSync} from 'node:fs';
++import {createHash} from 'node:crypto';
++const manifest=JSON.parse(readFileSync(new URL('../specs/283-nonblocking-draft/protected-nonblocking.json',import.meta.url),'utf8'));
++const hash=s=>createHash('sha256').update(s).digest('hex');
++export function restoreNonblockingDraft(file,source){
++ const item=manifest.files[file];if(!item)return source;
++ if(hash(source)!==item.reviewedSha256)throw Error('Unreviewed change outside nonblocking draft: '+file);
++ for(const {before,after,count} of item.edits){if(source.split(after).length-1!==count)throw Error('Unexpected nonblocking draft edit: '+file);source=source.split(after).join(before);}
++ if(hash(source)!==item.baseSha256)throw Error('Nonblocking draft did not restore baseline: '+file);
++ return source;
++}
+diff --git a/scripts/restore-office-completion.mjs b/scripts/restore-office-completion.mjs
+index 2ad77ef..e214652 100644
+--- a/scripts/restore-office-completion.mjs
++++ b/scripts/restore-office-completion.mjs
+@@ -1,8 +1,10 @@
+ import {readFileSync} from 'node:fs';
+ import {createHash} from 'node:crypto';
++import {restoreNonblockingDraft} from './restore-nonblocking-draft.mjs';
+ const manifest=JSON.parse(readFileSync(new URL('../specs/271-office-completion/protected-office-completion.json',import.meta.url),'utf8'));
+ const hash=source=>createHash('sha256').update(source).digest('hex');
+ export function restoreOfficeCompletion(file,source){
++ source=restoreNonblockingDraft(file,source);
+  const entry=manifest.files[file];if(!entry)return source;
+  if(hash(source)!==entry.reviewedSha256)throw Error('Unreviewed change outside office completion: '+file);
+  for(const {before,after,count} of entry.edits){
+diff --git a/specs/283-nonblocking-draft/plan.md b/specs/283-nonblocking-draft/plan.md
+new file mode 100644
+index 0000000..6cab362
+--- /dev/null
++++ b/specs/283-nonblocking-draft/plan.md
+@@ -0,0 +1,3 @@
++# الخطة
++
++إصلاح مشترَك لمتابعة التوليد في الواجهة والتحضير دون تغيير مصادر القانون أو الأمان أو الدفع. إعادة استعمال سجل النسخ وحراسة المالك والمقارنة الذرية لعملية نص يدوي مستقلة داخل أداة الحفظ القائمة. لا نقل بيانات عميل إلى الاختبارات أو Git. فحص انحدار قبل التنفيذ، ثم الفحوص والبناء والنشر مع فصل إثبات حفظ الطلب عن إثبات النشر.
+diff --git a/specs/283-nonblocking-draft/protected-nonblocking.json b/specs/283-nonblocking-draft/protected-nonblocking.json
+new file mode 100644
+index 0000000..1560f0c
+--- /dev/null
++++ b/specs/283-nonblocking-draft/protected-nonblocking.json
+@@ -0,0 +1,97 @@
++{
++  "baseCommit": "fa9c2ecc89d9053f7e2785373dad612325ca4e3c",
++  "files": {
++    "app/api/legal/prepare-memo/route.ts": {
++      "baseSha256": "77768bb56b783d4a4ae97b560f98438f028f6faca34c25da5f9c183adab706ac",
++      "reviewedSha256": "ae09e88fdf7b1a32d9ad0b1b4bf20e66c826dc34cf29866a79bd72fcfc20fa86",
++      "edits": [
++        {
++          "before": "        console.warn(\"Memo preparation extraction unavailable\", { kind: error instanceof Error ? error.name : \"unknown\" });\n      }\n    }\n    const prepared = prepareMemoDraft(raw, extracted);\n    if (extractionUnavailable || prepared.legalRoute.status !== \"ready\") prepared.input.officeCompletionPending = \"1\";\n    if (String(prepared.input.facts || \"\").trim().length < 20) throw new RequestError(\"تعذرت قراءة الوقائع من المدخلات الحالية. بقيت بياناتك محفوظة لإعادة المحاولة.\", 422);\n    return privateJson(prepared);\n  } catch (error) { return errorResponse(error); }\n}\n",
++          "after": "        console.warn(\"Memo preparation extraction unavailable\", { kind: error instanceof Error ? error.name : \"unknown\" });\n      }\n    }\n    const prepared = prepareMemoDraft(raw, extracted);\n    if (prepared.legalRoute.status !== \"ready\") prepared.input.officeCompletionPending = \"1\";\n    else delete prepared.input.officeCompletionPending;\n    if (String(prepared.input.facts || \"\").trim().length < 20) throw new RequestError(\"تعذرت قراءة الوقائع من المدخلات الحالية. بقيت بياناتك محفوظة لإعادة المحاولة.\", 422);\n    return privateJson(prepared);\n  } catch (error) { return errorResponse(error); }\n}\n",
++          "count": 1
++        }
++      ]
++    },
++    "app/sabeq-site.tsx": {
++      "baseSha256": "4daaf294ea690224d41797b6123fb0349f02b1635051ee802fa3ecdaa97ccbec",
++      "reviewedSha256": "707c0625973b9164c1ea4bca69b668dd415929a4b02c5ab6c92d984cc2c09056",
++      "edits": [
++        {
++          "before": "  const [memoAnalysis, setMemoAnalysis] = useState<{ sourceCount: number; lawCount: number; cassationCount: number; sources: Array<{ marker: string; title: string; reference: string; kind: \"cassation\" | \"legislation\"; officialSource: string; sourceUrl?: string; libraryUpdatedAt?: string | null }> } | null>(null);\n  const [facts, setFacts] = useState(openingData.facts || \"\");\n  const [requests, setRequests] = useState(openingData.requests || \"\");\n  const draftingRoute=resolveLegalDraftingRoute({...memoData,facts,requests});\n  const officeCompletionPending = memoData.officeCompletionPending === \"1\" || draftingRoute.status !== \"ready\";\n  const publicReceiptCopy = memoPublicReceiptCopy(language);\n  const lastUnderstoodStory = useRef(openingData.facts && openingData.requests ? memoStoryText(openingData.facts, openingData.requests) : \"\");\n  const recognisedPosition = useMemo(() => recogniseMemoProcedure({ ...memoData, facts, requests }).position, [facts, requests, memoData]);\n  const [documents, setDocuments] = useState<File[]>([]);\n",
++          "after": "  const [memoAnalysis, setMemoAnalysis] = useState<{ sourceCount: number; lawCount: number; cassationCount: number; sources: Array<{ marker: string; title: string; reference: string; kind: \"cassation\" | \"legislation\"; officialSource: string; sourceUrl?: string; libraryUpdatedAt?: string | null }> } | null>(null);\n  const [facts, setFacts] = useState(openingData.facts || \"\");\n  const [requests, setRequests] = useState(openingData.requests || \"\");\n  const draftingRoute=resolveLegalDraftingRoute({...memoData,facts,requests});\n  const officeCompletionPending = draftingRoute.status !== \"ready\";\n  const publicReceiptCopy = memoPublicReceiptCopy(language);\n  const lastUnderstoodStory = useRef(openingData.facts && openingData.requests ? memoStoryText(openingData.facts, openingData.requests) : \"\");\n  const recognisedPosition = useMemo(() => recogniseMemoProcedure({ ...memoData, facts, requests }).position, [facts, requests, memoData]);\n  const [documents, setDocuments] = useState<File[]>([]);\n",
++          "count": 1
++        },
++        {
++          "before": "      setStep(fromAssistant ? 1 : missing[1]);\n      return;\n    }\n    const confirmedRoute=resolveLegalDraftingRoute(nextData);\n    const needsOfficeCompletion = nextData.officeCompletionPending === \"1\" || confirmedRoute.status !== \"ready\";\n    if (!memoApproved) { setStatus(\"error\"); setMemoError(generationUi.required); return; }\n    const controller = new AbortController();\n    generationRequest.current = controller;\n    setStatus(\"loading\");\n",
++          "after": "      setStep(fromAssistant ? 1 : missing[1]);\n      return;\n    }\n    const confirmedRoute=resolveLegalDraftingRoute(nextData);\n    const needsOfficeCompletion = confirmedRoute.status !== \"ready\";\n    if (!memoApproved) { setStatus(\"error\"); setMemoError(generationUi.required); return; }\n    const controller = new AbortController();\n    generationRequest.current = controller;\n    setStatus(\"loading\");\n",
++          "count": 1
++        }
++      ]
++    },
++    "lib/chat-memo-bridge.ts": {
++      "baseSha256": "1eb5a64128fc5b544105107385ae5432e3e6bd0ef74dfdeec2ab752c73e9bfda",
++      "reviewedSha256": "c11f311862a702e23786435c2d9f19a5ecaffefd750e380e5185d3839ba05e4e",
++      "edits": [
++        {
++          "before": "import { reviewLegalRouteContent } from \"./legal-drafting-routes\";\nimport { selectDraftingReference } from \"./memorandum-reference-style\";\nimport { cleanString, cleanMultiline, RequestError } from \"./request-security\";\nimport { splitMemoResearchInstruction } from \"./memo-research-instructions\";\n\nexport const chatMemoBridgeRevision = \"owner-chat-memo-3\";\nexport function requireChatOwner(request: Request, runtime = env as unknown as { SABEQ_CHAT_OWNER_EMAIL?: string }) {\n  const email = request.headers.get(\"oai-authenticated-user-email\")?.trim().toLowerCase();\n  const userId = request.headers.get(\"oai-authenticated-user-id\")?.trim();\n  const owner = runtime.SABEQ_CHAT_OWNER_EMAIL?.trim().toLowerCase();\n",
++          "after": "import { reviewLegalRouteContent } from \"./legal-drafting-routes\";\nimport { selectDraftingReference } from \"./memorandum-reference-style\";\nimport { cleanString, cleanMultiline, RequestError } from \"./request-security\";\nimport { splitMemoResearchInstruction } from \"./memo-research-instructions\";\nimport { saveOwnerMemoText } from \"./owner-memo-text\";\n\nexport const chatMemoBridgeRevision = \"owner-chat-memo-4\";\nexport function requireChatOwner(request: Request, runtime = env as unknown as { SABEQ_CHAT_OWNER_EMAIL?: string }) {\n  const email = request.headers.get(\"oai-authenticated-user-email\")?.trim().toLowerCase();\n  const userId = request.headers.get(\"oai-authenticated-user-id\")?.trim();\n  const owner = runtime.SABEQ_CHAT_OWNER_EMAIL?.trim().toLowerCase();\n",
++          "count": 1
++        },
++        {
++          "before": "  { name: \"sabeq_review_meta_draft\", description: \"Send an exact existing memo plus its original case inputs and rechecked bound sources to the configured Meta reviewer with the owner's existing model-cost approval, at the owner's request. Read snapshotHash first. Stores a private review candidate with provenance; never replaces the court text or approves filing. No unapproved paid model, model fallback or settings changes. Reports provider/source/concurrency failure without claiming review success.\", inputSchema: { type: \"object\", additionalProperties: false, required: [\"requestId\", \"expectedHash\"], properties: { requestId: textSchema, expectedHash: textSchema } }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true } },\n  { name: \"sabeq_search_legal_sources\", description: \"Search Sabeq's bound uploaded Kuwaiti legal library and reviewed judgments. Returns exact passages and verification limits, not legal conclusions. Use these sources when drafting in the conversation; do not invent authorities.\", inputSchema: { type: \"object\", additionalProperties: false, required: [\"query\"], properties: { query: textSchema, caseFacts: textSchema } }, annotations: { readOnlyHint: true, openWorldHint: false } },\n  { name: \"sabeq_read_memo_request\", description: \"Read one existing Sabeq memo request by its exact ID, including its original case inputs, saved draft and review status. Owner only.\", inputSchema: { type: \"object\", additionalProperties: false, required: [\"requestId\"], properties: { requestId: textSchema, historyOffset: { type: \"integer\", minimum: 0 } } }, annotations: { readOnlyHint: true, openWorldHint: false } },\n  { name: \"sabeq_remove_memo_email\", description: \"Remove only the contact email from one exact chat-assisted Sabeq draft at the owner's explicit request. Preserves the memorandum, case inputs, journal, accounts and recovery settings. Owner only; cannot modify website client requests.\", inputSchema: { type: \"object\", additionalProperties: false, required: [\"requestId\"], properties: { requestId: textSchema } }, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false } },\n  { name: \"sabeq_save_chat_draft\", description: \"Save a private Sabeq conversation draft for office review. Omit requestId for a NEW draft; supply an exact existing chat requestId to preserve its facts and save a guarded revision with full history. Original facts and requested relief are preserved by the server. Source IDs must come from Sabeq search and markers م1, م2 follow that array order. The server re-reads sources and blocks unverified citations. Does not approve a filing, destroy saved history, charge payment or send email. Requires the user's instruction to save. To repair an existing empty failed website request in place, provide caseData.repairExistingRequestId, repairExpectedHash from the read tool and repairReason. Identity and requested relief stay fixed; original inputs are retained privately.\", inputSchema: { type: \"object\", additionalProperties: false, required: [\"caseData\", \"grounds\", \"sourceIds\"], properties: { requestId: { ...textSchema, description: \"Optional exact existing chat-assisted request ID. The server rejects changed case inputs or source order and preserves the previous text.\" }, caseData: { type: \"object\", additionalProperties: { type: \"string\" }, description: \"Approved case fields: caseType, clientName, otherParty, court, partyRole, facts, requests, documentKind and optional case details. Never infer missing identities. existingRequestId may carry the exact saved chat request ID for clients using this case-field map; it cannot change case facts. For explicitly authorized empty-request repair only, repairExistingRequestId selects the existing request, repairExpectedHash must come from its latest read, and repairReason records the reviewed correction. Never guess ambiguous facts.\" }, grounds: { ...textSchema, description: memoDraftingStyleInstructions }, sourceIds: { type: \"array\", maxItems: 12, items: { type: \"integer\", minimum: 1 } } } }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },\n] as const;\n\nasync function selectedEvidence(value: unknown) {\n  if (!Array.isArray(value) || value.length > 12 || value.some(id => !Number.isSafeInteger(id) || id <= 0) || new Set(value).size !== value.length) throw new RequestError(\"معرفات المصادر غير صحيحة.\");\n",
++          "after": "  { name: \"sabeq_review_meta_draft\", description: \"Send an exact existing memo plus its original case inputs and rechecked bound sources to the configured Meta reviewer with the owner's existing model-cost approval, at the owner's request. Read snapshotHash first. Stores a private review candidate with provenance; never replaces the court text or approves filing. No unapproved paid model, model fallback or settings changes. Reports provider/source/concurrency failure without claiming review success.\", inputSchema: { type: \"object\", additionalProperties: false, required: [\"requestId\", \"expectedHash\"], properties: { requestId: textSchema, expectedHash: textSchema } }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true } },\n  { name: \"sabeq_search_legal_sources\", description: \"Search Sabeq's bound uploaded Kuwaiti legal library and reviewed judgments. Returns exact passages and verification limits, not legal conclusions. Use these sources when drafting in the conversation; do not invent authorities.\", inputSchema: { type: \"object\", additionalProperties: false, required: [\"query\"], properties: { query: textSchema, caseFacts: textSchema } }, annotations: { readOnlyHint: true, openWorldHint: false } },\n  { name: \"sabeq_read_memo_request\", description: \"Read one existing Sabeq memo request by its exact ID, including its original case inputs, saved draft and review status. Owner only.\", inputSchema: { type: \"object\", additionalProperties: false, required: [\"requestId\"], properties: { requestId: textSchema, historyOffset: { type: \"integer\", minimum: 0 } } }, annotations: { readOnlyHint: true, openWorldHint: false } },\n  { name: \"sabeq_remove_memo_email\", description: \"Remove only the contact email from one exact chat-assisted Sabeq draft at the owner's explicit request. Preserves the memorandum, case inputs, journal, accounts and recovery settings. Owner only; cannot modify website client requests.\", inputSchema: { type: \"object\", additionalProperties: false, required: [\"requestId\"], properties: { requestId: textSchema } }, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false } },\n  { name: \"sabeq_save_chat_draft\", description: \"Save a private Sabeq conversation draft for office review. For an explicitly owner-authored full text, caseData.mode=owner_manual_text, existingRequestId and expectedHash from the latest read select one paused request; optional court fills only an empty court. In that mode grounds is the complete text and sourceIds must be empty: no source verification is claimed and legal review remains required. Omit requestId for a NEW draft; supply an exact existing chat requestId to preserve its facts and save a guarded revision with full history. Original facts and requested relief are preserved by the server. Source IDs must come from Sabeq search and markers م1, م2 follow that array order. The server re-reads sources and blocks unverified citations. Does not approve a filing, destroy saved history, charge payment or send email. Requires the user's instruction to save. To repair an existing empty failed website request in place, provide caseData.repairExistingRequestId, repairExpectedHash from the read tool and repairReason. Identity and requested relief stay fixed; original inputs are retained privately.\", inputSchema: { type: \"object\", additionalProperties: false, required: [\"caseData\", \"grounds\", \"sourceIds\"], properties: { requestId: { ...textSchema, description: \"Optional exact existing chat-assisted request ID. The server rejects changed case inputs or source order and preserves the previous text.\" }, caseData: { type: \"object\", additionalProperties: { type: \"string\" }, description: \"Approved case fields: caseType, clientName, otherParty, court, partyRole, facts, requests, documentKind and optional case details. Never infer missing identities. existingRequestId may carry the exact saved chat request ID for clients using this case-field map; it cannot change case facts. For explicitly authorized empty-request repair only, repairExistingRequestId selects the existing request, repairExpectedHash must come from its latest read, and repairReason records the reviewed correction. Never guess ambiguous facts.\" }, grounds: { ...textSchema, description: memoDraftingStyleInstructions }, sourceIds: { type: \"array\", maxItems: 12, items: { type: \"integer\", minimum: 1 } } } }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },\n] as const;\n\nasync function selectedEvidence(value: unknown) {\n  if (!Array.isArray(value) || value.length > 12 || value.some(id => !Number.isSafeInteger(id) || id <= 0) || new Set(value).size !== value.length) throw new RequestError(\"معرفات المصادر غير صحيحة.\");\n",
++          "count": 1
++        },
++        {
++          "before": "  }\n  if (name === \"sabeq_save_chat_draft\") {\n    if (!args.caseData || typeof args.caseData !== \"object\" || Array.isArray(args.caseData) || Object.values(args.caseData).some(v => typeof v !== \"string\")) throw new RequestError(\"بيانات القضية غير صحيحة.\");\n    const raw = args.caseData as Record<string, string>;\n    const repairId = raw.repairExistingRequestId;\n    if (repairId !== undefined && (args.requestId !== undefined || raw.existingRequestId !== undefined)) throw new RequestError(\"اختر إصلاح طلب فارغ أو تعديل مسودة محفوظة، دون جمع المسارين.\");\n    const checked = validateMemoInput(raw);\n    const { legalRoute, extraFields, preparationNotes: _notes, ...caseData } = checked;\n",
++          "after": "  }\n  if (name === \"sabeq_save_chat_draft\") {\n    if (!args.caseData || typeof args.caseData !== \"object\" || Array.isArray(args.caseData) || Object.values(args.caseData).some(v => typeof v !== \"string\")) throw new RequestError(\"بيانات القضية غير صحيحة.\");\n    const raw = args.caseData as Record<string, string>;\n    if(raw.mode===\"owner_manual_text\"){\n      const owner=(env as unknown as {SABEQ_CHAT_OWNER_EMAIL?:string}).SABEQ_CHAT_OWNER_EMAIL?.trim().toLowerCase();\n      if(!owner||actor.email?.trim().toLowerCase()!==owner||!actor.userId)throw new RequestError(\"هذا الحفظ خاص بمالك سابق.\",403);\n      if(args.requestId!==undefined||!Array.isArray(args.sourceIds)||args.sourceIds.length||Object.keys(raw).some(k=>![\"mode\",\"existingRequestId\",\"expectedHash\",\"court\"].includes(k)))throw new RequestError(\"حقول أمر النص اليدوي غير صحيحة.\");\n      return saveOwnerMemoText({id:raw.existingRequestId,text:args.grounds,expectedHash:raw.expectedHash,court:raw.court},actor.userId);\n    }\n    const repairId = raw.repairExistingRequestId;\n    if (repairId !== undefined && (args.requestId !== undefined || raw.existingRequestId !== undefined)) throw new RequestError(\"اختر إصلاح طلب فارغ أو تعديل مسودة محفوظة، دون جمع المسارين.\");\n    const checked = validateMemoInput(raw);\n    const { legalRoute, extraFields, preparationNotes: _notes, ...caseData } = checked;\n",
++          "count": 1
++        }
++      ]
++    },
++    "lib/legal-drafting-routes.ts": {
++      "baseSha256": "0853c87d3c40dbcf2ce7c375856e1530309e72bcf9dc8038d88073805e9460a3",
++      "reviewedSha256": "a1997dbecd003f3f9252b26085113f295cc7137f2afde65d30b641465f426004",
++      "edits": [
++        {
++          "before": " const explicit=norm(`${input.caseType||\"\"}\\n${input.courtCircuit||\"\"}\\n${input.court||\"\"}`);\n let found=legalDraftingProfiles.filter(p=>p.matches.test(explicit));\n // A broad civil label may be refined by a specific civil subject/circuit.\n if(found.length>1&&found.some(p=>p.id===\"civil\")&&!found.some(p=>[\"misdemeanor\",\"felony\",\"administrative\"].includes(p.id)))found=found.filter(p=>p.id!==\"civil\");\n const family=found.length===1?found[0].id:null,role=roleOf(input.partyRole||\"\"),purpose=purposeOf(input);\n const position=norm(`${input.court||\"\"} ${input.courtCircuit||\"\"} ${input.caseStage||\"\"}`),request=norm(input.requests);\n const degree:LegalDraftingRoute[\"degree\"]=/تمييز|cassation/.test(position)||role.startsWith(\"cassation_\")?\"cassation\":/استئناف|استيناف|اپيل|appeal/.test(position)||[\"appellant\",\"respondent\"].includes(role)?\"appeal\":/كليه|جزئيه|اسره|اول درجه|جنح|جناي|ابتدائي|ابتدايي|first.instance/.test(position)?\"first_instance\":\"unspecified\";\n const selected=isDocumentType(input.documentKind)?input.documentKind:null;\n const requested=requestedDocumentType(input.requests);\n",
++          "after": " const explicit=norm(`${input.caseType||\"\"}\\n${input.courtCircuit||\"\"}\\n${input.court||\"\"}`);\n let found=legalDraftingProfiles.filter(p=>p.matches.test(explicit));\n // A broad civil label may be refined by a specific civil subject/circuit.\n if(found.length>1&&found.some(p=>p.id===\"civil\")&&!found.some(p=>[\"misdemeanor\",\"felony\",\"administrative\"].includes(p.id)))found=found.filter(p=>p.id!==\"civil\");\n const purpose=purposeOf(input);\n if(!found.length&&purpose===\"medical_expert\")found=legalDraftingProfiles.filter(p=>p.id===\"civil\");\n const family=found.length===1?found[0].id:null,role=roleOf(input.partyRole||\"\");\n const position=norm(`${input.court||\"\"} ${input.courtCircuit||\"\"} ${input.caseStage||\"\"}`),request=norm(input.requests);\n const degree:LegalDraftingRoute[\"degree\"]=/تمييز|cassation/.test(position)||role.startsWith(\"cassation_\")?\"cassation\":/استئناف|استيناف|اپيل|appeal/.test(position)||[\"appellant\",\"respondent\"].includes(role)?\"appeal\":/كليه|جزئيه|اسره|اول درجه|جنح|جناي|ابتدائي|ابتدايي|first.instance/.test(position)?\"first_instance\":\"unspecified\";\n const selected=isDocumentType(input.documentKind)?input.documentKind:null;\n const requested=requestedDocumentType(input.requests);\n",
++          "count": 1
++        }
++      ]
++    },
++    "lib/memo-office-intake.ts": {
++      "baseSha256": "76e1bce3f806b1352c70595953bbfbadac8c8a8da1768037f7cbacdc72062756",
++      "reviewedSha256": "eecff4ff6996f283dc802a40983adf83d667203daf27ae25855e1dc693ea5fae",
++      "edits": [
++        {
++          "before": "import { pleadingFields } from \"./pleading-document\";\nimport { reviewMemoCaseContext } from \"./memo-case-context\";\n\nconst labels: Record<string,string> = {clientName:\"اسم مقدم المذكرة\",otherParty:\"اسم الطرف الآخر\",partyRole:\"صفة مقدم المذكرة\",court:\"المحكمة الحالية\",caseType:\"نوع القضية\",requests:\"الطلبات\",caseNumber:\"رقم القضية إن كانت مقيدة\"};\nconst keys = [\"clientName\",\"otherParty\",\"partyRole\",\"court\",\"courtCircuit\",\"caseType\",\"caseNumber\",\"allParties\",\"facts\",\"requests\",\"legalIssues\",\"caseStory\",\"conversationTranscript\",\"conversationSummary\",\"assistantResearch\",\"documentKind\",\"caseStage\",...Object.keys(pleadingFields)];\nconst text = (value:unknown) => typeof value === \"string\" ? value.replace(/\\u0000/g,\" \").replace(/\\r\\n?/g,\"\\n\").trim() : \"\";\nconst unavailable = (value:unknown) => !text(value) || /^\\[.*غير (?:مذكور|مذكورة|واردة)/u.test(text(value)) || /^(?:غير (?:مذكور|محدد|معلوم|معروف)|مجهول|لا (?:أعلم|اعلم|أعرف|اعرف)|لم يذكر)$/u.test(text(value));\n\nexport function prepareOfficeIntake(raw:Record<string,unknown>) {\n  const original = Object.fromEntries(keys.map(key=>[key,text(raw[key])]));\n  const context = [original.caseStory,original.facts,original.requests,original.allParties].filter(Boolean).join(\"\\n\\n\");\n  const prepared = prepareMemoDraft(original,dictationFields(literalMemoAnalysis(context)));\n  const input = Object.fromEntries(keys.map(key=>[key,text(prepared.input[key])]));\n  // Formal blanks belong to office tasks, never fabricated names in a heading.\n  for (const key of Object.keys(labels)) if (unavailable(input[key])) input[key]=\"\";\n  const needs:Array<{key:string;question:string}>=[];\n  for (const [key,label] of Object.entries(labels)) if (unavailable(input[key])) needs.push({key,question:`استكمل ${label} من ملف هذه القضية.`});\n  for (const gap of prepared.routeQuestions) needs.push({key:gap.key,question:gap.question});\n  const contextReview=reviewMemoCaseContext(input);\n  for (const key of contextReview.conflictingFields) needs.push({key,question:\"تحقق من ارتباط هذا الحقل بالقضية الحالية قبل استخدامه في التوليد.\"});\n  if(raw.officeCompletionPending===\"1\") needs.push({key:\"office.analysis\",question:\"استكمل تحليل هذه القضية من المدخلات المحفوظة؛ لم يعتمد تحليل النموذج عند استلام الطلب.\"});\n  const unique=[...new Map(needs.map(gap=>[gap.key,gap])).values()];\n  return {input,officeReviewNeeds:unique.length?unique:[{key:\"office.analysis\",question:\"راجع المعطيات المحفوظة وأكمل إعداد المذكرة لهذه القضية.\"}]};\n}\n",
++          "after": "import { pleadingFields } from \"./pleading-document\";\nimport { reviewMemoCaseContext } from \"./memo-case-context\";\n\nconst labels: Record<string,string> = {clientName:\"اسم مقدم المذكرة\",otherParty:\"اسم الطرف الآخر\",partyRole:\"صفة مقدم المذكرة\",court:\"المحكمة الحالية\",caseType:\"نوع القضية\",requests:\"الطلبات\",caseNumber:\"رقم القضية إن كانت مقيدة\"};\nconst keys = [\"clientName\",\"otherParty\",\"partyRole\",\"court\",\"courtCircuit\",\"caseType\",\"caseNumber\",\"allParties\",\"facts\",\"requests\",\"legalIssues\",\"documentContext\",\"caseStory\",\"conversationTranscript\",\"conversationSummary\",\"assistantResearch\",\"documentKind\",\"caseStage\",...Object.keys(pleadingFields)];\nconst text = (value:unknown) => typeof value === \"string\" ? value.replace(/\\u0000/g,\" \").replace(/\\r\\n?/g,\"\\n\").trim() : \"\";\nconst unavailable = (value:unknown) => !text(value) || /^\\[.*غير (?:مذكور|مذكورة|واردة)/u.test(text(value)) || /^(?:غير (?:مذكور|محدد|معلوم|معروف)|مجهول|لا (?:أعلم|اعلم|أعرف|اعرف)|لم يذكر)$/u.test(text(value));\n\nexport function prepareOfficeIntake(raw:Record<string,unknown>) {\n  const original = Object.fromEntries(keys.map(key=>[key,text(raw[key])]));\n  const context = [original.caseStory,original.facts,original.requests,original.allParties,original.documentContext].filter(Boolean).join(\"\\n\\n\");\n  const prepared = prepareMemoDraft(original,dictationFields(literalMemoAnalysis(context)));\n  const input = Object.fromEntries(keys.map(key=>[key,text(prepared.input[key])]));\n  // Formal blanks belong to office tasks, never fabricated names in a heading.\n  for (const key of Object.keys(labels)) if (unavailable(input[key])) input[key]=\"\";\n  const needs:Array<{key:string;question:string}>=[];\n  for (const [key,label] of Object.entries(labels)) if (!(key===\"caseNumber\"&&input.documentKind===\"claim\")&&unavailable(input[key])) needs.push({key,question:`استكمل ${label} من ملف هذه القضية.`});\n  for (const gap of prepared.routeQuestions) needs.push({key:gap.key,question:gap.question});\n  const contextReview=reviewMemoCaseContext(input);\n  for (const key of contextReview.conflictingFields) needs.push({key,question:\"تحقق من ارتباط هذا الحقل بالقضية الحالية قبل استخدامه في التوليد.\"});\n  const unique=[...new Map(needs.map(gap=>[gap.key,gap])).values()];\n  return {input,officeReviewNeeds:unique};\n}\n",
++          "count": 1
++        }
++      ]
++    },
++    "lib/memo-preparation.ts": {
++      "baseSha256": "937ac98c5bb8bb13f17ca32ac7051aa341f79bdcca4f8be3c992a15be41bd842",
++      "reviewedSha256": "3ec8b569257a549325d2aa8e4b71a9630927f5b14007c1546be475e910200049",
++      "edits": [
++        {
++          "before": "  const position = inferProceduralPosition(`${text(input.facts)}\\n${text(input.requests)}`, text(input.clientName), text(input.otherParty),true);\n  if (!position.conflict && !position.needsActor) input.partyRole=memoPartyRole(present(input.partyRole)?text(input.partyRole):\"\",position);\n  if (!forumConflict && !position.conflict && !present(input.court) && position.court) input.court=position.court;\n  if (!forumConflict && !position.conflict && !present(input.courtCircuit) && position.courtCircuit) input.courtCircuit=position.courtCircuit;\n  const missingFields: string[] = [];\n  for (const [key, label] of Object.entries(required)) if (!present(input[key])) {\n    missingFields.push(label);\n    input[key] = `[${label} غير مذكور في المدخلات]`;\n",
++          "after": "  const position = inferProceduralPosition(`${text(input.facts)}\\n${text(input.requests)}`, text(input.clientName), text(input.otherParty),true);\n  if (!position.conflict && !position.needsActor) input.partyRole=memoPartyRole(present(input.partyRole)?text(input.partyRole):\"\",position);\n  if (!forumConflict && !position.conflict && !present(input.court) && position.court) input.court=position.court;\n  if (!forumConflict && !position.conflict && !present(input.courtCircuit) && position.courtCircuit) input.courtCircuit=position.courtCircuit;\n  const currentRequest=text(input.requests).normalize(\"NFKC\").replace(/[أإآ]/g,\"ا\");\n  const previousJudgment=[raw.judgmentNumber,raw.judgmentDate,raw.judgmentOperative].some(present)||/(?:صدر|صدور)[^\\n.]{0,35}حكم|حكم\\s+سابق/u.test(context);\n  const newClaim=input.documentKind===\"claim\"||(!text(input.documentKind)||input.documentKind===\"auto\")&&text(input.partyRole).startsWith(\"مدع\")&&!/عليه|عليها/u.test(text(input.partyRole))&&/ندب\\s+خبير/u.test(text(raw.caseType));\n  // Owner-requested provisional default for a new medical-expert claim only.\n  if (!present(input.court)&&newClaim&&!forumConflict&&!position.conflict&&position.level===\"unknown\"&&!previousJudgment&&/(?:ندب|تعيين)\\s+خبير/u.test(currentRequest)&&/خطا\\s+(?:ال)?طبي|مسؤولي[^\\n.]{0,10}طبي/u.test(currentRequest)) {input.court=\"المحكمة الكلية\";input.documentKind=\"claim\";}\n  const missingFields: string[] = [];\n  for (const [key, label] of Object.entries(required)) if (!present(input[key])) {\n    missingFields.push(label);\n    input[key] = `[${label} غير مذكور في المدخلات]`;\n",
++          "count": 1
++        }
++      ]
++    },
++    "lib/procedural-position.ts": {
++      "baseSha256": "e23c694e476dbd21e5ddaf7576cf897d86170f4e0093a15eafdd707432059a9f",
++      "reviewedSha256": "210d2fe4f9bb6c8a7f8d5deb4ace512656bfea66aa8bc6c754e8f88f79147bc7",
++      "edits": [
++        {
++          "before": "  [\"مدني\",/مدني(?:ه)?|civil/], [\"جزائي\",/جزايي(?:ه)?|جنايي(?:ه)?|criminal/],\n  [\"عقاري\",/عقاري(?:ه)?|جائيداد|real estate/], [\"تنفيذ\",/^(?:تنفيذ|منازعه التنفيذ)|enforcement/],\n];\nconst matterFamily=(value:string)=>matterLabels.find(([,pattern])=>pattern.test(normalize(value)))?.[0]||(/جنح|جناي/.test(normalize(value))?\"جزائي\":value);\nexport const matterTypeDisagrees=(stated:string,inferred:string)=>Boolean(stated&&inferred&&matterFamily(stated)!==matterFamily(inferred));\nconst chargeGrade=(value:string)=>/جنح|misdemeanou?r/u.test(normalize(value))?\"جنحة\":/جنايه|جنايات|felon/u.test(normalize(value))?\"جناية\":\"\";\nexport const criminalGradeDisagrees=(stated:string,inferred:string)=>Boolean(chargeGrade(stated)&&chargeGrade(inferred)&&chargeGrade(stated)!==chargeGrade(inferred));\nexport const refineMatterType=(stated:string,inferred:string)=>matterFamily(stated)===\"جزائي\"&&!chargeGrade(stated)&&chargeGrade(inferred)?chargeGrade(inferred):stated||inferred;\nexport function inspectMatterType(text: string, statedCourt = \"\") {\n  const s=normalize(currentMatterText(text));\n  const denied=matterLabels.filter(([,pattern])=>s.split(\"\\n\").some(clause=>{\n    return [...clause.matchAll(new RegExp(pattern.source,\"gu\"))].some(match=>/(?:ليس(?:ت)?|لست|مو|not)\\s+(?:(?:هذه|هي|القضيه|قضيه|الدعوي|دعوي|قضيتي|مطالبه|نزاع|علاقه|الحاليه)\\s+){0,4}$/u.test(clause.slice(0,match.index)));\n",
++          "after": "  [\"مدني\",/مدني(?:ه)?|civil/], [\"جزائي\",/جزايي(?:ه)?|جنايي(?:ه)?|criminal/],\n  [\"عقاري\",/عقاري(?:ه)?|جائيداد|real estate/], [\"تنفيذ\",/^(?:تنفيذ|منازعه التنفيذ)|enforcement/],\n];\nconst matterFamily=(value:string)=>matterLabels.find(([,pattern])=>pattern.test(normalize(value)))?.[0]||(/جنح|جناي/.test(normalize(value))?\"جزائي\":value);\nexport const matterTypeDisagrees=(stated:string,inferred:string)=>Boolean(stated&&inferred&&!/^(?:دعوي\\s+)?(?:ندب|تعيين)\\s+خبير(?:\\s+طبي)?$/u.test(normalize(stated).trim())&&matterFamily(stated)!==matterFamily(inferred));\nconst chargeGrade=(value:string)=>/جنح|misdemeanou?r/u.test(normalize(value))?\"جنحة\":/جنايه|جنايات|felon/u.test(normalize(value))?\"جناية\":\"\";\nexport const criminalGradeDisagrees=(stated:string,inferred:string)=>Boolean(chargeGrade(stated)&&chargeGrade(inferred)&&chargeGrade(stated)!==chargeGrade(inferred));\nexport const refineMatterType=(stated:string,inferred:string)=>inferred&&/^(?:دعوي\\s+)?(?:ندب|تعيين)\\s+خبير(?:\\s+طبي)?$/u.test(normalize(stated).trim())?inferred:matterFamily(stated)===\"جزائي\"&&!chargeGrade(stated)&&chargeGrade(inferred)?chargeGrade(inferred):stated||inferred;\nexport function inspectMatterType(text: string, statedCourt = \"\") {\n  const s=normalize(currentMatterText(text));\n  const denied=matterLabels.filter(([,pattern])=>s.split(\"\\n\").some(clause=>{\n    return [...clause.matchAll(new RegExp(pattern.source,\"gu\"))].some(match=>/(?:ليس(?:ت)?|لست|مو|not)\\s+(?:(?:هذه|هي|القضيه|قضيه|الدعوي|دعوي|قضيتي|مطالبه|نزاع|علاقه|الحاليه)\\s+){0,4}$/u.test(clause.slice(0,match.index)));\n",
++          "count": 1
++        }
++      ]
++    }
++  }
++}
+diff --git a/specs/283-nonblocking-draft/spec.md b/specs/283-nonblocking-draft/spec.md
+new file mode 100644
+index 0000000..7a040fb
+--- /dev/null
++++ b/specs/283-nonblocking-draft/spec.md
+@@ -0,0 +1,7 @@
++# مسودة دون بوابة استكمال شكلية
++
++طلب المستخدم في 16 ديسمبر 2026: لا يوقف رقم قضية غير مقيدة أو علم فشل التحليل القديم صياغة طلب ذي وقائع وطلبات متاحة. لا يعني ذلك اختلاق الوقائع أو تجاوز التحقق من الأسانيد أو الدفع أو الصلاحيات.
++
++معايير القبول: لا يطلب رقم قضية لصحيفة افتتاح؛ يعاد حساب صلاحية المسار بدل علم officeCompletionPending القديم؛ تحفظ المرفقات والنص الأصلي؛ لا تغير تعارضات حقيقية أو صفة خصم إلى إجابة مخترعة. يتيح أمر المالك الصريح حفظ نص أعد في المحادثة في طلب متوقف بعينه، ببصمة حديثة وسجل نسخ، دون طلب جديد أو نموذج أو بريد أو تحصيل. النص اليدوي غير معتمد وغير مفحوص الأسانيد آليًا.
++
++المحكمة الكلية افتراض صياغة قابل للتعديل لدعوى خبرة طبية جديدة واضحة فقط، لا قاعدة اختصاص لكل الدعاوى. لا يستنتج الاستئناف من مجرد حكم سابق.
+diff --git a/specs/283-nonblocking-draft/tasks.md b/specs/283-nonblocking-draft/tasks.md
+new file mode 100644
+index 0000000..03325a5
+--- /dev/null
++++ b/specs/283-nonblocking-draft/tasks.md
+@@ -0,0 +1,6 @@
++# المهام
++
++- [ ] إثبات فشل حالة علم التحليل القديم ورقم القضية لصحيفة جديدة.
++- [ ] إصلاح التحضير وبوابة الواجهة وتصنيف دعوى الخبرة الطبية دون إعادة تصنيف قضايا أخرى.
++- [ ] حفظ نص المالك في طلب متوقف ببصمة وسجل ورفض التصادمات وتغيير الوقائع.
++- [ ] اختبار الحفظ والتعارض والأمان والمصادر؛ البناء والنشر ثم قراءة الطلب المقصود.
+diff --git a/tests/chat-memo-bridge.test.mjs b/tests/chat-memo-bridge.test.mjs
+index da4d4ab..38a300f 100644
+--- a/tests/chat-memo-bridge.test.mjs
++++ b/tests/chat-memo-bridge.test.mjs
+@@ -106,7 +106,7 @@ test('owner-requested contact cleanup preserves the exact memo and only clears t
+   const result=await h.api.chatMemoTool('sabeq_remove_memo_email',{requestId:first.requestId},actor);
+   const after=h.sql('SELECT * FROM management_memo_requests WHERE id = ?',[first.requestId])[0];
+   assert.equal(result.emailRemoved,true);assert.equal(after.email,'');assert.deepEqual({...after,email:before.email},before);
+-  const readable=await h.api.chatMemoTool('sabeq_read_memo_request',{requestId:first.requestId},actor);assert.equal(readable.contactEmailPresent,false);assert.equal(readable.bridgeRevision,'owner-chat-memo-3');
++  const readable=await h.api.chatMemoTool('sabeq_read_memo_request',{requestId:first.requestId},actor);assert.equal(readable.contactEmailPresent,false);assert.equal(readable.bridgeRevision,'owner-chat-memo-4');
+   await h.api.chatMemoTool('sabeq_remove_memo_email',{requestId:first.requestId},actor);
+   await assert.rejects(h.api.chatMemoTool('sabeq_remove_memo_email',{requestId:second.requestId},actor),e=>e.status===409);
+   await assert.rejects(h.api.chatMemoTool('sabeq_remove_memo_email',{requestId:'unknown-request'},actor),e=>e.status===404);
+diff --git a/tests/nonblocking-draft.test.mjs b/tests/nonblocking-draft.test.mjs
+new file mode 100644
+index 0000000..22b0671
+--- /dev/null
++++ b/tests/nonblocking-draft.test.mjs
+@@ -0,0 +1,34 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {readFileSync} from 'node:fs';
++import {load} from './template-harness.mjs';
++
++const sample={clientName:'طرف اصطناعي ألف',otherParty:'جهة طبية اصطناعية',partyRole:'مدعٍ',caseType:'دعوى ندب خبير',documentKind:'claim',facts:'وقائع اصطناعية تتعلق بخطأ طبي مزعوم في علاج وضرر لاحق، دون تقرير ثبوته.',requests:'ندب خبير لبحث الخطأ الطبي تمهيدا للمطالبة بالتعويض',officeCompletionPending:'1'};
++test('new expert claim keeps facts and wishes, infers a provisional first-instance court and needs no case number',()=>{
++ const {prepareMemoDraft}=load('../lib/memo-preparation.ts');
++ const result=prepareMemoDraft(sample);
++ assert.equal(result.input.facts,sample.facts);assert.equal(result.input.requests,sample.requests);
++ assert.equal(result.input.court,'المحكمة الكلية');assert.equal(result.input.caseType,'مدني');assert.equal(result.legalRoute.status,'ready');
++ const {prepareOfficeIntake}=load('../lib/memo-office-intake.ts');const office=prepareOfficeIntake(sample);
++ assert.ok(!office.officeReviewNeeds.some(x=>x.key==='caseNumber'||x.key==='office.analysis'||x.key==='legal.route'));
++});
++test('generation recomputes route readiness instead of using an old extraction-failure flag',()=>{
++ const ui=readFileSync(new URL('../app/sabeq-site.tsx',import.meta.url),'utf8');
++ assert.doesNotMatch(ui,/const needsOfficeCompletion\s*=\s*nextData\.officeCompletionPending/);
++ const route=readFileSync(new URL('../app/api/legal/prepare-memo/route.ts',import.meta.url),'utf8');
++ assert.doesNotMatch(route,/if \(extractionUnavailable \|\| prepared\.legalRoute/);
++});
++test('automatic document selection recognizes a new claimant expert pleading but never converts explicit defence',()=>{
++ const {prepareMemoDraft}=load('../lib/memo-preparation.ts');
++ const auto=prepareMemoDraft({...sample,documentKind:'auto'});
++ assert.equal(auto.input.court,'المحكمة الكلية');assert.equal(auto.input.documentKind,'claim');
++ const defence=prepareMemoDraft({...sample,documentKind:'defense',partyRole:'مدعى عليه'});
++ assert.equal(defence.input.documentKind,'defense');
++});
++test('a previous judgment or explicit different forum is never rewritten as the default court',()=>{
++ const {prepareMemoDraft}=load('../lib/memo-preparation.ts');
++ const explicit=prepareMemoDraft({...sample,court:'محكمة الاستئناف',partyRole:'مستأنف',documentKind:'appeal'});
++ assert.equal(explicit.input.court,'محكمة الاستئناف');
++ const past=prepareMemoDraft({...sample,facts:sample.facts+' صدر حكم سابق في نفس القضية.'});
++ assert.notEqual(past.input.court,'المحكمة الكلية');
++});
+diff --git a/tests/owner-manual-text.test.mjs b/tests/owner-manual-text.test.mjs
+new file mode 100644
+index 0000000..cc3def2
+--- /dev/null
++++ b/tests/owner-manual-text.test.mjs
+@@ -0,0 +1,29 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {readFileSync} from 'node:fs';
++import {stripTypeScriptTypes} from 'node:module';
++import vm from 'node:vm';
++import {DatabaseSync} from 'node:sqlite';
++import {webcrypto} from 'node:crypto';
++function api(file,names,dependencies){const source=readFileSync(new URL('../lib/'+file+'.ts',import.meta.url),'utf8').replace(/^import .*$/gm,'').replace(/^export /gm,'');return vm.runInNewContext(stripTypeScriptTypes(source)+'\n({'+names+'})',{...dependencies,crypto:webcrypto,TextEncoder,Uint8Array,Date,console});}
++function fixture(){
++ const sql=new DatabaseSync(':memory:');sql.exec(`CREATE TABLE management_memo_requests(id TEXT PRIMARY KEY,input_json TEXT,output_text TEXT,status TEXT,error_code TEXT,updated_at TEXT,email TEXT,origin TEXT);CREATE TABLE management_memo_revisions(id TEXT PRIMARY KEY,request_id TEXT,revision INTEGER,before_text TEXT,after_text TEXT,before_status TEXT,before_error_code TEXT,created_by TEXT,UNIQUE(request_id,revision));`);
++ let race;const db={prepare(query){return {values:[],bind(...v){this.values=v;return this;},async first(){return sql.prepare(query).get(...this.values);},async all(){return {results:sql.prepare(query).all(...this.values)};},async run(){return sql.prepare(query).run(...this.values);},query};},async batch(items){race?.();race=undefined;sql.exec('BEGIN');try{const result=items.map(x=>/^SELECT/i.test(x.query)?{results:sql.prepare(x.query).all(...x.values)}:{meta:sql.prepare(x.query).run(...x.values)});sql.exec('COMMIT');return result;}catch(e){sql.exec('ROLLBACK');throw e;}}};
++ class RequestError extends Error{constructor(m,status=400){super(m);this.status=status;}}
++ const clean=(v,l,o={})=>{if(v===undefined&&!o.required)return '';if(typeof v!=='string'||v.length<(o.min||0)||v.length>(o.max||Infinity))throw new RequestError(l);return v.trim();};
++ const deps={getD1:()=>db,RequestError,cleanString:clean,cleanMultiline:clean};
++ const {memoSnapshotHash}=api('memo-request-repair','memoSnapshotHash',deps);
++ const saved=api('owner-memo-text','saveOwnerMemoText',{...deps,memoSnapshotHash,intakeCourtNames:['المحكمة الكلية','محكمة الاستئناف']});
++ const owner={userId:'synthetic-owner',email:'owner@example.test'};
++ const bridge=api('chat-memo-bridge','chatMemoTool',{...deps,...saved,env:{SABEQ_CHAT_OWNER_EMAIL:owner.email},memoDraftingStyleInstructions:'synthetic'});
++ const original={facts:'وقائع اختبار مصطنعة محفوظة',requests:'طلبات اختبار ثابتة',court:'',documentKind:'claim'};
++ sql.prepare('INSERT INTO management_memo_requests VALUES(?,?,?,?,?,?,?,?)').run('synthetic-request',JSON.stringify(original),'','needs_information','office_completion','2026-12-16 00:00:00','private@example.test','website');
++ const row=()=>sql.prepare('SELECT * FROM management_memo_requests').get();
++ const text=('صحيفة اختبار اصطناعية وليست مستند عميل\n'+'وقائع وطلبات اصطناعية محفوظة دون إضافة مادة أو حكم حقيقي. '.repeat(4)).trim();
++ const args=async()=>({caseData:{mode:'owner_manual_text',existingRequestId:'synthetic-request',expectedHash:await memoSnapshotHash(row()),court:'المحكمة الكلية'},grounds:text,sourceIds:[]});
++ return {sql,row,original,text,owner,args,bridge,setRace:fn=>race=fn,close:()=>sql.close()};
++}
++test('owner saves complete text in the same paused request, preserving facts, contact, origin and revision history',async()=>{const h=fixture();try{const before=h.row();const r=await h.bridge.chatMemoTool('sabeq_save_chat_draft',await h.args(),h.owner);assert.equal(r.requestId,before.id);assert.equal(r.sourceVerification,'not_performed');assert.equal(r.automaticModelReview,false);const after=h.row(),data=JSON.parse(after.input_json);assert.equal(data.facts,h.original.facts);assert.equal(data.requests,h.original.requests);assert.equal(data.court,'المحكمة الكلية');assert.equal(after.email,before.email);assert.equal(after.origin,before.origin);assert.equal(after.output_text,h.text);assert.equal(after.status,'needs_review');assert.equal(h.sql.prepare('SELECT COUNT(*) n FROM management_memo_requests').get().n,1);assert.equal(h.sql.prepare('SELECT before_status FROM management_memo_revisions').get().before_status,'needs_information');}finally{h.close();}});
++test('another owner identity, extra case fields and claimed source verification cannot use manual mode',async()=>{const h=fixture();try{const a=await h.args();await assert.rejects(h.bridge.chatMemoTool('sabeq_save_chat_draft',a,{...h.owner,email:'other@example.test'}),e=>e.status===403);for(const extra of [{facts:'changed'},{role:'owner'}])await assert.rejects(h.bridge.chatMemoTool('sabeq_save_chat_draft',{...a,caseData:{...a.caseData,...extra}},h.owner),e=>e.status===400);await assert.rejects(h.bridge.chatMemoTool('sabeq_save_chat_draft',{...a,sourceIds:[1]},h.owner),e=>e.status===400);assert.equal(h.row().output_text,'');}finally{h.close();}});
++test('stale snapshots and running requests cannot be overwritten',async()=>{const h=fixture();try{const a=await h.args();await assert.rejects(h.bridge.chatMemoTool('sabeq_save_chat_draft',{...a,caseData:{...a.caseData,expectedHash:'0'.repeat(64)}},h.owner),e=>e.status===409);h.sql.prepare("UPDATE management_memo_requests SET status='running'").run();await assert.rejects(h.bridge.chatMemoTool('sabeq_save_chat_draft',await h.args(),h.owner),e=>e.status===409);assert.equal(h.row().output_text,'');}finally{h.close();}});
++test('a concurrent case change cannot lose the newer inputs or insert a text revision',async()=>{const h=fixture();try{const a=await h.args();h.setRace(()=>h.sql.prepare('UPDATE management_memo_requests SET input_json=?').run(JSON.stringify({...h.original,facts:'بيانات اختبار جديدة'})));await assert.rejects(h.bridge.chatMemoTool('sabeq_save_chat_draft',a,h.owner),e=>e.status===409);assert.equal(h.row().output_text,'');assert.equal(h.sql.prepare('SELECT COUNT(*) n FROM management_memo_revisions').get().n,0);}finally{h.close();}});
+diff --git a/tests/template-harness.mjs b/tests/template-harness.mjs
+index aa624e5..eeb5098 100644
+--- a/tests/template-harness.mjs
++++ b/tests/template-harness.mjs
+@@ -6,7 +6,7 @@ import ts from 'typescript';
+ import { spawnSync } from 'node:child_process';
+ export function load(path,deps={},sourceOverride) {
+  if(path.endsWith('/memo/route.ts'))deps={'@/lib/memo-source-diagnostic':{saveMemoSourceDiagnostic:async()=>true},...deps};
+- if(path.endsWith('/chat-memo-bridge.ts'))deps={'./memo-source-diagnostic':{readMemoSourceDiagnostic:async()=>null},...deps};
++ if(path.endsWith('/chat-memo-bridge.ts'))deps={'./owner-memo-text':{saveOwnerMemoText:()=>{throw Error('Manual text uses its separate transactional tests');}},'./memo-source-diagnostic':{readMemoSourceDiagnostic:async()=>null},...deps};
+  if(path.endsWith('/memo/route.ts'))deps={'@/lib/memo-secondary-session':load('../lib/memo-secondary-session.ts'),'@/lib/memo-pipeline-recovery':{markMemoStage:async()=>{},saveMemoCheckpoint:async()=>true},...deps};
+  const exports={};const source=sourceOverride??readFileSync(new URL(path,import.meta.url),'utf8');
+  const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
