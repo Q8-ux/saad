@@ -1,0 +1,422 @@
+diff --git a/lib/memo-input.ts b/lib/memo-input.ts
+index a0dd70b..de6987b 100644
+--- a/lib/memo-input.ts
++++ b/lib/memo-input.ts
+@@ -1,6 +1,6 @@
+ import { availableEvidenceMode, prepareMemoDraft } from "./memo-preparation";
+ import { reviewMemoCaseContext } from "@/lib/memo-case-context";
+-import { currentIntakeForum, intakeCourtDisagrees, inferProceduralPosition, memoPartyRole, inspectMatterType, statedIntakeFields, matterTypeDisagrees, criminalGradeDisagrees, refineMatterType } from "@/lib/procedural-position";
++import { currentIntakeForum, intakeCourtDisagrees, inferProceduralPosition, memoProcedureContext, memoPartyRole, inspectMatterType, statedIntakeFields, matterTypeDisagrees, criminalGradeDisagrees, refineMatterType } from "@/lib/procedural-position";
+ import { cleanString, cleanMultiline, RequestError } from "@/lib/request-security";
+ import { correctLegalProse } from "@/lib/legal-language";
+ import { pleadingFields } from "@/lib/pleading-document";
+@@ -16,7 +16,7 @@ export function requireMemoContact(raw: Record<string, unknown>) {
+ }
+ 
+ export function validateMemoInput(raw: Record<string, unknown>) {
+-    const intake = [raw.facts, raw.requests].filter(value=>typeof value==="string").join("\n");
++    const intake = memoProcedureContext(raw);
+     const stated = statedIntakeFields(intake,typeof raw.clientName==="string"?raw.clientName:"");
+     const forum = currentIntakeForum(intake);
+     if (forum.conflict || intakeCourtDisagrees(typeof raw.court==="string"&&raw.court.startsWith("[")?"":raw.court, forum.court)) {
+@@ -45,7 +45,7 @@ export function validateMemoInput(raw: Record<string, unknown>) {
+     const allParties = cleanMultiline(raw.allParties, "الأطراف والصفات", { max: Infinity, required: false });
+     const facts = correctLegalProse(cleanMultiline(raw.facts, "الوقائع", { min: 20, max: Infinity }), [clientName, otherParty, allParties]);
+     const requests = correctLegalProse(cleanMultiline(raw.requests, "الطلبات", { min: 5, max: Infinity }), [clientName, otherParty, allParties]);
+-    const procedure = inferProceduralPosition(facts + "\n" + requests, clientName, otherParty,true);
++    const procedure = inferProceduralPosition(memoProcedureContext({...raw,facts,requests}), clientName, otherParty,true);
+     if (procedure.conflict && !available) throw new RequestError("تعارضت صفة الطرف أو صاحب الطعن في الوقائع. راجع من أقام الدعوى ومن تقدم بالطعن قبل إعداد الصحيفة.", 422);
+     const court = cleanString(raw.court || procedure.court, "المحكمة", { min: 2, max: 200 });
+     const partyRole = cleanString(memoPartyRole(typeof raw.partyRole==="string"?raw.partyRole:"",procedure), "الصفة", { min: 2, max: 120 });
+diff --git a/lib/memo-journey.ts b/lib/memo-journey.ts
+index 2166ed5..baaba52 100644
+--- a/lib/memo-journey.ts
++++ b/lib/memo-journey.ts
+@@ -1,7 +1,7 @@
+-import { inferProceduralPosition, memoPartyRole } from "./procedural-position";
++import { inferProceduralPosition, memoProcedureContext, memoPartyRole } from "./procedural-position";
+ 
+ export function recogniseMemoProcedure(fields: Record<string, string>, previous: Record<string, string> = {}) {
+-  const position = inferProceduralPosition(`${fields.facts || ""}\n${fields.requests || ""}`, fields.clientName, fields.otherParty,true);
++  const position = inferProceduralPosition(memoProcedureContext(fields), fields.clientName, fields.otherParty,true);
+   const next = { ...fields };
+   const automatic: Record<string, string> = {};
+   for (const key of ["partyRole", "court"] as const) {
+diff --git a/lib/memo-preparation.ts b/lib/memo-preparation.ts
+index 696814d..8e09120 100644
+--- a/lib/memo-preparation.ts
++++ b/lib/memo-preparation.ts
+@@ -1,4 +1,4 @@
+-import { currentIntakeForum, intakeCourtDisagrees, inferProceduralPosition, memoPartyRole, inspectMatterType, matterTypeDisagrees, criminalGradeDisagrees, refineMatterType, statedIntakeFields } from "./procedural-position";
++import { currentIntakeForum, intakeCourtDisagrees, inferProceduralPosition, memoProcedureContext, memoPartyRole, inspectMatterType, matterTypeDisagrees, criminalGradeDisagrees, refineMatterType, statedIntakeFields } from "./procedural-position";
+ import { resolveLegalDraftingRoute, legalRouteSummary } from "./legal-drafting-routes";
+ import { requestedDocumentType } from "./document-classification";
+ 
+@@ -29,15 +29,19 @@ export function prepareMemoDraft(raw: Record<string, unknown>, extracted: Record
+     if (identity.has(key) && !context.normalize("NFKC").includes(text(value).normalize("NFKC"))) continue;
+     input[key] = text(value);
+   }
+-  const position = inferProceduralPosition(`${text(input.facts)}\n${text(input.requests)}`, text(input.clientName), text(input.otherParty),true);
++  const position = inferProceduralPosition(memoProcedureContext(input), text(input.clientName), text(input.otherParty),true);
+   if (!position.conflict && !position.needsActor) input.partyRole=memoPartyRole(present(input.partyRole)?text(input.partyRole):"",position);
+   if (!forumConflict && !position.conflict && !present(input.court) && position.court) input.court=position.court;
+   if (!forumConflict && !position.conflict && !present(input.courtCircuit) && position.courtCircuit) input.courtCircuit=position.courtCircuit;
+   const currentRequest=text(input.requests).normalize("NFKC").replace(/[أإآ]/g,"ا");
+-  const previousJudgment=[raw.judgmentNumber,raw.judgmentDate,raw.judgmentOperative].some(present)||/(?:صدر|صدور)[^\n.]{0,35}حكم|حكم\s+سابق/u.test(context);
++  const previousJudgment=[raw.judgmentNumber,raw.judgmentDate,raw.judgmentOperative,raw.judgmentCourt].some(present)||/(?:صدر|صدور)[^\n.]{0,35}حكم|حكم\s+سابق/u.test(context);
+   const newClaim=input.documentKind==="claim"||(!text(input.documentKind)||input.documentKind==="auto")&&text(input.partyRole).startsWith("مدع")&&!/عليه|عليها/u.test(text(input.partyRole))&&/ندب\s+خبير/u.test(text(raw.caseType));
+-  // Owner-requested provisional default for a new medical-expert claim only.
+-  if (!present(input.court)&&newClaim&&!forumConflict&&!position.conflict&&position.level==="unknown"&&!previousJudgment&&/(?:ندب|تعيين)\s+خبير/u.test(currentRequest)&&/خطا\s+(?:ال)?طبي|مسؤولي[^\n.]{0,10}طبي/u.test(currentRequest)) {input.court="المحكمة الكلية";input.documentKind="claim";}
++  const ordinarySubject=/^(?:مدني|تجاري|عقاري|إداري)$/u.test(text(input.caseType));
++  const expertClaim=newClaim&&/(?:ندب|تعيين)\s+خبير/u.test(currentRequest)&&/خطا\s+(?:ال)?طبي|مسؤولي[^\n.]{0,10}طبي/u.test(currentRequest);
++  // Provisional drafting default, not an adjudication of jurisdiction. Never
++  // replace a specific forum or route a prior judgment back to first instance.
++  const defaultedCourt=!present(input.court)&&(ordinarySubject||expertClaim)&&!forumConflict&&!position.conflict&&position.level==="unknown"&&!previousJudgment;
++  if(defaultedCourt){input.court="المحكمة الكلية";input.courtInference="provisional_first_instance";if(expertClaim)input.documentKind="claim";}
+   const missingFields: string[] = [];
+   for (const [key, label] of Object.entries(required)) if (!present(input[key])) {
+     missingFields.push(label);
+@@ -56,6 +60,8 @@ export function prepareMemoDraft(raw: Record<string, unknown>, extracted: Record
+     ? {...rawRoute,status:"needs_clarification" as const,id:"",issueCodes:["conflicting_subjects"],question:"ما نوع القضية الحالية؟ ورد في المعطيات ما يشير إلى أكثر من مسار؛ ميّز الطلب الحالي عن الخلفية."}
+     : rawRoute;
+   return { input, missingFields, legalRoute:legalRouteSummary(legalRoute), routeQuestions:legalRoute.status==="ready"?[]:[{key:"legal.route",question:legalRoute.question}], notes: [
++    ...(input.courtInference==="provisional_first_instance"&&input.court==="المحكمة الكلية"?["المحكمة الكلية: افتراض لتنظيم الصياغة لغياب محكمة حالية محددة؛ لا يثبت الاختصاص أو الدائرة."]:[]),
++    ...(position.intendedAppeal?["استُنتج مسار الاستئناف من الإجراء المطلوب وبيانات القضية؛ لا يثبت قبول الطعن أو ميعاده."]:[]),
+     ...missingFields.map(label => `${label}: غير متاح في المدخلات؛ تتولى المجموعة مراجعته قبل الاعتماد.`),
+     ...(position.conflict ? ["توجد صفات إجرائية متعارضة تحتاج مراجعة المجموعة؛ لم تُستنتج صفة بديلة."] : []),
+     ...(legalRoute.status!=="ready"?[legalRoute.question]:[]),
+diff --git a/lib/procedural-position.ts b/lib/procedural-position.ts
+index c4f17d5..04cbe44 100644
+--- a/lib/procedural-position.ts
++++ b/lib/procedural-position.ts
+@@ -178,9 +178,9 @@ export function currentIntakeForum(text: string) {
+   for (const raw of active.split("\n")) {
+     const line = raw.trim();
+     const s = normalize(line);
+-    const historical = /الحكم (?:السابق|المستانف|المطعون فيه)|(?:اصدرت|اصدر|مصدر|صدور)\s+(?:المحكمه|محكمه|الحكم)|صدر\s+الحكم|للاستشهاد/u.test(s);
++    const historical = /الحكم (?:السابق|المستانف|المطعون فيه)|(?:اصدرت|اصدر|مصدر|صدور)\s+(?:المحكمه|محكمه|الحكم)|صدر\s+الحكم|للاستشهاد|كانت\s+(?:القضيه|الدعوي)\s+(?:منظوره\s+)?امام/u.test(s);
+     const forum = /(?:امام|منظوره?\s+(?:لدي|في)|(?:ال)?جلسه\s+(?:امام|في))\s+(?:(?:المحكمه|محكمه)\s*)?(التمييز|الاستيناف|الكليه|الجزئيه|الاسره|الجنح|الجنايات|الدستوريه)(?=$|\s)/u.exec(s);
+-    const current = forum && !negated(s, forum.index) && (!historical || /القضيه الحاليه|الدعوي الحاليه|منظوره|الجلسه/u.test(s));
++    const current = forum && !negated(s, forum.index) && !/كانت\s+(?:القضيه|الدعوي)\s+(?:منظوره\s+)?امام/u.test(s) && (!historical || /القضيه الحاليه|الدعوي الحاليه|منظوره|الجلسه/u.test(s));
+     if (current) courts.add(({ التمييز: "محكمة التمييز", الاستيناف: "محكمة الاستئناف", الكليه: "المحكمة الكلية", الجزئيه: "المحكمة الجزئية", الاسره: "محكمة الأسرة", الجنح: "محكمة الجنح", الجنايات: "محكمة الجنايات", الدستوريه: "المحكمة الدستورية" } as Record<string, string>)[forum[1]]);
+     if (!historical && (current || followsCurrentCourt)) {
+       const circuit = line.match(/(?:الدائرة|دائرة)\s+(?:(?:رقم\s+)?[0-9٠-٩۰-۹]{1,4}|(?:المدنية|التجارية|الإدارية|الادارية|العمالية|الجزائية|الجنائية|الجنح|الجنايات|الأحوال الشخصية|الإيجارات|المستعجلة)(?:\s+(?:الأولى|الثانية|الثالثة|الرابعة|الخامسة|السادسة|السابعة|الثامنة|التاسعة|العاشرة|[0-9٠-٩۰-۹]{1,4}))?)/u)?.[0];
+@@ -197,7 +197,35 @@ export function intakeCourtDisagrees(selected: unknown, actual: unknown) {
+   return canonical(selected) !== canonical(actual);
+ }
+ 
+-/** Extracts stated procedure only; it does not establish jurisdiction or appeal eligibility. */
++/** Only original case material and separately labelled historical fields are evidence.
++ * Keep the issuing court distinct from a selected current court. */
++export function memoProcedureContext(input: Record<string, unknown>) {
++  const value=(key:string)=>typeof input[key]==="string"&&!String(input[key]).startsWith("[")?String(input[key]).trim():"";
++  const history=value("judgmentCourt")&&value("judgmentOperative")
++    ? `الحكم السابق في هذه القضية من ${value("judgmentCourt")}: ${value("judgmentOperative")}` : "";
++  return [...new Set([value("facts"),value("requests"),value("caseStory"),value("documentContext"),value("caseStage"),history].filter(Boolean))].join("\n\n");
++}
++
++// A prior decision is not in itself a notice of appeal. The intended current
++// challenge (or second-degree defence) must connect to a concluded decision.
++function firstInstanceReview(clauses:Array<{raw:string;s:string}>) {
++  const usable=clauses.map(c=>({...c,s:c.s.replace(/«[^»]*»|“[^”]*”|"[^"\n]*"/gu," ")})).filter(({s})=>!/(?:للاستشهاد|استشهد|استند الي حكم|حكم استرشادي|مثال|قضيه اخري|دعوي اخري|صحيفه الخصم)/u.test(s));
++  const decision=usable.find(({s})=>{
++    const judgment=/(?:حكم(?:ها|ه)?(?:\s+صادر)?(?:\s+من)?\s+(?:المحكمه\s+)?الكليه|(?:اصدرت|قضت|حكمت)\s+(?:المحكمه\s+)?الكليه|الحكم\s+(?:الابتدايي|السابق في هذه القضيه من المحكمه الكليه)|حكم(?:ا)?\s+ابتدايي|حكم(?:\s+من)?\s+محكمه\s+اول\s+درجه)/u.exec(s);
++    return judgment&&!negated(s,judgment.index)&&!/(?:حكم(?:ا)?\s+(?:بات|نهايي)|حكمها\s+(?:البات|النهايي)|تمهيدي|وقتيا|وقتي|ندب خبير|احاله الي الخبير|قبل الفصل في الموضوع)/u.test(s)
++      &&/(?:رفض|الزام|تعويض|قضي|قضت|حكمها|منطوق|انتهت الخصومه|انتهي النزاع)/u.test(s);
++  });
++  if(!decision)return null;
++  const joined=usable.map(c=>c.s).join("\n");
++  if(/(?:اطلب|نطلب|اريد|التمس|نلتمس)[^\n]{0,45}(?:تنفيذ الحكم|فتح ملف تنفيذ|دعوي جديده|دعوي مستقله|التماس اعاده النظر)|الحكم البات/u.test(joined))return null;
++  const challenge=usable.find(({s})=>/(?:اطلب|نطلب|اريد|التمس|نلتمس)[^\n]{0,65}(?:الغاء|تعديل|نقض)[^\n]{0,25}الحكم|(?:اعترض|اعتراضنا|طعني)\s+(?:علي|في)\s+(?:هذا\s+)?الحكم/u.test(s)
++    &&!/(?:لا|لم|لن)\s+(?:اطلب|نطلب|اريد|التمس|نلتمس|اعترض)/u.test(s));
++  const secondDegree=/(?:الدرجه الثانيه|ثاني درجه|درجه ثانيه)/u.test(joined);
++  const defence=secondDegree&&usable.find(({s})=>/(?:اطلب|نطلب|التمس|نلتمس)[^\n]{0,45}(?:تاييد الحكم|رفض (?:طعن|اعتراض) الخصم)/u.test(s)&&!/(?:لا|لم|لن)\s+(?:اطلب|نطلب|التمس|نلتمس)/u.test(s));
++  return challenge?{side:"self" as const,raw:decision.raw+"؛ "+challenge.raw}:defence?{side:"opponent" as const,raw:decision.raw+"؛ "+defence.raw}:null;
++}
++
++/** Extract procedure for drafting; it does not establish jurisdiction or appeal eligibility. */
+ export function inferProceduralPosition(text: string, clientName = "", otherParty = "", forDraft = false): ProceduralPosition {
+   // A literal self-name may separate "أنا" from the role, even across an
+   // Arabic comma. Only the identified client's exact name is accepted here.
+@@ -253,7 +281,7 @@ export function inferProceduralPosition(text: string, clientName = "", otherPart
+       if(intent&&!negated(unquoted,intent.index+intent[0].search(/\S/u))) {actions.push({level:"appeal",side:intendedFiling?"self":"opponent",raw,intended:true});addEvidence(raw);}
+     }
+     const forum=/(?:امام|منظوره (?:لدي|في)|الجلسه (?:امام|في))\s+(?:المحكمه|محكمه)?\s*(التمييز|الاستيناف|الكليه|الجزئيه|الاسره|الجنح|الجنايات|الدستوريه)/.exec(s);
+-    const historicalForum = /الحكم (?:السابق|المستانف|المطعون فيه)|صدر\s+الحكم|للاستشهاد/u.test(s) && !/القضيه الحاليه|الدعوي الحاليه|منظوره|الجلسه/u.test(s);
++    const historicalForum = /كانت\s+(?:القضيه|الدعوي)\s+(?:منظوره\s+)?امام/u.test(s)||/الحكم (?:السابق|المستانف|المطعون فيه)|صدر\s+الحكم|للاستشهاد/u.test(s) && !/القضيه الحاليه|الدعوي الحاليه|منظوره|الجلسه/u.test(s);
+     if (forum && !historicalForum && !negated(s,forum.index)) {
+       statedLevel=forum[1]==="التمييز"?"cassation":forum[1]==="الاستيناف"?"appeal":"first_instance";
+       statedCourt=({الجنح:"محكمة الجنح",الجنايات:"محكمة الجنايات",الاسره:"محكمة الأسرة",الجزئيه:"المحكمة الجزئية",الدستوريه:"المحكمة الدستورية"} as Record<string,string>)[forum[1]] || courts[statedLevel];
+@@ -274,6 +302,10 @@ export function inferProceduralPosition(text: string, clientName = "", otherPart
+       }
+     }
+   }
++  if(forDraft&&!actions.length&&!explicitRole&&!currentClauses.some(({s})=>/تمييز|المحكمه الدستوريه/u.test(s))) {
++    const review=firstInstanceReview(currentClauses);
++    if(review){actions.push({level:"appeal",...review,intended:true});addEvidence(review.raw);}
++  }
+   if (explicitRole.includes("مستأنف")) statedLevel="appeal";
+   if (/طاعن|مطعون/.test(explicitRole)) statedLevel="cassation";
+   const level = actions.some(a=>a.level==="cassation") ? "cassation" : actions.some(a=>a.level==="appeal") ? "appeal" : statedLevel || "unknown";
+@@ -289,7 +321,7 @@ export function inferProceduralPosition(text: string, clientName = "", otherPart
+ 
+ /** Upgrade only a carried original role, not a reviewed opposing current role. */
+ export function memoPartyRole(stated: string, position: ProceduralPosition) {
+-  return !position.conflict&&!position.needsActor&&position.partyRole&&position.originalRole&&normalize(stated)===normalize(position.originalRole)
++  return !position.conflict&&!position.needsActor&&position.partyRole&&(position.originalRole?normalize(stated)===normalize(position.originalRole):firstRole(stated))
+     ? position.partyRole : stated||position.partyRole;
+ }
+ 
+diff --git a/scripts/check-dashboard-quality.mjs b/scripts/check-dashboard-quality.mjs
+index 5893d91..3397e25 100644
+--- a/scripts/check-dashboard-quality.mjs
++++ b/scripts/check-dashboard-quality.mjs
+@@ -3,6 +3,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
+ import path from 'node:path';
+ 
+ export const dashboardChecks=[
++ {id:'court-inference',files:['tests/court-inference.test.mjs','tests/nonblocking-draft.test.mjs']},
+  {id:'memo-submission-recovery',files:['tests/memo-public-receipt.test.mjs','tests/memo-intake-resilience.test.mjs','tests/memo-office-core-preserved.test.mjs','tests/memo-core-preserved.test.mjs','tests/memo-submission.test.mjs','tests/memo-ledger-recovery.test.mjs','tests/interface-language.test.mjs','tests/memo-substance-quality.test.mjs']},
+  {id:'case-context',files:['tests/project-context.test.mjs','tests/dashboard-quality.test.mjs','tests/case-context-isolation.test.mjs','tests/assistant-classification.test.mjs']},
+  {id:'memo-article-text',files:['tests/article-text-in-memos.test.mjs','tests/memo-completeness.test.mjs','tests/reference-pleading-style.test.mjs','tests/legal-drafting-routes.test.mjs','tests/agent-pipeline.test.mjs']},
+diff --git a/scripts/restore-nonblocking-draft.mjs b/scripts/restore-nonblocking-draft.mjs
+index fe69588..1be554f 100644
+--- a/scripts/restore-nonblocking-draft.mjs
++++ b/scripts/restore-nonblocking-draft.mjs
+@@ -1,8 +1,10 @@
+ import {readFileSync} from 'node:fs';
+ import {createHash} from 'node:crypto';
++import {restoreCourtInference} from './restore-court-inference.mjs';
+ const manifest=JSON.parse(readFileSync(new URL('../specs/283-nonblocking-draft/protected-nonblocking.json',import.meta.url),'utf8'));
+ const hash=s=>createHash('sha256').update(s).digest('hex');
+ export function restoreNonblockingDraft(file,source){
++ source=restoreCourtInference(file,source);
+  const item=manifest.files[file];if(!item)return source;
+  if(hash(source)!==item.reviewedSha256)throw Error('Unreviewed change outside nonblocking draft: '+file);
+  for(const {before,after,count} of item.edits){if(source.split(after).length-1!==count)throw Error('Unexpected nonblocking draft edit: '+file);source=source.split(after).join(before);}
+diff --git a/scripts/restore-court-inference.mjs b/scripts/restore-court-inference.mjs
+new file mode 100644
+index 0000000..a704d1f
+--- /dev/null
++++ b/scripts/restore-court-inference.mjs
+@@ -0,0 +1,11 @@
++import {readFileSync} from 'node:fs';
++import {createHash} from 'node:crypto';
++const manifest=JSON.parse(readFileSync(new URL('../specs/284-court-inference/protected-court.json',import.meta.url),'utf8'));
++const hash=value=>createHash('sha256').update(value).digest('hex');
++export function restoreCourtInference(file,source){
++ const item=manifest.files[file];if(!item)return source;
++ if(hash(source)!==item.reviewedSha256)throw Error('Unreviewed change outside court inference: '+file);
++ for(const {before,after,count} of item.edits){if(!after||source.split(after).length-1!==count)throw Error('Unexpected court inference edit: '+file);source=source.split(after).join(before);}
++ if(hash(source)!==item.baseSha256)throw Error('Court inference did not restore baseline: '+file);
++ return source;
++}
+diff --git a/specs/284-court-inference/plan.md b/specs/284-court-inference/plan.md
+new file mode 100644
+index 0000000..e14f82e
+--- /dev/null
++++ b/specs/284-court-inference/plan.md
+@@ -0,0 +1,3 @@
++# Plan
++
++Add a shared evidence-context builder and bounded same-case first-instance review recognizer. Call it from preparation, journey and authoritative input validation. Broaden the existing provisional court default for ordinary first-instance civil subjects only, preserving explicit/special forums and historical judgments. Keep the source-preservation chain exact using a reversible hash manifest against v283. Verify synthetic positive and negative cases, full protected build, then publish the native Site with unchanged audience. Do not infer legal admissibility or run a charged/live memo as a side effect.
+diff --git a/specs/284-court-inference/protected-court.json b/specs/284-court-inference/protected-court.json
+new file mode 100644
+index 0000000..77fbc11
+--- /dev/null
++++ b/specs/284-court-inference/protected-court.json
+@@ -0,0 +1,90 @@
++{
++  "baseCommit": "0d515cf03e1c69fb6ce7c5e5a70a0baa323ed759",
++  "scope": "current case court and degree inference only",
++  "files": {
++    "lib/procedural-position.ts": {
++      "baseSha256": "210d2fe4f9bb6c8a7f8d5deb4ace512656bfea66aa8bc6c754e8f88f79147bc7",
++      "reviewedSha256": "b73c0af1df78d53edd9d868b8ded892e6c766f4dc4c143f4d02f7ece9b52388e",
++      "edits": [
++        {
++          "before": "  for (const raw of active.split(\"\\n\")) {\n    const line = raw.trim();\n    const s = normalize(line);\n    const historical = /الحكم (?:السابق|المستانف|المطعون فيه)|(?:اصدرت|اصدر|مصدر|صدور)\\s+(?:المحكمه|محكمه|الحكم)|صدر\\s+الحكم|للاستشهاد/u.test(s);\n    const forum = /(?:امام|منظوره?\\s+(?:لدي|في)|(?:ال)?جلسه\\s+(?:امام|في))\\s+(?:(?:المحكمه|محكمه)\\s*)?(التمييز|الاستيناف|الكليه|الجزئيه|الاسره|الجنح|الجنايات|الدستوريه)(?=$|\\s)/u.exec(s);\n    const current = forum && !negated(s, forum.index) && (!historical || /القضيه الحاليه|الدعوي الحاليه|منظوره|الجلسه/u.test(s));\n    if (current) courts.add(({ التمييز: \"محكمة التمييز\", الاستيناف: \"محكمة الاستئناف\", الكليه: \"المحكمة الكلية\", الجزئيه: \"المحكمة الجزئية\", الاسره: \"محكمة الأسرة\", الجنح: \"محكمة الجنح\", الجنايات: \"محكمة الجنايات\", الدستوريه: \"المحكمة الدستورية\" } as Record<string, string>)[forum[1]]);\n    if (!historical && (current || followsCurrentCourt)) {\n      const circuit = line.match(/(?:الدائرة|دائرة)\\s+(?:(?:رقم\\s+)?[0-9٠-٩۰-۹]{1,4}|(?:المدنية|التجارية|الإدارية|الادارية|العمالية|الجزائية|الجنائية|الجنح|الجنايات|الأحوال الشخصية|الإيجارات|المستعجلة)(?:\\s+(?:الأولى|الثانية|الثالثة|الرابعة|الخامسة|السادسة|السابعة|الثامنة|التاسعة|العاشرة|[0-9٠-٩۰-۹]{1,4}))?)/u)?.[0];\n",
++          "after": "  for (const raw of active.split(\"\\n\")) {\n    const line = raw.trim();\n    const s = normalize(line);\n    const historical = /الحكم (?:السابق|المستانف|المطعون فيه)|(?:اصدرت|اصدر|مصدر|صدور)\\s+(?:المحكمه|محكمه|الحكم)|صدر\\s+الحكم|للاستشهاد|كانت\\s+(?:القضيه|الدعوي)\\s+(?:منظوره\\s+)?امام/u.test(s);\n    const forum = /(?:امام|منظوره?\\s+(?:لدي|في)|(?:ال)?جلسه\\s+(?:امام|في))\\s+(?:(?:المحكمه|محكمه)\\s*)?(التمييز|الاستيناف|الكليه|الجزئيه|الاسره|الجنح|الجنايات|الدستوريه)(?=$|\\s)/u.exec(s);\n    const current = forum && !negated(s, forum.index) && !/كانت\\s+(?:القضيه|الدعوي)\\s+(?:منظوره\\s+)?امام/u.test(s) && (!historical || /القضيه الحاليه|الدعوي الحاليه|منظوره|الجلسه/u.test(s));\n    if (current) courts.add(({ التمييز: \"محكمة التمييز\", الاستيناف: \"محكمة الاستئناف\", الكليه: \"المحكمة الكلية\", الجزئيه: \"المحكمة الجزئية\", الاسره: \"محكمة الأسرة\", الجنح: \"محكمة الجنح\", الجنايات: \"محكمة الجنايات\", الدستوريه: \"المحكمة الدستورية\" } as Record<string, string>)[forum[1]]);\n    if (!historical && (current || followsCurrentCourt)) {\n      const circuit = line.match(/(?:الدائرة|دائرة)\\s+(?:(?:رقم\\s+)?[0-9٠-٩۰-۹]{1,4}|(?:المدنية|التجارية|الإدارية|الادارية|العمالية|الجزائية|الجنائية|الجنح|الجنايات|الأحوال الشخصية|الإيجارات|المستعجلة)(?:\\s+(?:الأولى|الثانية|الثالثة|الرابعة|الخامسة|السادسة|السابعة|الثامنة|التاسعة|العاشرة|[0-9٠-٩۰-۹]{1,4}))?)/u)?.[0];\n",
++          "count": 1
++        },
++        {
++          "before": "  return canonical(selected) !== canonical(actual);\n}\n\n/** Extracts stated procedure only; it does not establish jurisdiction or appeal eligibility. */\nexport function inferProceduralPosition(text: string, clientName = \"\", otherParty = \"\", forDraft = false): ProceduralPosition {\n  // A literal self-name may separate \"أنا\" from the role, even across an\n  // Arabic comma. Only the identified client's exact name is accepted here.\n",
++          "after": "  return canonical(selected) !== canonical(actual);\n}\n\n/** Only original case material and separately labelled historical fields are evidence.\n * Keep the issuing court distinct from a selected current court. */\nexport function memoProcedureContext(input: Record<string, unknown>) {\n  const value=(key:string)=>typeof input[key]===\"string\"&&!String(input[key]).startsWith(\"[\")?String(input[key]).trim():\"\";\n  const history=value(\"judgmentCourt\")&&value(\"judgmentOperative\")\n    ? `الحكم السابق في هذه القضية من ${value(\"judgmentCourt\")}: ${value(\"judgmentOperative\")}` : \"\";\n  return [...new Set([value(\"facts\"),value(\"requests\"),value(\"caseStory\"),value(\"documentContext\"),value(\"caseStage\"),history].filter(Boolean))].join(\"\\n\\n\");\n}\n\n// A prior decision is not in itself a notice of appeal. The intended current\n// challenge (or second-degree defence) must connect to a concluded decision.\nfunction firstInstanceReview(clauses:Array<{raw:string;s:string}>) {\n  const usable=clauses.map(c=>({...c,s:c.s.replace(/«[^»]*»|“[^”]*”|\"[^\"\\n]*\"/gu,\" \")})).filter(({s})=>!/(?:للاستشهاد|استشهد|استند الي حكم|حكم استرشادي|مثال|قضيه اخري|دعوي اخري|صحيفه الخصم)/u.test(s));\n  const decision=usable.find(({s})=>{\n    const judgment=/(?:حكم(?:ها|ه)?(?:\\s+صادر)?(?:\\s+من)?\\s+(?:المحكمه\\s+)?الكليه|(?:اصدرت|قضت|حكمت)\\s+(?:المحكمه\\s+)?الكليه|الحكم\\s+(?:الابتدايي|السابق في هذه القضيه من المحكمه الكليه)|حكم(?:ا)?\\s+ابتدايي|حكم(?:\\s+من)?\\s+محكمه\\s+اول\\s+درجه)/u.exec(s);\n    return judgment&&!negated(s,judgment.index)&&!/(?:حكم(?:ا)?\\s+(?:بات|نهايي)|حكمها\\s+(?:البات|النهايي)|تمهيدي|وقتيا|وقتي|ندب خبير|احاله الي الخبير|قبل الفصل في الموضوع)/u.test(s)\n      &&/(?:رفض|الزام|تعويض|قضي|قضت|حكمها|منطوق|انتهت الخصومه|انتهي النزاع)/u.test(s);\n  });\n  if(!decision)return null;\n  const joined=usable.map(c=>c.s).join(\"\\n\");\n  if(/(?:اطلب|نطلب|اريد|التمس|نلتمس)[^\\n]{0,45}(?:تنفيذ الحكم|فتح ملف تنفيذ|دعوي جديده|دعوي مستقله|التماس اعاده النظر)|الحكم البات/u.test(joined))return null;\n  const challenge=usable.find(({s})=>/(?:اطلب|نطلب|اريد|التمس|نلتمس)[^\\n]{0,65}(?:الغاء|تعديل|نقض)[^\\n]{0,25}الحكم|(?:اعترض|اعتراضنا|طعني)\\s+(?:علي|في)\\s+(?:هذا\\s+)?الحكم/u.test(s)\n    &&!/(?:لا|لم|لن)\\s+(?:اطلب|نطلب|اريد|التمس|نلتمس|اعترض)/u.test(s));\n  const secondDegree=/(?:الدرجه الثانيه|ثاني درجه|درجه ثانيه)/u.test(joined);\n  const defence=secondDegree&&usable.find(({s})=>/(?:اطلب|نطلب|التمس|نلتمس)[^\\n]{0,45}(?:تاييد الحكم|رفض (?:طعن|اعتراض) الخصم)/u.test(s)&&!/(?:لا|لم|لن)\\s+(?:اطلب|نطلب|التمس|نلتمس)/u.test(s));\n  return challenge?{side:\"self\" as const,raw:decision.raw+\"؛ \"+challenge.raw}:defence?{side:\"opponent\" as const,raw:decision.raw+\"؛ \"+defence.raw}:null;\n}\n\n/** Extract procedure for drafting; it does not establish jurisdiction or appeal eligibility. */\nexport function inferProceduralPosition(text: string, clientName = \"\", otherParty = \"\", forDraft = false): ProceduralPosition {\n  // A literal self-name may separate \"أنا\" from the role, even across an\n  // Arabic comma. Only the identified client's exact name is accepted here.\n",
++          "count": 1
++        },
++        {
++          "before": "      if(intent&&!negated(unquoted,intent.index+intent[0].search(/\\S/u))) {actions.push({level:\"appeal\",side:intendedFiling?\"self\":\"opponent\",raw,intended:true});addEvidence(raw);}\n    }\n    const forum=/(?:امام|منظوره (?:لدي|في)|الجلسه (?:امام|في))\\s+(?:المحكمه|محكمه)?\\s*(التمييز|الاستيناف|الكليه|الجزئيه|الاسره|الجنح|الجنايات|الدستوريه)/.exec(s);\n    const historicalForum = /الحكم (?:السابق|المستانف|المطعون فيه)|صدر\\s+الحكم|للاستشهاد/u.test(s) && !/القضيه الحاليه|الدعوي الحاليه|منظوره|الجلسه/u.test(s);\n    if (forum && !historicalForum && !negated(s,forum.index)) {\n      statedLevel=forum[1]===\"التمييز\"?\"cassation\":forum[1]===\"الاستيناف\"?\"appeal\":\"first_instance\";\n      statedCourt=({الجنح:\"محكمة الجنح\",الجنايات:\"محكمة الجنايات\",الاسره:\"محكمة الأسرة\",الجزئيه:\"المحكمة الجزئية\",الدستوريه:\"المحكمة الدستورية\"} as Record<string,string>)[forum[1]] || courts[statedLevel];\n",
++          "after": "      if(intent&&!negated(unquoted,intent.index+intent[0].search(/\\S/u))) {actions.push({level:\"appeal\",side:intendedFiling?\"self\":\"opponent\",raw,intended:true});addEvidence(raw);}\n    }\n    const forum=/(?:امام|منظوره (?:لدي|في)|الجلسه (?:امام|في))\\s+(?:المحكمه|محكمه)?\\s*(التمييز|الاستيناف|الكليه|الجزئيه|الاسره|الجنح|الجنايات|الدستوريه)/.exec(s);\n    const historicalForum = /كانت\\s+(?:القضيه|الدعوي)\\s+(?:منظوره\\s+)?امام/u.test(s)||/الحكم (?:السابق|المستانف|المطعون فيه)|صدر\\s+الحكم|للاستشهاد/u.test(s) && !/القضيه الحاليه|الدعوي الحاليه|منظوره|الجلسه/u.test(s);\n    if (forum && !historicalForum && !negated(s,forum.index)) {\n      statedLevel=forum[1]===\"التمييز\"?\"cassation\":forum[1]===\"الاستيناف\"?\"appeal\":\"first_instance\";\n      statedCourt=({الجنح:\"محكمة الجنح\",الجنايات:\"محكمة الجنايات\",الاسره:\"محكمة الأسرة\",الجزئيه:\"المحكمة الجزئية\",الدستوريه:\"المحكمة الدستورية\"} as Record<string,string>)[forum[1]] || courts[statedLevel];\n",
++          "count": 1
++        },
++        {
++          "before": "      }\n    }\n  }\n  if (explicitRole.includes(\"مستأنف\")) statedLevel=\"appeal\";\n  if (/طاعن|مطعون/.test(explicitRole)) statedLevel=\"cassation\";\n  const level = actions.some(a=>a.level===\"cassation\") ? \"cassation\" : actions.some(a=>a.level===\"appeal\") ? \"appeal\" : statedLevel || \"unknown\";\n",
++          "after": "      }\n    }\n  }\n  if(forDraft&&!actions.length&&!explicitRole&&!currentClauses.some(({s})=>/تمييز|المحكمه الدستوريه/u.test(s))) {\n    const review=firstInstanceReview(currentClauses);\n    if(review){actions.push({level:\"appeal\",...review,intended:true});addEvidence(review.raw);}\n  }\n  if (explicitRole.includes(\"مستأنف\")) statedLevel=\"appeal\";\n  if (/طاعن|مطعون/.test(explicitRole)) statedLevel=\"cassation\";\n  const level = actions.some(a=>a.level===\"cassation\") ? \"cassation\" : actions.some(a=>a.level===\"appeal\") ? \"appeal\" : statedLevel || \"unknown\";\n",
++          "count": 1
++        },
++        {
++          "before": "\n/** Upgrade only a carried original role, not a reviewed opposing current role. */\nexport function memoPartyRole(stated: string, position: ProceduralPosition) {\n  return !position.conflict&&!position.needsActor&&position.partyRole&&position.originalRole&&normalize(stated)===normalize(position.originalRole)\n    ? position.partyRole : stated||position.partyRole;\n}\n\n",
++          "after": "\n/** Upgrade only a carried original role, not a reviewed opposing current role. */\nexport function memoPartyRole(stated: string, position: ProceduralPosition) {\n  return !position.conflict&&!position.needsActor&&position.partyRole&&(position.originalRole?normalize(stated)===normalize(position.originalRole):firstRole(stated))\n    ? position.partyRole : stated||position.partyRole;\n}\n\n",
++          "count": 1
++        }
++      ]
++    },
++    "lib/memo-preparation.ts": {
++      "baseSha256": "3ec8b569257a549325d2aa8e4b71a9630927f5b14007c1546be475e910200049",
++      "reviewedSha256": "1a0e845ebe4064683e392611a53317a33ec5de86e395cd9cb995a951c115b3ab",
++      "edits": [
++        {
++          "before": "import { currentIntakeForum, intakeCourtDisagrees, inferProceduralPosition, memoPartyRole, inspectMatterType, matterTypeDisagrees, criminalGradeDisagrees, refineMatterType, statedIntakeFields } from \"./procedural-position\";\nimport { resolveLegalDraftingRoute, legalRouteSummary } from \"./legal-drafting-routes\";\nimport { requestedDocumentType } from \"./document-classification\";\n\n",
++          "after": "import { currentIntakeForum, intakeCourtDisagrees, inferProceduralPosition, memoProcedureContext, memoPartyRole, inspectMatterType, matterTypeDisagrees, criminalGradeDisagrees, refineMatterType, statedIntakeFields } from \"./procedural-position\";\nimport { resolveLegalDraftingRoute, legalRouteSummary } from \"./legal-drafting-routes\";\nimport { requestedDocumentType } from \"./document-classification\";\n\n",
++          "count": 1
++        },
++        {
++          "before": "    if (identity.has(key) && !context.normalize(\"NFKC\").includes(text(value).normalize(\"NFKC\"))) continue;\n    input[key] = text(value);\n  }\n  const position = inferProceduralPosition(`${text(input.facts)}\\n${text(input.requests)}`, text(input.clientName), text(input.otherParty),true);\n  if (!position.conflict && !position.needsActor) input.partyRole=memoPartyRole(present(input.partyRole)?text(input.partyRole):\"\",position);\n  if (!forumConflict && !position.conflict && !present(input.court) && position.court) input.court=position.court;\n  if (!forumConflict && !position.conflict && !present(input.courtCircuit) && position.courtCircuit) input.courtCircuit=position.courtCircuit;\n  const currentRequest=text(input.requests).normalize(\"NFKC\").replace(/[أإآ]/g,\"ا\");\n  const previousJudgment=[raw.judgmentNumber,raw.judgmentDate,raw.judgmentOperative].some(present)||/(?:صدر|صدور)[^\\n.]{0,35}حكم|حكم\\s+سابق/u.test(context);\n  const newClaim=input.documentKind===\"claim\"||(!text(input.documentKind)||input.documentKind===\"auto\")&&text(input.partyRole).startsWith(\"مدع\")&&!/عليه|عليها/u.test(text(input.partyRole))&&/ندب\\s+خبير/u.test(text(raw.caseType));\n  // Owner-requested provisional default for a new medical-expert claim only.\n  if (!present(input.court)&&newClaim&&!forumConflict&&!position.conflict&&position.level===\"unknown\"&&!previousJudgment&&/(?:ندب|تعيين)\\s+خبير/u.test(currentRequest)&&/خطا\\s+(?:ال)?طبي|مسؤولي[^\\n.]{0,10}طبي/u.test(currentRequest)) {input.court=\"المحكمة الكلية\";input.documentKind=\"claim\";}\n  const missingFields: string[] = [];\n  for (const [key, label] of Object.entries(required)) if (!present(input[key])) {\n    missingFields.push(label);\n",
++          "after": "    if (identity.has(key) && !context.normalize(\"NFKC\").includes(text(value).normalize(\"NFKC\"))) continue;\n    input[key] = text(value);\n  }\n  const position = inferProceduralPosition(memoProcedureContext(input), text(input.clientName), text(input.otherParty),true);\n  if (!position.conflict && !position.needsActor) input.partyRole=memoPartyRole(present(input.partyRole)?text(input.partyRole):\"\",position);\n  if (!forumConflict && !position.conflict && !present(input.court) && position.court) input.court=position.court;\n  if (!forumConflict && !position.conflict && !present(input.courtCircuit) && position.courtCircuit) input.courtCircuit=position.courtCircuit;\n  const currentRequest=text(input.requests).normalize(\"NFKC\").replace(/[أإآ]/g,\"ا\");\n  const previousJudgment=[raw.judgmentNumber,raw.judgmentDate,raw.judgmentOperative,raw.judgmentCourt].some(present)||/(?:صدر|صدور)[^\\n.]{0,35}حكم|حكم\\s+سابق/u.test(context);\n  const newClaim=input.documentKind===\"claim\"||(!text(input.documentKind)||input.documentKind===\"auto\")&&text(input.partyRole).startsWith(\"مدع\")&&!/عليه|عليها/u.test(text(input.partyRole))&&/ندب\\s+خبير/u.test(text(raw.caseType));\n  const ordinarySubject=/^(?:مدني|تجاري|عقاري|إداري)$/u.test(text(input.caseType));\n  const expertClaim=newClaim&&/(?:ندب|تعيين)\\s+خبير/u.test(currentRequest)&&/خطا\\s+(?:ال)?طبي|مسؤولي[^\\n.]{0,10}طبي/u.test(currentRequest);\n  // Provisional drafting default, not an adjudication of jurisdiction. Never\n  // replace a specific forum or route a prior judgment back to first instance.\n  const defaultedCourt=!present(input.court)&&(ordinarySubject||expertClaim)&&!forumConflict&&!position.conflict&&position.level===\"unknown\"&&!previousJudgment;\n  if(defaultedCourt){input.court=\"المحكمة الكلية\";input.courtInference=\"provisional_first_instance\";if(expertClaim)input.documentKind=\"claim\";}\n  const missingFields: string[] = [];\n  for (const [key, label] of Object.entries(required)) if (!present(input[key])) {\n    missingFields.push(label);\n",
++          "count": 1
++        },
++        {
++          "before": "    ? {...rawRoute,status:\"needs_clarification\" as const,id:\"\",issueCodes:[\"conflicting_subjects\"],question:\"ما نوع القضية الحالية؟ ورد في المعطيات ما يشير إلى أكثر من مسار؛ ميّز الطلب الحالي عن الخلفية.\"}\n    : rawRoute;\n  return { input, missingFields, legalRoute:legalRouteSummary(legalRoute), routeQuestions:legalRoute.status===\"ready\"?[]:[{key:\"legal.route\",question:legalRoute.question}], notes: [\n    ...missingFields.map(label => `${label}: غير متاح في المدخلات؛ تتولى المجموعة مراجعته قبل الاعتماد.`),\n    ...(position.conflict ? [\"توجد صفات إجرائية متعارضة تحتاج مراجعة المجموعة؛ لم تُستنتج صفة بديلة.\"] : []),\n    ...(legalRoute.status!==\"ready\"?[legalRoute.question]:[]),\n",
++          "after": "    ? {...rawRoute,status:\"needs_clarification\" as const,id:\"\",issueCodes:[\"conflicting_subjects\"],question:\"ما نوع القضية الحالية؟ ورد في المعطيات ما يشير إلى أكثر من مسار؛ ميّز الطلب الحالي عن الخلفية.\"}\n    : rawRoute;\n  return { input, missingFields, legalRoute:legalRouteSummary(legalRoute), routeQuestions:legalRoute.status===\"ready\"?[]:[{key:\"legal.route\",question:legalRoute.question}], notes: [\n    ...(input.courtInference===\"provisional_first_instance\"&&input.court===\"المحكمة الكلية\"?[\"المحكمة الكلية: افتراض لتنظيم الصياغة لغياب محكمة حالية محددة؛ لا يثبت الاختصاص أو الدائرة.\"]:[]),\n    ...(position.intendedAppeal?[\"استُنتج مسار الاستئناف من الإجراء المطلوب وبيانات القضية؛ لا يثبت قبول الطعن أو ميعاده.\"]:[]),\n    ...missingFields.map(label => `${label}: غير متاح في المدخلات؛ تتولى المجموعة مراجعته قبل الاعتماد.`),\n    ...(position.conflict ? [\"توجد صفات إجرائية متعارضة تحتاج مراجعة المجموعة؛ لم تُستنتج صفة بديلة.\"] : []),\n    ...(legalRoute.status!==\"ready\"?[legalRoute.question]:[]),\n",
++          "count": 1
++        }
++      ]
++    },
++    "lib/memo-journey.ts": {
++      "baseSha256": "ef4352b5451237acaab8c32688b77130527b265be99e5dc2c58999e7ddefcfd0",
++      "reviewedSha256": "c6f9c60bf87f5c1b3be3596c3a0165b0ef5f67b072a6be43c06c22b4585faf44",
++      "edits": [
++        {
++          "before": "import { inferProceduralPosition, memoPartyRole } from \"./procedural-position\";\n\nexport function recogniseMemoProcedure(fields: Record<string, string>, previous: Record<string, string> = {}) {\n  const position = inferProceduralPosition(`${fields.facts || \"\"}\\n${fields.requests || \"\"}`, fields.clientName, fields.otherParty,true);\n  const next = { ...fields };\n  const automatic: Record<string, string> = {};\n  for (const key of [\"partyRole\", \"court\"] as const) {\n",
++          "after": "import { inferProceduralPosition, memoProcedureContext, memoPartyRole } from \"./procedural-position\";\n\nexport function recogniseMemoProcedure(fields: Record<string, string>, previous: Record<string, string> = {}) {\n  const position = inferProceduralPosition(memoProcedureContext(fields), fields.clientName, fields.otherParty,true);\n  const next = { ...fields };\n  const automatic: Record<string, string> = {};\n  for (const key of [\"partyRole\", \"court\"] as const) {\n",
++          "count": 1
++        }
++      ]
++    },
++    "lib/memo-input.ts": {
++      "baseSha256": "0c2f028c4afce5366e2c3d25ea73e82d396fd5fb8777b276bd6cb4cf7b1151a2",
++      "reviewedSha256": "0238fdf12df3f6867db09741970927424ee2e77968e7e1b570499ad09ebcfae7",
++      "edits": [
++        {
++          "before": "import { availableEvidenceMode, prepareMemoDraft } from \"./memo-preparation\";\nimport { reviewMemoCaseContext } from \"@/lib/memo-case-context\";\nimport { currentIntakeForum, intakeCourtDisagrees, inferProceduralPosition, memoPartyRole, inspectMatterType, statedIntakeFields, matterTypeDisagrees, criminalGradeDisagrees, refineMatterType } from \"@/lib/procedural-position\";\nimport { cleanString, cleanMultiline, RequestError } from \"@/lib/request-security\";\nimport { correctLegalProse } from \"@/lib/legal-language\";\nimport { pleadingFields } from \"@/lib/pleading-document\";\n",
++          "after": "import { availableEvidenceMode, prepareMemoDraft } from \"./memo-preparation\";\nimport { reviewMemoCaseContext } from \"@/lib/memo-case-context\";\nimport { currentIntakeForum, intakeCourtDisagrees, inferProceduralPosition, memoProcedureContext, memoPartyRole, inspectMatterType, statedIntakeFields, matterTypeDisagrees, criminalGradeDisagrees, refineMatterType } from \"@/lib/procedural-position\";\nimport { cleanString, cleanMultiline, RequestError } from \"@/lib/request-security\";\nimport { correctLegalProse } from \"@/lib/legal-language\";\nimport { pleadingFields } from \"@/lib/pleading-document\";\n",
++          "count": 1
++        },
++        {
++          "before": "}\n\nexport function validateMemoInput(raw: Record<string, unknown>) {\n    const intake = [raw.facts, raw.requests].filter(value=>typeof value===\"string\").join(\"\\n\");\n    const stated = statedIntakeFields(intake,typeof raw.clientName===\"string\"?raw.clientName:\"\");\n    const forum = currentIntakeForum(intake);\n    if (forum.conflict || intakeCourtDisagrees(typeof raw.court===\"string\"&&raw.court.startsWith(\"[\")?\"\":raw.court, forum.court)) {\n",
++          "after": "}\n\nexport function validateMemoInput(raw: Record<string, unknown>) {\n    const intake = memoProcedureContext(raw);\n    const stated = statedIntakeFields(intake,typeof raw.clientName===\"string\"?raw.clientName:\"\");\n    const forum = currentIntakeForum(intake);\n    if (forum.conflict || intakeCourtDisagrees(typeof raw.court===\"string\"&&raw.court.startsWith(\"[\")?\"\":raw.court, forum.court)) {\n",
++          "count": 1
++        },
++        {
++          "before": "    const allParties = cleanMultiline(raw.allParties, \"الأطراف والصفات\", { max: Infinity, required: false });\n    const facts = correctLegalProse(cleanMultiline(raw.facts, \"الوقائع\", { min: 20, max: Infinity }), [clientName, otherParty, allParties]);\n    const requests = correctLegalProse(cleanMultiline(raw.requests, \"الطلبات\", { min: 5, max: Infinity }), [clientName, otherParty, allParties]);\n    const procedure = inferProceduralPosition(facts + \"\\n\" + requests, clientName, otherParty,true);\n    if (procedure.conflict && !available) throw new RequestError(\"تعارضت صفة الطرف أو صاحب الطعن في الوقائع. راجع من أقام الدعوى ومن تقدم بالطعن قبل إعداد الصحيفة.\", 422);\n    const court = cleanString(raw.court || procedure.court, \"المحكمة\", { min: 2, max: 200 });\n    const partyRole = cleanString(memoPartyRole(typeof raw.partyRole===\"string\"?raw.partyRole:\"\",procedure), \"الصفة\", { min: 2, max: 120 });\n",
++          "after": "    const allParties = cleanMultiline(raw.allParties, \"الأطراف والصفات\", { max: Infinity, required: false });\n    const facts = correctLegalProse(cleanMultiline(raw.facts, \"الوقائع\", { min: 20, max: Infinity }), [clientName, otherParty, allParties]);\n    const requests = correctLegalProse(cleanMultiline(raw.requests, \"الطلبات\", { min: 5, max: Infinity }), [clientName, otherParty, allParties]);\n    const procedure = inferProceduralPosition(memoProcedureContext({...raw,facts,requests}), clientName, otherParty,true);\n    if (procedure.conflict && !available) throw new RequestError(\"تعارضت صفة الطرف أو صاحب الطعن في الوقائع. راجع من أقام الدعوى ومن تقدم بالطعن قبل إعداد الصحيفة.\", 422);\n    const court = cleanString(raw.court || procedure.court, \"المحكمة\", { min: 2, max: 200 });\n    const partyRole = cleanString(memoPartyRole(typeof raw.partyRole===\"string\"?raw.partyRole:\"\",procedure), \"الصفة\", { min: 2, max: 120 });\n",
++          "count": 1
++        }
++      ]
++    }
++  }
++}
+diff --git a/specs/284-court-inference/spec.md b/specs/284-court-inference/spec.md
+new file mode 100644
+index 0000000..014df77
+--- /dev/null
++++ b/specs/284-court-inference/spec.md
+@@ -0,0 +1,14 @@
++# Court and degree inference from the current case
++
++Owner request, 2026-12-16: extract procedural labels from supplied facts and attachments rather than asking the visitor for them. Ordinary first-instance drafts with no stated court use a provisional المحكمة الكلية. A concluded first-instance judgment in this same dispute plus a current challenge/second-degree context selects appeal without requiring the word استئناف.
++
++## Acceptance
++- Preparation, journey recognition and server validation use the same facts, requests, document context and structured judgment/stage evidence.
++- Preserve stated specific current forums, current defendant/respondent role, identities, relief and case history; never invent a circuit or number.
++- Distinguish prior first-instance decision from execution, cited/other-case precedent, interlocutory expert appointment, new independent proceedings and cassation.
++- Provisional defaults are review notes, not proof of jurisdiction, appeal eligibility or a deadline.
++- Existing cross-case, auth, payment, source/citation and substantive-quality checks remain unchanged. No live case generation or email is required to test inference.
++- Synthetic regression tests fail before the repair; existing protected-core and build checks pass after it.
++
++## Scope
++Court/degree inference only. No new court copy exporter, no changes to data, privileges, payment or legal-source rules. Existing requests are not regenerated by a code deployment.
+diff --git a/specs/284-court-inference/tasks.md b/specs/284-court-inference/tasks.md
+new file mode 100644
+index 0000000..eb34bac
+--- /dev/null
++++ b/specs/284-court-inference/tasks.md
+@@ -0,0 +1,7 @@
++# Tasks
++
++- Add red regression tests for inferred appeal without legal labels, structured judgment evidence, ordinary first-instance default, correct respondent, and non-appeal counterexamples.
++- Implement shared court/degree extraction in the preparation, recognition and validation path.
++- Preserve substantive, security, payment and source protections; add exact inverse source guard.
++- Run targeted and existing tests plus production build; inspect final diff.
++- Publish native source/version, verify terminal deployment, and record precisely what was and was not exercised.
+diff --git a/tests/court-inference.test.mjs b/tests/court-inference.test.mjs
+new file mode 100644
+index 0000000..fd8f911
+--- /dev/null
++++ b/tests/court-inference.test.mjs
+@@ -0,0 +1,65 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {load} from './template-harness.mjs';
++
++const base={clientName:'طرف اصطناعي ألف',otherParty:'طرف اصطناعي باء',partyRole:'مدعٍ',caseType:'مدني',documentKind:'auto',facts:'أنا المدعي، أقرضت الطرف الآخر مبلغا لم يرده رغم مطالبته بالسداد.',requests:'أطلب إلزام الخصم برد القرض الثابت بالمستندات.'};
++test('ordinary claimant gets provisional Kulliya without a case number or invented circuit',()=>{
++ const r=load('../lib/memo-preparation.ts').prepareMemoDraft(base);
++ assert.equal(r.input.court,'المحكمة الكلية');assert.equal(r.legalRoute.status,'ready');
++ assert.ok(!r.missingFields.includes('المحكمة'));assert.ok(!r.input.caseNumber);assert.ok(!r.input.courtCircuit);
++ assert.ok(r.notes.some(n=>/افتراض.*الصياغة/u.test(n)));
++ const retry=load('../lib/memo-preparation.ts').prepareMemoDraft(r.input);assert.ok(retry.notes.some(n=>/افتراض.*الصياغة/u.test(n)));
++});
++test('same-case first-instance disposition and challenge infer appeal without asking for the label',()=>{
++ const r=load('../lib/memo-preparation.ts').prepareMemoDraft({...base,facts:base.facts+' أصدرت المحكمة الكلية حكمها برفض دعواي في هذه القضية.',requests:'أطلب إلغاء الحكم ورفض ما انتهى إليه والقضاء لي برد القرض.'});
++ assert.equal(r.input.court,'محكمة الاستئناف');assert.equal(r.input.partyRole,'مستأنف');assert.equal(r.legalRoute.kind,'appeal');assert.equal(r.legalRoute.status,'ready');
++});
++test('past forum wording is issuing-court history, not a conflicting current court',()=>{
++ for(const past of ['كانت الدعوى أمام المحكمة الكلية','كانت الدعوى منظورة أمام المحكمة الكلية']){
++  const r=load('../lib/memo-preparation.ts').prepareMemoDraft({...base,facts:'أنا المدعي. '+past+'، وصدر حكم من المحكمة الكلية برفض دعواي.',requests:'أطلب إلغاء الحكم والقضاء بطلباتي الأصلية.'});
++  assert.equal(r.input.court,'محكمة الاستئناف');assert.equal(r.legalRoute.status,'ready');
++ }
++});
++test('structured judgment and stage fields participate in preparation and journey recognition',()=>{
++ const fields={...base,judgmentCourt:'المحكمة الكلية',judgmentOperative:'رفض الدعوى',caseStage:'الدرجة الثانية',requests:'أطلب إلغاء الحكم والقضاء بطلباتي الأصلية.'};
++ const r=load('../lib/memo-preparation.ts').prepareMemoDraft(fields);
++ assert.equal(r.input.court,'محكمة الاستئناف');assert.equal(r.input.partyRole,'مستأنف');
++ const journey=load('../lib/memo-journey.ts').recogniseMemoProcedure(fields);
++ assert.equal(journey.fields.court,'محكمة الاستئناف');assert.equal(journey.fields.partyRole,'مستأنف');
++});
++test('judgment extracted from attached text is not lost by inference',()=>{
++ const r=load('../lib/memo-preparation.ts').prepareMemoDraft({...base,documentContext:'صدر حكم المحكمة الكلية برفض هذه الدعوى.',requests:'أطلب تعديل الحكم والقضاء لي برد المبلغ.'});
++ assert.equal(r.input.court,'محكمة الاستئناف');assert.equal(r.input.partyRole,'مستأنف');
++});
++test('a carried first-instance role upgrades even when the story has no self-role sentence',()=>{
++ const r=load('../lib/memo-preparation.ts').prepareMemoDraft({...base,partyRole:'مدعى عليه',facts:'أصدرت المحكمة الكلية حكمها بإلزام الطرف الاصطناعي ألف بسداد الدين في هذه القضية.',requests:'أطلب إلغاء الحكم ورفض الدعوى لثبوت السداد.'});
++ assert.equal(r.input.court,'محكمة الاستئناف');assert.equal(r.input.partyRole,'مستأنف');assert.equal(r.legalRoute.status,'ready');
++});
++test('server accepts prepared inference without requiring a case number or losing structured history',()=>{
++ const security=load('../lib/request-security.ts',{'@/db':{getD1(){throw Error('Unexpected database use');}}});
++ const {validateMemoInput}=load('../lib/memo-input.ts',{'@/lib/request-security':security});
++ const input=validateMemoInput({...base,draftMode:'available_evidence',judgmentCourt:'المحكمة الكلية',judgmentOperative:'رفض الدعوى',caseStage:'الدرجة الثانية',requests:'أطلب إلغاء الحكم والقضاء برد القرض.'});
++ assert.equal(input.court,'محكمة الاستئناف');assert.equal(input.partyRole,'مستأنف');assert.equal(input.legalRoute.status,'ready');
++ assert.equal(input.extraFields.judgmentCourt,'المحكمة الكلية');assert.equal(input.extraFields.judgmentOperative,'رفض الدعوى');assert.equal(input.caseNumber,'');
++});
++test('second-degree respondent defending a favorable judgment is not made appellant',()=>{
++ const r=load('../lib/memo-preparation.ts').prepareMemoDraft({...base,partyRole:'مدعى عليه',facts:'أنا المدعى عليه، أصدرت المحكمة الكلية حكمها برفض الدعوى في هذه القضية.',caseStage:'الدرجة الثانية',requests:'أطلب تأييد الحكم ورفض اعتراض الخصم عليه.'});
++ assert.equal(r.input.court,'محكمة الاستئناف');assert.equal(r.input.partyRole,'مستأنف ضده');assert.equal(r.legalRoute.kind,'memorandum');assert.equal(r.legalRoute.status,'ready');
++});
++for(const [label,facts,requests] of [
++ ['citation',base.facts+' للاستشهاد: حكم المحكمة الكلية برفض دعوى أخرى.','أطلب إلزام الخصم برد القرض.'],
++ ['execution','أنا المدعي، أصدرت المحكمة الكلية حكمها بإلزام المدعى عليه برد القرض.','أطلب تنفيذ الحكم وفتح ملف تنفيذ دون الطعن عليه.'],
++ ['interlocutory','أنا المدعي، أصدرت المحكمة الكلية حكما تمهيديا بندب خبير في هذه الدعوى.','أطلب تعديل مأمورية الخبير وإعادة القضية للخبير.'],
++ ['new independent case','صدر حكم المحكمة الكلية برفض القضية السابقة.','أطلب رفع دعوى جديدة مستقلة بالتعويض عن واقعة أخرى.'],
++ ['conditional',base.facts+' إذا صدر حكم المحكمة الكلية برفض الدعوى فسأعترض عليه.','أطلب إلزام الخصم برد القرض.'],
++ ['quoted demand',base.facts+' أصدرت المحكمة الكلية حكمها برفض الدعوى.','قال الخصم: أطلب إلغاء الحكم. أطلب أنا الاطلاع على المستند فقط.'],
++ ['quotation',base.facts+' أصدرت المحكمة الكلية حكمها برفض الدعوى.','«أطلب إلغاء الحكم». أطلب الاطلاع على المستند فقط.'],
++ ['final judgment',base.facts+' صدر حكم بات من المحكمة الكلية في هذه القضية.','أطلب إعادة النظر في الحكم البات.'],
++ ])test('does not manufacture an appeal for '+label,()=>{
++ const r=load('../lib/memo-preparation.ts').prepareMemoDraft({...base,facts,requests});
++ assert.notEqual(r.input.court,'محكمة الاستئناف');assert.notEqual(r.input.partyRole,'مستأنف');
++ });
++test('specific current court and defendant document kind survive',()=>{
++ const r=load('../lib/memo-preparation.ts').prepareMemoDraft({...base,court:'المحكمة الجزئية',partyRole:'مدعى عليه',documentKind:'defense',facts:'أنا المدعى عليه، أقام الطرف الآخر دعوى دين ضدي.',requests:'أطلب رفض الدعوى لثبوت الوفاء.'});
++ assert.equal(r.input.court,'المحكمة الجزئية');assert.equal(r.input.documentKind,'defense');assert.equal(r.input.partyRole,'مدعى عليه');
++});
