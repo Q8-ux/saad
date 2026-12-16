@@ -86,7 +86,7 @@ index 696814d..8e09120 100644
      ...(position.conflict ? ["توجد صفات إجرائية متعارضة تحتاج مراجعة المجموعة؛ لم تُستنتج صفة بديلة."] : []),
      ...(legalRoute.status!=="ready"?[legalRoute.question]:[]),
 diff --git a/lib/procedural-position.ts b/lib/procedural-position.ts
-index c4f17d5..04cbe44 100644
+index c4f17d5..5453966 100644
 --- a/lib/procedural-position.ts
 +++ b/lib/procedural-position.ts
 @@ -178,9 +178,9 @@ export function currentIntakeForum(text: string) {
@@ -151,7 +151,7 @@ index c4f17d5..04cbe44 100644
        }
      }
    }
-+  if(forDraft&&!actions.length&&!explicitRole&&!currentClauses.some(({s})=>/تمييز|المحكمه الدستوريه/u.test(s))) {
++  if(forDraft&&!actions.length&&!explicitRole&&!currentClauses.some(({s})=>!/(?:للاستشهاد|استشهد|استند الي حكم|حكم استرشادي)/u.test(s)&&/تمييز|المحكمه الدستوريه/u.test(s))) {
 +    const review=firstInstanceReview(currentClauses);
 +    if(review){actions.push({level:"appeal",...review,intended:true});addEvidence(review.raw);}
 +  }
@@ -222,7 +222,7 @@ index 0000000..e14f82e
 +Add a shared evidence-context builder and bounded same-case first-instance review recognizer. Call it from preparation, journey and authoritative input validation. Broaden the existing provisional court default for ordinary first-instance civil subjects only, preserving explicit/special forums and historical judgments. Keep the source-preservation chain exact using a reversible hash manifest against v283. Verify synthetic positive and negative cases, full protected build, then publish the native Site with unchanged audience. Do not infer legal admissibility or run a charged/live memo as a side effect.
 diff --git a/specs/284-court-inference/protected-court.json b/specs/284-court-inference/protected-court.json
 new file mode 100644
-index 0000000..77fbc11
+index 0000000..dfb5ff7
 --- /dev/null
 +++ b/specs/284-court-inference/protected-court.json
 @@ -0,0 +1,90 @@
@@ -232,7 +232,7 @@ index 0000000..77fbc11
 +  "files": {
 +    "lib/procedural-position.ts": {
 +      "baseSha256": "210d2fe4f9bb6c8a7f8d5deb4ace512656bfea66aa8bc6c754e8f88f79147bc7",
-+      "reviewedSha256": "b73c0af1df78d53edd9d868b8ded892e6c766f4dc4c143f4d02f7ece9b52388e",
++      "reviewedSha256": "b2d81ee3b9e6918adc9353071dd0706fb02b26981d43a3511679dbeb06dfa52f",
 +      "edits": [
 +        {
 +          "before": "  for (const raw of active.split(\"\\n\")) {\n    const line = raw.trim();\n    const s = normalize(line);\n    const historical = /الحكم (?:السابق|المستانف|المطعون فيه)|(?:اصدرت|اصدر|مصدر|صدور)\\s+(?:المحكمه|محكمه|الحكم)|صدر\\s+الحكم|للاستشهاد/u.test(s);\n    const forum = /(?:امام|منظوره?\\s+(?:لدي|في)|(?:ال)?جلسه\\s+(?:امام|في))\\s+(?:(?:المحكمه|محكمه)\\s*)?(التمييز|الاستيناف|الكليه|الجزئيه|الاسره|الجنح|الجنايات|الدستوريه)(?=$|\\s)/u.exec(s);\n    const current = forum && !negated(s, forum.index) && (!historical || /القضيه الحاليه|الدعوي الحاليه|منظوره|الجلسه/u.test(s));\n    if (current) courts.add(({ التمييز: \"محكمة التمييز\", الاستيناف: \"محكمة الاستئناف\", الكليه: \"المحكمة الكلية\", الجزئيه: \"المحكمة الجزئية\", الاسره: \"محكمة الأسرة\", الجنح: \"محكمة الجنح\", الجنايات: \"محكمة الجنايات\", الدستوريه: \"المحكمة الدستورية\" } as Record<string, string>)[forum[1]]);\n    if (!historical && (current || followsCurrentCourt)) {\n      const circuit = line.match(/(?:الدائرة|دائرة)\\s+(?:(?:رقم\\s+)?[0-9٠-٩۰-۹]{1,4}|(?:المدنية|التجارية|الإدارية|الادارية|العمالية|الجزائية|الجنائية|الجنح|الجنايات|الأحوال الشخصية|الإيجارات|المستعجلة)(?:\\s+(?:الأولى|الثانية|الثالثة|الرابعة|الخامسة|السادسة|السابعة|الثامنة|التاسعة|العاشرة|[0-9٠-٩۰-۹]{1,4}))?)/u)?.[0];\n",
@@ -251,7 +251,7 @@ index 0000000..77fbc11
 +        },
 +        {
 +          "before": "      }\n    }\n  }\n  if (explicitRole.includes(\"مستأنف\")) statedLevel=\"appeal\";\n  if (/طاعن|مطعون/.test(explicitRole)) statedLevel=\"cassation\";\n  const level = actions.some(a=>a.level===\"cassation\") ? \"cassation\" : actions.some(a=>a.level===\"appeal\") ? \"appeal\" : statedLevel || \"unknown\";\n",
-+          "after": "      }\n    }\n  }\n  if(forDraft&&!actions.length&&!explicitRole&&!currentClauses.some(({s})=>/تمييز|المحكمه الدستوريه/u.test(s))) {\n    const review=firstInstanceReview(currentClauses);\n    if(review){actions.push({level:\"appeal\",...review,intended:true});addEvidence(review.raw);}\n  }\n  if (explicitRole.includes(\"مستأنف\")) statedLevel=\"appeal\";\n  if (/طاعن|مطعون/.test(explicitRole)) statedLevel=\"cassation\";\n  const level = actions.some(a=>a.level===\"cassation\") ? \"cassation\" : actions.some(a=>a.level===\"appeal\") ? \"appeal\" : statedLevel || \"unknown\";\n",
++          "after": "      }\n    }\n  }\n  if(forDraft&&!actions.length&&!explicitRole&&!currentClauses.some(({s})=>!/(?:للاستشهاد|استشهد|استند الي حكم|حكم استرشادي)/u.test(s)&&/تمييز|المحكمه الدستوريه/u.test(s))) {\n    const review=firstInstanceReview(currentClauses);\n    if(review){actions.push({level:\"appeal\",...review,intended:true});addEvidence(review.raw);}\n  }\n  if (explicitRole.includes(\"مستأنف\")) statedLevel=\"appeal\";\n  if (/طاعن|مطعون/.test(explicitRole)) statedLevel=\"cassation\";\n  const level = actions.some(a=>a.level===\"cassation\") ? \"cassation\" : actions.some(a=>a.level===\"appeal\") ? \"appeal\" : statedLevel || \"unknown\";\n",
 +          "count": 1
 +        },
 +        {
@@ -351,10 +351,10 @@ index 0000000..eb34bac
 +- Publish native source/version, verify terminal deployment, and record precisely what was and was not exercised.
 diff --git a/tests/court-inference.test.mjs b/tests/court-inference.test.mjs
 new file mode 100644
-index 0000000..fd8f911
+index 0000000..c4ba709
 --- /dev/null
 +++ b/tests/court-inference.test.mjs
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,70 @@
 +import test from 'node:test';
 +import assert from 'node:assert/strict';
 +import {load} from './template-harness.mjs';
@@ -384,6 +384,10 @@ index 0000000..fd8f911
 + const journey=load('../lib/memo-journey.ts').recogniseMemoProcedure(fields);
 + assert.equal(journey.fields.court,'محكمة الاستئناف');assert.equal(journey.fields.partyRole,'مستأنف');
 +});
++test('citing cassation precedent does not change the current intended appeal',()=>{
++ const r=load('../lib/memo-preparation.ts').prepareMemoDraft({...base,facts:base.facts+' أصدرت المحكمة الكلية حكمها برفض هذه الدعوى.\nأستند إلى حكم تمييز للاستشهاد بالمبدأ القانوني.',requests:'أطلب إلغاء الحكم والقضاء برد القرض.'});
++ assert.equal(r.input.court,'محكمة الاستئناف');assert.equal(r.legalRoute.status,'ready');
++});
 +test('judgment extracted from attached text is not lost by inference',()=>{
 + const r=load('../lib/memo-preparation.ts').prepareMemoDraft({...base,documentContext:'صدر حكم المحكمة الكلية برفض هذه الدعوى.',requests:'أطلب تعديل الحكم والقضاء لي برد المبلغ.'});
 + assert.equal(r.input.court,'محكمة الاستئناف');assert.equal(r.input.partyRole,'مستأنف');
@@ -412,6 +416,7 @@ index 0000000..fd8f911
 + ['quoted demand',base.facts+' أصدرت المحكمة الكلية حكمها برفض الدعوى.','قال الخصم: أطلب إلغاء الحكم. أطلب أنا الاطلاع على المستند فقط.'],
 + ['quotation',base.facts+' أصدرت المحكمة الكلية حكمها برفض الدعوى.','«أطلب إلغاء الحكم». أطلب الاطلاع على المستند فقط.'],
 + ['final judgment',base.facts+' صدر حكم بات من المحكمة الكلية في هذه القضية.','أطلب إعادة النظر في الحكم البات.'],
++ ['cassation request',base.facts+' أصدرت المحكمة الكلية حكمها برفض هذه الدعوى.','أطلب نقض الحكم بالتمييز.'],
 + ])test('does not manufacture an appeal for '+label,()=>{
 + const r=load('../lib/memo-preparation.ts').prepareMemoDraft({...base,facts,requests});
 + assert.notEqual(r.input.court,'محكمة الاستئناف');assert.notEqual(r.input.partyRole,'مستأنف');
