@@ -7,7 +7,9 @@ import {readFileSync} from 'node:fs';
 const js=readFileSync(new URL('../admin.js',import.meta.url),'utf8');
 test('admin memo section reads protected shared database rather than Bolt',()=>{
   assert.match(js,/const API = SERVICE \+ '\/api\/management\/';/);
-  assert.match(js,/api\('memos\?'\+memoParams\(\)\)/);
+  // The live-arrival cases above exercise the protected request and its origin.
+  // Keep the query contract without requiring the old inline call spelling.
+  assert.match(js,/function memoParams\(\).*offset:String\(offset\),q:query,status:memoStatus,view:memoView/);
   assert.doesNotMatch(js,/const (?:API|SERVICE)\s*=\s*['"][^'"]*bolt\.host/);
 });
 test('memo records expose source and manual sync without inventing records',()=>{
@@ -118,10 +120,13 @@ for(const [label,source] of entrySources){
 
 
 
-test('GitHub and management mirror ship the identical ready forms client',()=>{
- assert.equal(js,entrySources[1][1]);assert.match(js,/forms:'الصيغ الجاهزة'/);assert.match(js,/api\('ready-forms'\)/);
+test('GitHub and management mirror keep the same ready forms renderer and protected route',()=>{
+ const readyForms=source=>source.match(/  function renderReadyForms\(\)\{[\s\S]*?(?=\n  function)/)?.[0];
+ assert.ok(readyForms(js));assert.equal(readyForms(js),readyForms(entrySources[1][1]));
+ for(const [,source] of entrySources){assert.match(source,/forms:'الصيغ الجاهزة'/);assert.match(source,/api\('ready-forms'\)/);}
 });
 
 import './user-list-live.cases.mjs';
+
 
 

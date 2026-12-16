@@ -8,7 +8,7 @@ const documents=readFileSync(new URL('../memo-documents.js',import.meta.url),'ut
 const sample=id=>({id,client_name:'طرف اصطناعي '+id,case_number:id==='case-A'?'101/2026':'202/2026',status:'needs_review',has_output:1,input_json:JSON.stringify({facts:'مدخلات خاصة '+id}),output_text:'الوقائع\n\n'+id+' وقائع اصطناعية مستقلة\n\nالدفوع\nنص اصطناعي «اقتباس الاختبار» 42/2014\n\nالطلبات\nطلب مستقل '+id,edit:{editable:true,hash:id+'-hash',revision:2},documentClassification:{label:'مذكرة دفاع'}});
 
 function fixture(options={}){
-  const nodes=new Map(),events=new Map(),calls=[],downloads=[],blobs=[],shared=[],copied=[];
+  const nodes=new Map(),events=new Map(),calls=[],downloads=[],blobs=[],shared=[],copied=[],frames=[];
   const memos=Object.fromEntries(['case-A','case-B'].map(id=>[id,sample(id)]));
   const node=id=>{
     if(!nodes.has(id))nodes.set(id,{innerHTML:'',textContent:'',open:false,classList:{toggle(){},remove(){}},setAttribute(){},removeAttribute(){},addEventListener(name,fn){this[name]=fn;},showModal(){this.open=true;},close(){this.open=false;this.closeEvent?.();},replaceChildren(){this.innerHTML='';},querySelector(){return null;}});
@@ -16,7 +16,7 @@ function fixture(options={}){
   };
   class FileURL extends URL{static createObjectURL(blob){blobs.push(blob);return 'blob:synthetic';}static revokeObjectURL(){}}
   const context=vm.createContext({
-    document:{getElementById:node,addEventListener:(name,fn)=>events.set(name,fn),createElement:()=>({click(){downloads.push(this.download);}}),querySelectorAll:()=>[],hidden:false},
+    document:{getElementById:node,addEventListener:(name,fn)=>events.set(name,fn),createElement:tag=>tag==='iframe'?{setAttribute(){},remove(){this.removed=true;},contentDocument:{fonts:{ready:Promise.resolve()}},contentWindow:{addEventListener(name,fn){this[name]=fn;},focus(){},print(){this.printed=true;}}}:{click(){downloads.push(this.download);}},body:{append(frame){frames.push(frame);frame.onload();}},querySelectorAll:()=>[],hidden:false},
     location:{href:'https://test.invalid/admin/#memos',pathname:'/admin/'},history:{replaceState(){}},
     sessionStorage:{getItem:()=>null,removeItem(){},setItem(){}},
     URL:FileURL,URLSearchParams,AbortSignal,Blob,TextEncoder,Intl,Date,console,setTimeout(){},clearTimeout(){},setInterval(){},
@@ -31,10 +31,10 @@ function fixture(options={}){
     }
   });
   vm.runInContext(documents,context);
-  vm.runInContext(source.replace('void boot();',`manager={role:'administrator'};token='synthetic-session';section='memos';globalThis.actions={openMemo,handleMemoRowAction,memoActionControls,memoRowControls,sharePreparedMemo,editMemo,handleClick,setRole:role=>manager={role},logout:()=>{token='';manager=null;},getCurrent:()=>currentMemo};`),context);
+  vm.runInContext(source.replace('void boot();',`manager={role:'administrator'};token='synthetic-session';section='memos';globalThis.actions={openMemo,handleMemoRowAction,memoActionControls,memoRowControls,memoSavedPaper,sharePreparedMemo,editMemo,handleClick,setRole:role=>manager={role},logout:()=>{token='';manager=null;},getCurrent:()=>currentMemo};`),context);
   const button=(id,action)=>({dataset:{memoRowId:id,memoRowAction:action}});
   const form=(id,text)=>({dataset:{form:'memo-revision',memoId:id,memoHash:id+'-hash',memoRevision:'2'},values:{text},matches:()=>true,querySelector:()=>({disabled:false})});
-  return {api:context.actions,context,memos,node,calls,downloads,blobs,shared,copied,
+  return {api:context.actions,context,memos,node,calls,downloads,blobs,shared,copied,frames,
     action:(id,action)=>context.actions.handleMemoRowAction(button(id,action)),
     submit:(id,text)=>events.get('submit')({target:form(id,text),preventDefault(){}})};
 }
@@ -114,6 +114,21 @@ test('share is prepared separately, contains selected text only and supports can
 test('generated documents are mirrored and both entrypoints load exports before the admin',()=>{
   assert.equal(documents,readFileSync(new URL('../../sabeq-legal/research-source/public/management/memo-documents.js',import.meta.url),'utf8'));
   for(const path of ['../index.html','../../sabeq-legal/research-source/public/management/index.html']){
-    const html=readFileSync(new URL(path,import.meta.url),'utf8');assert.ok(html.indexOf('./memo-documents.js')<html.indexOf('./admin.js'));assert.match(html,/admin.js\?v=20261213-actions2/);
+    const html=readFileSync(new URL(path,import.meta.url),'utf8');assert.ok(html.indexOf('./memo-documents.js')<html.indexOf('./admin.js'));assert.match(html,/admin.js\?v=20261216-court-output1/);assert.match(html,/memo-paper.css\?v=20261216-court-output1/);
   }
 });
+test('full saved paper has direct record-bound PDF and Word controls, without input data',()=>{
+  const f=fixture(),html=f.api.memoSavedPaper(f.memos['case-A']);
+  assert.match(html,/تحميل PDF/);assert.match(html,/تحميل Word/);assert.match(html,/data-memo-row-id="case-A"/);
+  assert.match(html,/class="memo-paper"/);assert.doesNotMatch(html,/case-B|مدخلات خاصة|synthetic-session/);
+  f.api.setRole('reviewer');assert.doesNotMatch(f.api.memoSavedPaper(f.memos['case-A']),/data-memo-row-action=/);
+  assert.doesNotMatch(f.api.memoSavedPaper({...f.memos['case-A'],output_text:'',has_output:0}),/تحميل PDF|memo-paper/);
+});
+
+test('PDF print frame survives until afterprint, keeping the selected complete paper',async()=>{
+  const f=fixture();await f.action('case-A','print');
+  const frame=f.frames[0];assert.ok(frame.contentWindow.printed);assert.ok(!frame.removed);
+  assert.match(frame.srcdoc,/case-A وقائع اصطناعية مستقلة/);assert.doesNotMatch(frame.srcdoc,/case-B|مدخلات خاصة/);
+  frame.contentWindow.afterprint();assert.equal(frame.removed,true);
+});
+

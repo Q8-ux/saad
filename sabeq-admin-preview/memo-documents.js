@@ -14,7 +14,7 @@
                                   
   
                                                                                                                                                    
-                                                                                       
+                                                                                                 
                                                                                                                                                                         
                                                                                                                                                                                                
                                             
@@ -223,31 +223,35 @@ function zip(files                           ) {
 }
 const e=escapeDocument;
 const xml=(body       )=>`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>${body}`;
-function paragraph(block              ,compact=false) {
+function paragraph(block              ,compact=false,fullCourtCopy=false) {
   const heading=block.style==="heading"||block.style==="title";
-  const size=compact ? (heading?24:22) : block.style==="title"?40:heading?32:block.style==="note"?22:28;
-  return `<w:p><w:pPr><w:bidi/><w:jc w:val="start"/><w:spacing w:after="${compact?60:100}" w:line="${compact?260:310}" w:lineRule="auto"/>${heading?"<w:keepNext/>":""}</w:pPr><w:r><w:rPr><w:rFonts w:ascii="Al-Mohanad" w:hAnsi="Al-Mohanad" w:cs="Al-Mohanad"/><w:rtl/><w:lang w:val="ar-KW" w:bidi="ar-KW"/><w:sz w:val="${size}"/><w:szCs w:val="${size}"/>${heading?'<w:b/><w:bCs/><w:u w:val="single"/>':""}</w:rPr>${block.text.split("\n").map((s,i)=>`${i?"<w:br/>":""}<w:t xml:space="preserve">${e(s)}</w:t>`).join("")}</w:r></w:p>`;
+  const size=compact ? (heading?24:22) : block.style==="title"?(fullCourtCopy?44:40):heading?(fullCourtCopy?34:32):block.style==="note"?22:28;
+  const font=fullCourtCopy?'Amiri':'Al-Mohanad';
+  return `<w:p><w:pPr><w:bidi/><w:jc w:val="start"/><w:spacing w:after="${fullCourtCopy?200:compact?60:100}" w:line="${fullCourtCopy?372:compact?260:310}" w:lineRule="auto"/>${heading?"<w:keepNext/>":""}${fullCourtCopy&&block.style==='quote'?'<w:pBdr><w:right w:val="single" w:sz="8" w:space="6" w:color="52676D"/></w:pBdr>':''}</w:pPr><w:r><w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}" w:cs="${font}"/><w:rtl/><w:lang w:val="ar-KW" w:bidi="ar-KW"/><w:sz w:val="${size}"/><w:szCs w:val="${size}"/>${heading?'<w:b/><w:bCs/>'+(fullCourtCopy?'':'<w:u w:val="single"/>'):""}</w:rPr>${block.text.split("\n").map((s,i)=>`${i?"<w:br/>":""}<w:t xml:space="preserve">${e(s)}</w:t>`).join("")}</w:r></w:p>`;
 }
 const pageBreak = () => `<w:p><w:pPr><w:pageBreakBefore/></w:pPr></w:p>`;
 function table(main       ,side       ,width       ,sidebar=false) { const sw=Math.round(width*pleadingLayout.sidebarPercent/100),mw=width-sw;return `<w:tbl><w:tblPr><w:bidiVisual/><w:tblW w:w="${width}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="80" w:type="dxa"/><w:left w:w="100" w:type="dxa"/><w:bottom w:w="80" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="${mw}"/><w:gridCol w:w="${sw}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="${mw}" w:type="dxa"/><w:vAlign w:val="top"/></w:tcPr>${main}</w:tc><w:tc><w:tcPr><w:tcW w:w="${sw}" w:type="dxa"/>${sidebar?'<w:tcBorders><w:left w:val="single" w:sz="6" w:color="222222"/></w:tcBorders>':""}<w:vAlign w:val="top"/></w:tcPr>${side}</w:tc></w:tr></w:tbl>`; }
-function exportPleadingDocx(doc                 )            {
-  doc={...doc,pages:presentationPleadingPages(doc.pages)};
+function exportPleadingDocx(doc                 ,options                         ={})            {
+  const full=options.fullCourtCopy===true,p=(b              ,compact=false)=>paragraph(b,compact,full);
+  doc={...doc,pages:full?doc.pages:presentationPleadingPages(doc.pages)};
   const files                           =[];const relationships         =[];
-  const width=doc.paper==="Letter"?12240:11906,height=doc.paper==="Letter"?15840:16838,margins=pleadingLayout.firstMarginsTwips,contentWidth=width-margins.left-margins.right;
+  const width=doc.paper==="Letter"?12240:11906,height=doc.paper==="Letter"?15840:16838,margins=full?{top:980,right:920,bottom:980,left:920}:pleadingLayout.firstMarginsTwips,contentWidth=width-margins.left-margins.right;
   const borders=doc.border?'<w:pgBorders w:offsetFrom="page">'+["top","left","bottom","right"].map(edge=>`<w:${edge} w:val="double" w:sz="6" w:space="16" w:color="000000"/>`).join("")+'</w:pgBorders>':"";
   const section=(first        )=>`<w:sectPr><w:type w:val="nextPage"/><w:pgSz w:w="${width}" w:h="${height}"/><w:pgMar w:top="${first?margins.top:0}" w:right="${first?margins.right:0}" w:bottom="${first?margins.bottom:0}" w:left="${first?margins.left:0}" w:header="0" w:footer="0"/>${first?borders:""}<w:bidi/></w:sectPr>`;
   let body="";
   doc.pages.forEach((page,i)=>{
-    if (i === 1) body+=`<w:p><w:pPr>${section(true)}</w:pPr></w:p>`;
+    if(full&&i>0)body+=pageBreak();
+    else if (i === 1) body+=`<w:p><w:pPr>${section(true)}</w:pPr></w:p>`;
     else if (i > 1) body+=pageBreak();
-    if(page.title) body+=paragraph({text:page.title,style:"title"});
-    const blocks=page.blocks.map(b=>paragraph(b)).join("");body+=i === 0 && page.sidebar?table(blocks,page.sidebar.map(b=>paragraph(b,true)).join(""),contentWidth,true):blocks;body+=(page.after||[]).map(b=>paragraph(b)).join("");
+    if(page.title) body+=p({text:page.title,style:"title"});
+    const blocks=page.blocks.map(b=>p(b)).join("");body+=i === 0 && page.sidebar?table(blocks,page.sidebar.map(b=>p(b,true)).join(""),contentWidth,true):blocks;body+=(page.after||[]).map(b=>p(b)).join("");
   });
-  body+=section(doc.pages.length === 1);
+  body+=section(full||doc.pages.length === 1);
   // Logical start is the physical right edge for RTL paragraphs; legacy right
   // justification can be mirrored by Word-compatible readers. Defaults also
   // keep Arabic direction and language when the exported file is edited.
-  const defaultRun='<w:rFonts w:ascii="Al-Mohanad" w:hAnsi="Al-Mohanad" w:cs="Al-Mohanad"/><w:rtl/><w:lang w:val="ar-KW" w:bidi="ar-KW"/>';
+  const font=full?'Amiri':'Al-Mohanad';
+  const defaultRun=`<w:rFonts w:ascii="${font}" w:hAnsi="${font}" w:cs="${font}"/><w:rtl/><w:lang w:val="ar-KW" w:bidi="ar-KW"/>`;
   files.push(["word/styles.xml",utf8.encode(xml(`<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr>${defaultRun}</w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:bidi/><w:jc w:val="start"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/><w:pPr><w:bidi/><w:jc w:val="start"/></w:pPr><w:rPr>${defaultRun}</w:rPr></w:style></w:styles>`))]);
   files.push(["word/settings.xml",utf8.encode(xml('<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:themeFontLang w:val="ar-KW" w:bidi="ar-KW"/></w:settings>'))]);
   relationships.push('<Relationship Id="styles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>','<Relationship Id="settings" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>');
@@ -258,14 +262,31 @@ function exportPleadingDocx(doc                 )            {
   return zip(files);
 }
 
-
+// Presentation only: never invent service, parties, grounds or relief.
 function savedDocument(text) {
-  return {title:'مذكرة قانونية',paper:'A4',border:false,pages:[{blocks:[{text}]}]};
+  const source=stripPleadingResearchAnnotations(String(text)).replace(/\r\n?/g,'\n');
+  const titlePattern=/^(?:صحيفة|مذكرة|لائحة)(?:\s|$)/u;
+  const headingPattern=/^(?:(?:أول[ًااً]*|ثاني[ًااً]*|ثالث[ًااً]*|رابع[ًااً]*|خامس[ًااً]*|سادس[ًااً]*)\s*[:：]|(?:الوجه|الدفع|السبب)\s|وأعلنته بالآتي$|بناء[ً]*\s*عليه$|(?:الوقائع|الأسانيد القانونية|الطلبات)$)/u;
+  let title='مذكرة قانونية';
+  const pages=source.split('\f').filter(part=>part.trim()).map((part,index)=>{
+    const paragraphs=part.split(/\n[ \t]*\n/u).filter(p=>p.trim());
+    let pageTitle;
+    if(index===0 && paragraphs[0]?.length<=120 && !paragraphs[0].includes('\n') && titlePattern.test(paragraphs[0]))title=pageTitle=paragraphs.shift();
+    return {...(pageTitle?{title:pageTitle}:{}),blocks:paragraphs.map(text=>({text,...(!text.includes('\n')&&text.length<=160&&headingPattern.test(text)?{style:'heading'}:/^«[\s\S]*»$/u.test(text)?{style:'quote'}:{})}))};
+  });
+  return {title,paper:'A4',border:false,pages};
+}
+function savedPaper(text) {
+  const doc=savedDocument(text),e=escapeDocument;
+  const block=b=>{const tag=b.style==='heading'?'h2':'p';return `<${tag} dir="rtl" lang="ar" class="${b.style||'body'}">${e(b.text).replace(/\n/g,'<br>')}</${tag}>`;};
+  return `<div class="memo-paper" dir="rtl" lang="ar">${doc.pages.map((page,i)=>`<section class="page">${page.title?`<h1>${e(page.title)}</h1>`:''}${page.blocks.map(block).join('')}<footer>الصفحة ${i+1}</footer></section>`).join('')}</div>`;
 }
 globalThis.SabeqMemoDocuments={
   text:stripPleadingResearchAnnotations,
-  word:text=>exportPleadingDocx(savedDocument(text)),
-  html:(text,stylesheet)=>renderPleadingHtml(savedDocument(text)).replace(/<style>[\s\S]*?<\/style>/,'<link rel="stylesheet" href="'+escapeDocument(stylesheet)+'">')
+  model:savedDocument,
+  preview:savedPaper,
+  word:text=>exportPleadingDocx(savedDocument(text),{fullCourtCopy:true}),
+  html:(text,stylesheet)=>`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeDocument(savedDocument(text).title)}</title><link rel="stylesheet" href="${escapeDocument(stylesheet)}"></head><body>${savedPaper(text)}</body></html>`
 };
 
 })();

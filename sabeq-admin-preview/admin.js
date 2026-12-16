@@ -434,18 +434,22 @@
   }
   async function printMemoText(text){
     const frame=document.createElement('iframe');
+    let cleanupTimer;
+    const release=()=>{clearTimeout(cleanupTimer);frame.remove();};
     frame.className='memo-print-frame';frame.title='نسخة المذكرة للطباعة';
     frame.setAttribute('sandbox','allow-same-origin allow-modals');
     try{
       await new Promise((resolve,reject)=>{
         frame.onload=resolve;frame.onerror=()=>reject(Error('تعذر تجهيز المذكرة للطباعة.'));
-        frame.srcdoc=SabeqMemoDocuments.html(text,new URL('./memo-print.css',location.href).href);
+        frame.srcdoc=SabeqMemoDocuments.html(text,new URL('./memo-print.css?v=20261216-court-output1',location.href).href);
         document.body.append(frame);
       });
       await frame.contentDocument.fonts.ready;
+      frame.contentWindow.addEventListener('afterprint',release,{once:true});
+      cleanupTimer=setTimeout(release,300000);
       frame.contentWindow.focus();frame.contentWindow.print();
       toast('اختر حفظ بتنسيق PDF من نافذة الطباعة.');
-    }finally{frame.remove();}
+    }catch(error){release();throw error;}
   }
   function showMemoShare(memo,text){
     const share={id:memo.id,title:memo.documentClassification?.label||'مذكرة قانونية',text:'مسودة للمراجعة القانونية\n\n'+text};
@@ -516,9 +520,16 @@
     if(!questions.length)return '';
     return `<section class="record-section memo-office-needs" aria-label="استكمال بيانات القضية"><h3>مطلوب استكماله من المكتب</h3><p>الطلب محفوظ. تُراجع النواقص داخل اللوحة دون مطالبة الزائر بإعادة إدخال القضية.</p><ol>${questions.map(item=>`<li>${esc(item.question)}</li>`).join('')}</ol>${manager?.role==='administrator'&&/^[A-Za-z0-9_-]+$/.test(memo.id)&&memo.status!=='running'?'<button type="button" class="primary" data-memo-generate="true">استكمال بيانات هذه القضية</button>':''}</section>`;
   }
+  function memoSavedPaper(memo) {
+    if(!memoHasOutput(memo))return '<p>لم ينتج هذا الطلب مذكرة محفوظة بعد.</p>';
+    const text=editableMemoText(memo.output_text);
+    const controls=canReviewMemos()&&memo.status!=='running'?`<div class="memo-document-downloads" role="group" aria-label="تحميل هذه المذكرة"><button type="button" class="primary" data-memo-row-id="${esc(memo.id)}" data-memo-row-action="print">تحميل PDF</button><button type="button" class="secondary" data-memo-row-id="${esc(memo.id)}" data-memo-row-action="word">تحميل Word</button><small>PDF من نافذة الطباعة: اختر «حفظ بتنسيق PDF».</small></div>`:'';
+    const paper=globalThis.SabeqMemoDocuments?.preview?SabeqMemoDocuments.preview(text):`<article class="record-document record-prose" dir="rtl" lang="ar">${memoContent(memo.output_text)}</article>`;
+    return controls+memoOCRNotice(memo.output_text)+paper;
+  }
   function memoRecord(memo) {
     const actions = `${memoRevisionControls(memo)}${canReviewMemos()?'<div class="actions"><button type="button" data-memo-file="true">تنزيل ملف الطلب والردود</button></div>':''}${manager?.role==='administrator'&&/^[A-Za-z0-9_-]+$/.test(memo.id)&&memo.status!=='running'?'<div class="actions"><button data-memo-generate="true">مراجعة البيانات وتوليد نسخة مستقلة</button></div>':''}`;
-    return `<header class="record-heading"><h2 id="memo-detail-title" class="detail-title">${esc(memo.client_name || 'طلب مذكرة')}</h2><p class="detail-meta">آخر تعديل: ${date(memo.updated_at||memo.created_at)} · تاريخ الإنشاء: ${date(memo.created_at)}${memo.case_type?` · ${esc(memo.case_type)}`:''}</p><p class="detail-meta">صيغة المستند: ${memoDocumentLabel(memo)}</p>${memoStatusBadge(memo)}${actions?`<details class="memo-actions"><summary>إجراءات المذكرة</summary><div class="memo-actions-body">${actions}</div></details>`:''}</header><div class="record-scroll" tabindex="0" role="region" aria-label="تفاصيل الطلب والمذكرة">${memoFailureNotice(memo)}${memoOfficeNeeds(memo)}${memoContactDetails(memo)}<section class="record-section" aria-labelledby="record-input-title"><h3 id="record-input-title">بيانات الطلب</h3>${requestDetails(memo.input_json)}</section><section class="record-section" aria-labelledby="record-output-title"><h3 id="record-output-title">المذكرة المحفوظة</h3><article class="record-document record-prose" dir="rtl" lang="ar">${memoOCRNotice(memo.output_text)}${memoContent(memo.output_text)}</article></section>${memoCheckpointNotice(memo)}${memoProjectHistory(memo)}</div>`;
+    return `<header class="record-heading"><h2 id="memo-detail-title" class="detail-title">${esc(memo.client_name || 'طلب مذكرة')}</h2><p class="detail-meta">آخر تعديل: ${date(memo.updated_at||memo.created_at)} · تاريخ الإنشاء: ${date(memo.created_at)}${memo.case_type?` · ${esc(memo.case_type)}`:''}</p><p class="detail-meta">صيغة المستند: ${memoDocumentLabel(memo)}</p>${memoStatusBadge(memo)}${actions?`<details class="memo-actions"><summary>إجراءات المذكرة</summary><div class="memo-actions-body">${actions}</div></details>`:''}</header><div class="record-scroll" tabindex="0" role="region" aria-label="تفاصيل الطلب والمذكرة"><section class="record-section" aria-labelledby="record-output-title"><h3 id="record-output-title">المذكرة المحفوظة</h3>${memoSavedPaper(memo)}</section>${memoFailureNotice(memo)}${memoOfficeNeeds(memo)}${memoContactDetails(memo)}<section class="record-section" aria-labelledby="record-input-title"><h3 id="record-input-title">بيانات الطلب</h3>${requestDetails(memo.input_json)}</section>${memoCheckpointNotice(memo)}${memoProjectHistory(memo)}</div>`;
   }
   async function openMemoGeneration(id, documentKind) {
     if(manager?.role!=='administrator')throw Error('التوليد متاح للمسؤول فقط.');
@@ -725,4 +736,5 @@
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)return refreshLive();});
   void boot();
 })();
+
 
