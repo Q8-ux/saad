@@ -127,6 +127,60 @@ index 39e1011..d457668 100644
        setAnalysisNotice(interfaceError(error, language, t.error));
      }
    }
+diff --git a/lib/case-reasoning.ts b/lib/case-reasoning.ts
+index c2a14ef..df8dce5 100644
+--- a/lib/case-reasoning.ts
++++ b/lib/case-reasoning.ts
+@@ -3,9 +3,10 @@ import {reviewLegalCitations} from "./legal-citation-review";
+ import type { PleadingContent, PleadingInput } from "./pleading-document";
+ import type { LegalEvidence } from "./legal-search";
+ import {hasReviewedJudgment} from './judgment-evidence';
+-import {formalCriminalDefenseInstructions} from "./legal-language";
++import {formalCriminalDefenseInstructions,isOptionalCaseNumberRequirement,optionalCaseNumberInstructions} from "./legal-language";
+ 
+ export const caseReasoningInstructions = `قواعد تحليل القضية لجميع أنواع النزاع:
++${optionalCaseNumberInstructions}
+ ثبّت اسم الموكل وصفته وخصمه وصفة كل طرف والمرحلة ومن يطلب إلزام من. ميّز الادعاء عن الإقرار وعن الواقعة المدعومة بمستند؛ وصف المستخدم لمستند لا يثبت محتواه. لا تعكس المدعي والمدعى عليه ولا تفترض مسؤولية من مجرد صفته أو ملكيته.
+ لكل مسألة: واقعة محددة من المدخلات، المستند المؤيد وحالة توفره، القاعدة من مصدر مسترجع، تطبيقها وشروطها والفروق، أقوى اعتراض الخصم وكيفية الرد، والنتيجة والطلب الأصلي أو الاحتياطي. لا تقترح طلباً مضراً أو تغييراً لطلب المستخدم دون عرضه للمراجعة خارج المتن.
+ قوة الدفع في تفسير أثر الواقعة والدليل والرد على الاعتراض، لا في عدد الصفحات أو كثرة الاقتباسات. اكتب لكل مسألة مؤثرة عنواناً مرقماً خاصاً بالقضية، ثم تطبيقاً يذكر عبارة قصيرة حرفية من واقعتها المعتمدة، ثم أقوى اعتراض مؤثر والرد المفصل عليه في الفقرة نفسها أو تالية. لا تستبدل ذلك بعبارات مثل «يتمسك بكافة الدفوع» أو تكرر دفاعاً واحداً بعناوين مختلفة. الاعتراض المحتمل يصاغ بصيغة احتمالية ولا ينسب إلى الخصم كقول واقع دون أن يرد في المدخلات.
+@@ -157,6 +158,9 @@ export function parseCasePlan(raw:string,input:PleadingInput,evidence:LegalEvide
+     if(!/^م[1-9]\d*$/.test(m.sourceMarker)||seen.has(m.sourceMarker)||!Number.isInteger(m.issueIndex)||!issue||!source||!hasReviewedJudgment(source)||!issue.sourceMarkers.includes(m.sourceMarker)||!['analogous','distinguished','insufficient'].includes(m.treatment)||typeof m.factQuote!=='string'||normalized(m.factQuote)!==normalized(issue.factQuote)||typeof m.reason!=='string'||m.reason.trim().length<20||typeof m.differences!=='string'||m.differences.trim().length<10)throw Error('unknown plan source');
+     seen.add(m.sourceMarker);
+   }
++  p.missingFacts=p.missingFacts.filter(value=>!isOptionalCaseNumberRequirement(value));
++  p.researchGaps=p.researchGaps.filter(value=>!isOptionalCaseNumberRequirement(value));
++  p.issues=p.issues.map(issue=>isOptionalCaseNumberRequirement(issue.missing)?{...issue,missing:""}:issue);
+   return p;
+ }
+ export function applyCheckedJudgmentMatches(evidence:LegalEvidence[],plan:CasePlan){return evidence.map((source,index)=>{
+diff --git a/lib/legal-language.ts b/lib/legal-language.ts
+index c072d75..6710083 100644
+--- a/lib/legal-language.ts
++++ b/lib/legal-language.ts
+@@ -14,6 +14,23 @@ function normalized(value: string) {
+   return value.normalize("NFKC").toLowerCase().replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/[\u064b-\u065f\u0670]/g, "");
+ }
+ 
++export const optionalCaseNumberInstructions = "رقم القضية الحالية حقل شكلي اختياري في جميع المسودات، بما فيها الدفاع والطعن والتنفيذ. غيابه لا يوقف التحليل أو الصياغة أو المراجعة، ولا يعد وحده missingFacts أو missing أو researchGaps أو سؤالاً إلزامياً. استخرج الرقم إن ورد صراحة واتركه فارغاً إن غاب؛ لا تختلقه ولا تنقل رقم الحكم أو رقم سابقة مكانه. لا تكتب سطراً برقم وهمي في الصحيفة. هذا لا يلغي التحقق من تعارض أرقام مذكورة أو هوية القضية أو الحكم المطعون فيه أو الدفوع والمصادر والطلبات.";
++
++/** Only a requirement about an absent current case number is optional.
++ * A closed vocabulary deliberately retains mixed gaps, actual identifiers,
++ * judgment details and identity/source conflicts for their existing checks. */
++export function isOptionalCaseNumberRequirement(value: string) {
++  const text = normalized(value).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
++  if (!text || /\p{N}/u.test(text)) return false;
++  const label = /رقم\s+(?:القضيه|الدعوي|الاستيناف|الاستئناف)|\b(?:case\s+(?:number|no)|appeal\s+(?:number|no)|casenumber)\b|مقدمے\s+(?:کا\s+|کے\s+کاغذات\s+پر\s+)?نمبر/u;
++  if (!label.test(text)) return false;
++  const remaining = text.replace(label, " ").trim();
++  const words = new Set(("غير مذكور مذكوره معلوم معروف محدد متوفر متاح وارد مرفق حاليا لم يذكر لم يرد لا اعرف اعلم اتذكر ناقص نقص نواقص عدم توافر توفر غياب استكمال استكمل لاستكمال يلزم مطلوب المطلوب يرجى يرجي برجاء تقديم توفير تزويد ادخال ادخل اذكر بيان ما هو كما مكتوب في اوراقها الاوراق الحالي الحاليه للقضيه الخاص بها ان كانت مقيده بعد فقط وحده التوليد المسوده " +
++    "missing unknown unavailable unspecified absent not provided stated mentioned supplied known available what is was has been the current please provide enter specify supply required needed to complete draft memorandum only " +
++    "معلوم نہیں نامعلوم درج دستیاب فراہم کریں کیا لکھا ہے موجود ضروری").split(/\s+/u));
++  return !remaining || remaining.split(/\s+/u).every(word => words.has(word));
++}
++
+ export function isLegalResearchRequirement(value: string) {
+   const text = normalized(value);
+   // An actual judgment in this case is evidence of procedure, not precedent.
 diff --git a/lib/management-memo-generation.ts b/lib/management-memo-generation.ts
 index 671065c..d6ac5d3 100644
 --- a/lib/management-memo-generation.ts
@@ -259,6 +313,34 @@ index 0000000..f8b7928
 +  }
 +  return { ...prepared, extraction: { attempts, unavailable } };
 +}
+diff --git a/lib/memo-handoff.ts b/lib/memo-handoff.ts
+index c91db9a..4d0c415 100644
+--- a/lib/memo-handoff.ts
++++ b/lib/memo-handoff.ts
+@@ -1,5 +1,6 @@
+ import { resolveLegalDraftingRoute, legalRouteQuestion } from "./legal-drafting-routes";
+ import { conversationDocumentType, isDocumentType, type DocumentType } from "./document-classification";
++import { isOptionalCaseNumberRequirement } from "./legal-language";
+ export const memoApprovalNotice = {
+   ar: "هذه المذكرة مسودة غير معتمدة، ولا تُعد معتمدة أو صالحة للتقديم إلى المحكمة إلا بعد مراجعتها ومصادقة مجموعة سابق القانونية عليها.",
+   en: "This memorandum is an unapproved draft. It is not approved or ready for court submission until Sabeq Legal Group has reviewed and ratified it.",
+@@ -73,7 +74,6 @@ export function memoIntakeGaps(state: IntakeForMemo, language = "ar"): MemoGap[]
+   if (!knownValue(data.caseType || state.caseType)) add("matter.relationship", "ما علاقتك بالطرف الآخر وما سبب الخلاف بينكما؟", "What is your relationship to the other party and what caused the dispute?", "دوسرے فریق سے آپ کا تعلق اور اختلاف کی وجہ کیا ہے؟");
+   if (!knownValue(data.court || state.court)) add("jurisdiction.facts", track === "initial" ? "أين حدثت الواقعة أو نُفذ الاتفاق؟" : "ما اسم الجهة المكتوب على آخر ورقة وصلتك عن هذه القضية؟", track === "initial" ? "Where did the event or agreement take place?" : "What authority is named on the latest document you received about this case?", "واقعہ کہاں ہوا یا آخری کاغذ پر کس ادارے کا نام ہے؟");
+   const filed = ["pending", "challenge", "enforcement"].includes(track);
+-  if (filed && !knownValue(data.caseNumber)) add("procedure.case_number", "ما رقم القضية كما هو مكتوب في أوراقها؟", "What case number is printed on the case documents?", "مقدمے کے کاغذات پر نمبر کیا لکھا ہے؟");
+   if (filed && !knownValue(state.courtCircuit || data.courtCircuit)) add("procedure.circuit", "ما اسم الدائرة المكتوب على آخر ورقة في القضية؟", "What chamber is printed on the latest case document?", "آخری عدالتی کاغذ پر کس چیمبر کا نام ہے؟");
+   const challenging = /مستأنف|مستأنفة|طاعن|طاعنة/.test(role) && !/ضده|ضدها/.test(role);
+   const claim = /^(?:ال)?مدع(?:ٍ|ي|ية)?$/.test(role);
+@@ -93,7 +93,7 @@ export function memoIntakeGaps(state: IntakeForMemo, language = "ar"): MemoGap[]
+     for (const [field, ar, en, ur] of fields) if (!knownValue(data[field])) add(`memo.${field}`, ar, en, ur);
+   }
+   if (!(state.importantDates || []).some(item => knownValue(item.date)) && !knownValue(data.judgmentDate)) add("dates.event", "متى حدثت الواقعة الأساسية التي سببت الخلاف؟", "When did the main event causing the dispute happen?", "اختلاف کا سبب بننے والا واقعہ کب ہوا؟");
+-  for (const [prefix, values] of [["missing", state.missingInformation], ["jurisdiction", state.jurisdictionMissing], ["document", state.documentsNeeded]] as const) for (const [index, value] of (values || []).entries()) if (value.trim()) add(`${prefix}.${index}`, `ما التفاصيل المتاحة لديك بشأن: ${value.replace(/[؟?]+$/g, "")}؟`, `What details do you have about: ${value.replace(/[؟?]+$/g, "")}?`, `اس بارے میں کیا تفصیل ہے: ${value.replace(/[؟?]+$/g, "")}؟`);
++  for (const [prefix, values] of [["missing", state.missingInformation], ["jurisdiction", state.jurisdictionMissing], ["document", state.documentsNeeded]] as const) for (const [index, value] of (values || []).entries()) if (value.trim() && !isOptionalCaseNumberRequirement(value)) add(`${prefix}.${index}`, `ما التفاصيل المتاحة لديك بشأن: ${value.replace(/[؟?]+$/g, "")}؟`, `What details do you have about: ${value.replace(/[؟?]+$/g, "")}?`, `اس بارے میں کیا تفصیل ہے: ${value.replace(/[؟?]+$/g, "")}؟`);
+   return gaps;
+ }
+ // Conversation essentials differ from fields required on the final court form.
 diff --git a/lib/memo-input.ts b/lib/memo-input.ts
 index 2e80425..ebf60e7 100644
 --- a/lib/memo-input.ts
@@ -281,6 +363,19 @@ index 2e80425..ebf60e7 100644
 -    return { caseType, clientName, court, courtCircuit, caseNumber, otherParty, partyRole, allParties, facts, requests, legalIssues, caseStory, conversationTranscript, conversationSummary, assistantResearch, extraFields, documentKind, caseStage, legalRoute, preparationNotes: preparation?.notes || [] };
 +    return { caseType, clientName, court, courtCircuit, caseNumber, otherParty, partyRole, allParties, facts, requests, legalIssues, caseStory, documentContext, assistantSourceIds, conversationTranscript, conversationSummary, assistantResearch, extraFields, documentKind, caseStage, legalRoute, preparationNotes: preparation?.notes || [] };
  }
+diff --git a/lib/memo-office-intake.ts b/lib/memo-office-intake.ts
+index 3ffdd79..c1232cf 100644
+--- a/lib/memo-office-intake.ts
++++ b/lib/memo-office-intake.ts
+@@ -17,7 +17,7 @@ export function prepareOfficeIntake(raw:Record<string,unknown>) {
+   // Formal blanks belong to office tasks, never fabricated names in a heading.
+   for (const key of Object.keys(labels)) if (unavailable(input[key])) input[key]="";
+   const needs:Array<{key:string;question:string}>=[];
+-  for (const [key,label] of Object.entries(labels)) if (!(key==="caseNumber"&&input.documentKind==="claim")&&unavailable(input[key])) needs.push({key,question:`استكمل ${label} من ملف هذه القضية.`});
++  for (const [key,label] of Object.entries(labels)) if (key!=="caseNumber"&&unavailable(input[key])) needs.push({key,question:`استكمل ${label} من ملف هذه القضية.`});
+   for (const gap of prepared.routeQuestions) needs.push({key:gap.key,question:gap.question});
+   const contextReview=reviewMemoCaseContext(input);
+   for (const key of contextReview.conflictingFields) needs.push({key,question:"تحقق من ارتباط هذا الحقل بالقضية الحالية قبل استخدامه في التوليد."});
 diff --git a/lib/memo-preparation.ts b/lib/memo-preparation.ts
 index 88986e4..e5a697f 100644
 --- a/lib/memo-preparation.ts
@@ -384,33 +479,36 @@ index 8e1eab0..3a82d05 100644
    }
  }
 diff --git a/scripts/check-dashboard-quality.mjs b/scripts/check-dashboard-quality.mjs
-index 7b1eadb..90ba1f9 100644
+index 7b1eadb..f38b91b 100644
 --- a/scripts/check-dashboard-quality.mjs
 +++ b/scripts/check-dashboard-quality.mjs
-@@ -3,6 +3,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
+@@ -3,6 +3,8 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
  import path from 'node:path';
  
  export const dashboardChecks=[
++ {id:'memo-optional-case-number',files:['tests/memo-case-number-optional.test.mjs','tests/memo-optional-number-core-preserved.test.mjs']},
 + {id:'memo-intake-extraction',files:['tests/memo-intake-core-preserved.test.mjs','tests/memo-preparation.test.mjs','tests/prepare-memo-route.test.mjs','tests/management-memo-intake-recovery.test.mjs','tests/memo-document-context.test.mjs','tests/memo-submission.test.mjs']},
   {id:'memo-selected-trash',files:['tests/management-memo-trash.test.mjs','tests/memo-selected-trash-ui.test.mjs','tests/memo-row-actions.test.mjs','tests/admin-memo-link.test.mjs']},
   {id:'owner-isolated-memo-test',files:['tests/corpus-reader-runtime.test.mjs','tests/owner-memo-test.test.mjs','tests/owner-test-notice.test.mjs','tests/owner-notification-guard.test.mjs','tests/chat-memo-bridge.test.mjs']},
   {id:'court-inference',files:['tests/court-inference.test.mjs','tests/nonblocking-draft.test.mjs','tests/memo-cycle-acceptance.test.mjs']},
 diff --git a/scripts/check-memo-core-preserved.mjs b/scripts/check-memo-core-preserved.mjs
-index f49e327..1d2161a 100644
+index f49e327..f7113cb 100644
 --- a/scripts/check-memo-core-preserved.mjs
 +++ b/scripts/check-memo-core-preserved.mjs
-@@ -11,6 +11,7 @@ import {restoreOfficeCompletion} from './restore-office-completion.mjs';
+@@ -11,6 +11,8 @@ import {restoreOfficeCompletion} from './restore-office-completion.mjs';
  import {restoreCompleteCaseInput} from './restore-complete-case-input.mjs';
  import {restoreCorpusReaderRuntime} from './restore-corpus-reader-runtime.mjs';
  import {restoreMemoTrash} from './restore-memo-trash.mjs';
 +import {restoreIntakeExtraction} from './restore-intake-extraction.mjs';
++import {restoreOptionalCaseNumber} from './restore-optional-case-number.mjs';
  const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
  const digest=value=>createHash('sha256').update(value).digest('hex');
  export function instructionDigest(source){
-@@ -42,6 +43,7 @@ export function checkMemoCore(){
+@@ -42,6 +44,8 @@ export function checkMemoCore(){
    const menu=JSON.parse(readFileSync(resolve(root,'specs/125-document-request-classification/protected-intake-options.json'),'utf8'));
    const statusDelay=JSON.parse(readFileSync(resolve(root,'specs/126-memo-pipeline-recovery/protected-status-delay.json'),'utf8'));
    function originalTransport(file,source){
++    source=restoreOptionalCaseNumber(file,source);
 +    source=restoreIntakeExtraction(file,source);
      source=restoreMemoTrash(file,source);
      source=restoreCorpusReaderRuntime(file,source);
@@ -434,6 +532,26 @@ index 0000000..b214c30
 +  source=source.replace(after,before);
 + }
 + if(hash(source)!==entry.baseSha256)throw Error('Intake extraction did not restore baseline: '+file);
++ return source;
++}
+diff --git a/scripts/restore-optional-case-number.mjs b/scripts/restore-optional-case-number.mjs
+new file mode 100644
+index 0000000..1d6dd0f
+--- /dev/null
++++ b/scripts/restore-optional-case-number.mjs
+@@ -0,0 +1,14 @@
++import {readFileSync} from 'node:fs';
++import {createHash} from 'node:crypto';
++const manifest=JSON.parse(readFileSync(new URL('../specs/291-optional-case-number/protected-optional-number.json',import.meta.url),'utf8'));
++const hash=source=>createHash('sha256').update(source).digest('hex');
++export function restoreOptionalCaseNumber(file,source){
++ const entry=manifest.files[file];if(!entry)return source;
++ if(hash(source)!==entry.reviewedSha256)throw Error('Unreviewed optional case number change: '+file);
++ for(const {before,after,count} of entry.edits){
++  if(!after||source.split(after).length-1!==count)throw Error('Unexpected optional case number edit: '+file);
++  source=source.replace(after,before);
++ }
++ if(hash(source)!==entry.baseSha256)throw Error('Optional case number did not restore baseline: '+file);
 + return source;
 +}
 diff --git a/specs/289-intake-extraction-recovery/plan.md b/specs/289-intake-extraction-recovery/plan.md
@@ -642,6 +760,200 @@ index 0000000..a74c97d
 +
 +## الحدود
 +لا نموذج حي أو إعادة توليد قضية حية أو دفع أو بريد. لا اختبار جهاز/ميكروفون أو OCR مستقل لملف عميل، ولا إثبات نشر. الرقعة تصلح فقد المعطيات وإعادة الاستخراج من السياق المتاح؛ لا تدعي معرفة واقعة غير موجودة أو سلامة رصيد المزود. source helper فشل علىTLS ولم يُتجاوز التحقق ولم يُكرر عبر مسار بديل. نشر الخلفية والعميل معاً والتحقق الحي باقيان.
+diff --git a/specs/291-optional-case-number/plan.md b/specs/291-optional-case-number/plan.md
+new file mode 100644
+index 0000000..1073e4b
+--- /dev/null
++++ b/specs/291-optional-case-number/plan.md
+@@ -0,0 +1,5 @@
++# خطة إصلاح محدودة
++
++إزالة gap رقم القضية من handoff للقضايا القائمة، وتعميم إعفائه في مهام المكتب مع إبقاء تطبيع الحقول ونقلها. إضافة مصنف محافظ للمتطلب المتعلق بالرقم وحده داخل أدوات اللغة المشتركة، واستعماله لقوائم النقص وخطة المسائل فقط. لا إسقاط لتعارضات الأرقام أو المتطلبات المركبة. إلحاق سياسة الرقم الاختياري بتعليمات القضية المشتركة دون تغيير فقراتها السابقة أو المصدر أو الصلاحيات أو الدفع.
++
++حماية الفروق باستعادة عكسية محددة وبصمات، ثم اختبارات الحالة السابقة والحالية وحفظ رقعة GitHub دون ادعاء نشر.
+diff --git a/specs/291-optional-case-number/protected-optional-number.json b/specs/291-optional-case-number/protected-optional-number.json
+new file mode 100644
+index 0000000..814ce7c
+--- /dev/null
++++ b/specs/291-optional-case-number/protected-optional-number.json
+@@ -0,0 +1,65 @@
++{
++  "baseCommit": "a39dc80",
++  "scope": "Only optional current case number policy, formal absence metadata and required-gap removal; earlier instruction paragraphs and immutable manifests are retained",
++  "files": {
++    "lib/legal-language.ts": {
++      "baseSha256": "7990777773c790d3376c023ef278526f82b519f9f7105f27c97fe1bf4f9b3419",
++      "reviewedSha256": "49de90177cabd38d259e87a587d7c1adba6428a941ba62e77a08752ea9229d48",
++      "edits": [
++        {
++          "before": "  return value.normalize(\"NFKC\").toLowerCase().replace(/[أإآٱ]/g, \"ا\").replace(/ى/g, \"ي\").replace(/ة/g, \"ه\").replace(/[\\u064b-\\u065f\\u0670]/g, \"\");\n}\n\nexport function isLegalResearchRequirement(value: string) {\n  const text = normalized(value);\n  // An actual judgment in this case is evidence of procedure, not precedent.\n",
++          "after": "  return value.normalize(\"NFKC\").toLowerCase().replace(/[أإآٱ]/g, \"ا\").replace(/ى/g, \"ي\").replace(/ة/g, \"ه\").replace(/[\\u064b-\\u065f\\u0670]/g, \"\");\n}\n\nexport const optionalCaseNumberInstructions = \"رقم القضية الحالية حقل شكلي اختياري في جميع المسودات، بما فيها الدفاع والطعن والتنفيذ. غيابه لا يوقف التحليل أو الصياغة أو المراجعة، ولا يعد وحده missingFacts أو missing أو researchGaps أو سؤالاً إلزامياً. استخرج الرقم إن ورد صراحة واتركه فارغاً إن غاب؛ لا تختلقه ولا تنقل رقم الحكم أو رقم سابقة مكانه. لا تكتب سطراً برقم وهمي في الصحيفة. هذا لا يلغي التحقق من تعارض أرقام مذكورة أو هوية القضية أو الحكم المطعون فيه أو الدفوع والمصادر والطلبات.\";\n\n/** Only a requirement about an absent current case number is optional.\n * A closed vocabulary deliberately retains mixed gaps, actual identifiers,\n * judgment details and identity/source conflicts for their existing checks. */\nexport function isOptionalCaseNumberRequirement(value: string) {\n  const text = normalized(value).replace(/[^\\p{L}\\p{N}]+/gu, \" \").trim();\n  if (!text || /\\p{N}/u.test(text)) return false;\n  const label = /رقم\\s+(?:القضيه|الدعوي|الاستيناف|الاستئناف)|\\b(?:case\\s+(?:number|no)|appeal\\s+(?:number|no)|casenumber)\\b|مقدمے\\s+(?:کا\\s+|کے\\s+کاغذات\\s+پر\\s+)?نمبر/u;\n  if (!label.test(text)) return false;\n  const remaining = text.replace(label, \" \").trim();\n  const words = new Set((\"غير مذكور مذكوره معلوم معروف محدد متوفر متاح وارد مرفق حاليا لم يذكر لم يرد لا اعرف اعلم اتذكر ناقص نقص نواقص عدم توافر توفر غياب استكمال استكمل لاستكمال يلزم مطلوب المطلوب يرجى يرجي برجاء تقديم توفير تزويد ادخال ادخل اذكر بيان ما هو كما مكتوب في اوراقها الاوراق الحالي الحاليه للقضيه الخاص بها ان كانت مقيده بعد فقط وحده التوليد المسوده \" +\n    \"missing unknown unavailable unspecified absent not provided stated mentioned supplied known available what is was has been the current please provide enter specify supply required needed to complete draft memorandum only \" +\n    \"معلوم نہیں نامعلوم درج دستیاب فراہم کریں کیا لکھا ہے موجود ضروری\").split(/\\s+/u));\n  return !remaining || remaining.split(/\\s+/u).every(word => words.has(word));\n}\n\nexport function isLegalResearchRequirement(value: string) {\n  const text = normalized(value);\n  // An actual judgment in this case is evidence of procedure, not precedent.\n",
++          "count": 1
++        }
++      ]
++    },
++    "lib/case-reasoning.ts": {
++      "baseSha256": "cb8572753fbd1409eaa9f9f3cf0fb71cabd2e3adf91bc101360f9f901180ad6c",
++      "reviewedSha256": "0d196f70e39295d4895e709160809fd89f51a117ab22bc7c64ff3c05d42faf62",
++      "edits": [
++        {
++          "before": "import type { PleadingContent, PleadingInput } from \"./pleading-document\";\nimport type { LegalEvidence } from \"./legal-search\";\nimport {hasReviewedJudgment} from './judgment-evidence';\nimport {formalCriminalDefenseInstructions} from \"./legal-language\";\n\nexport const caseReasoningInstructions = `قواعد تحليل القضية لجميع أنواع النزاع:\nثبّت اسم الموكل وصفته وخصمه وصفة كل طرف والمرحلة ومن يطلب إلزام من. ميّز الادعاء عن الإقرار وعن الواقعة المدعومة بمستند؛ وصف المستخدم لمستند لا يثبت محتواه. لا تعكس المدعي والمدعى عليه ولا تفترض مسؤولية من مجرد صفته أو ملكيته.\nلكل مسألة: واقعة محددة من المدخلات، المستند المؤيد وحالة توفره، القاعدة من مصدر مسترجع، تطبيقها وشروطها والفروق، أقوى اعتراض الخصم وكيفية الرد، والنتيجة والطلب الأصلي أو الاحتياطي. لا تقترح طلباً مضراً أو تغييراً لطلب المستخدم دون عرضه للمراجعة خارج المتن.\nقوة الدفع في تفسير أثر الواقعة والدليل والرد على الاعتراض، لا في عدد الصفحات أو كثرة الاقتباسات. اكتب لكل مسألة مؤثرة عنواناً مرقماً خاصاً بالقضية، ثم تطبيقاً يذكر عبارة قصيرة حرفية من واقعتها المعتمدة، ثم أقوى اعتراض مؤثر والرد المفصل عليه في الفقرة نفسها أو تالية. لا تستبدل ذلك بعبارات مثل «يتمسك بكافة الدفوع» أو تكرر دفاعاً واحداً بعناوين مختلفة. الاعتراض المحتمل يصاغ بصيغة احتمالية ولا ينسب إلى الخصم كقول واقع دون أن يرد في المدخلات.\n",
++          "after": "import type { PleadingContent, PleadingInput } from \"./pleading-document\";\nimport type { LegalEvidence } from \"./legal-search\";\nimport {hasReviewedJudgment} from './judgment-evidence';\nimport {formalCriminalDefenseInstructions,isOptionalCaseNumberRequirement,optionalCaseNumberInstructions} from \"./legal-language\";\n\nexport const caseReasoningInstructions = `قواعد تحليل القضية لجميع أنواع النزاع:\n${optionalCaseNumberInstructions}\nثبّت اسم الموكل وصفته وخصمه وصفة كل طرف والمرحلة ومن يطلب إلزام من. ميّز الادعاء عن الإقرار وعن الواقعة المدعومة بمستند؛ وصف المستخدم لمستند لا يثبت محتواه. لا تعكس المدعي والمدعى عليه ولا تفترض مسؤولية من مجرد صفته أو ملكيته.\nلكل مسألة: واقعة محددة من المدخلات، المستند المؤيد وحالة توفره، القاعدة من مصدر مسترجع، تطبيقها وشروطها والفروق، أقوى اعتراض الخصم وكيفية الرد، والنتيجة والطلب الأصلي أو الاحتياطي. لا تقترح طلباً مضراً أو تغييراً لطلب المستخدم دون عرضه للمراجعة خارج المتن.\nقوة الدفع في تفسير أثر الواقعة والدليل والرد على الاعتراض، لا في عدد الصفحات أو كثرة الاقتباسات. اكتب لكل مسألة مؤثرة عنواناً مرقماً خاصاً بالقضية، ثم تطبيقاً يذكر عبارة قصيرة حرفية من واقعتها المعتمدة، ثم أقوى اعتراض مؤثر والرد المفصل عليه في الفقرة نفسها أو تالية. لا تستبدل ذلك بعبارات مثل «يتمسك بكافة الدفوع» أو تكرر دفاعاً واحداً بعناوين مختلفة. الاعتراض المحتمل يصاغ بصيغة احتمالية ولا ينسب إلى الخصم كقول واقع دون أن يرد في المدخلات.\n",
++          "count": 1
++        },
++        {
++          "before": "    if(!/^م[1-9]\\d*$/.test(m.sourceMarker)||seen.has(m.sourceMarker)||!Number.isInteger(m.issueIndex)||!issue||!source||!hasReviewedJudgment(source)||!issue.sourceMarkers.includes(m.sourceMarker)||!['analogous','distinguished','insufficient'].includes(m.treatment)||typeof m.factQuote!=='string'||normalized(m.factQuote)!==normalized(issue.factQuote)||typeof m.reason!=='string'||m.reason.trim().length<20||typeof m.differences!=='string'||m.differences.trim().length<10)throw Error('unknown plan source');\n    seen.add(m.sourceMarker);\n  }\n  return p;\n}\nexport function applyCheckedJudgmentMatches(evidence:LegalEvidence[],plan:CasePlan){return evidence.map((source,index)=>{\n",
++          "after": "    if(!/^م[1-9]\\d*$/.test(m.sourceMarker)||seen.has(m.sourceMarker)||!Number.isInteger(m.issueIndex)||!issue||!source||!hasReviewedJudgment(source)||!issue.sourceMarkers.includes(m.sourceMarker)||!['analogous','distinguished','insufficient'].includes(m.treatment)||typeof m.factQuote!=='string'||normalized(m.factQuote)!==normalized(issue.factQuote)||typeof m.reason!=='string'||m.reason.trim().length<20||typeof m.differences!=='string'||m.differences.trim().length<10)throw Error('unknown plan source');\n    seen.add(m.sourceMarker);\n  }\n  p.missingFacts=p.missingFacts.filter(value=>!isOptionalCaseNumberRequirement(value));\n  p.researchGaps=p.researchGaps.filter(value=>!isOptionalCaseNumberRequirement(value));\n  p.issues=p.issues.map(issue=>isOptionalCaseNumberRequirement(issue.missing)?{...issue,missing:\"\"}:issue);\n  return p;\n}\nexport function applyCheckedJudgmentMatches(evidence:LegalEvidence[],plan:CasePlan){return evidence.map((source,index)=>{\n",
++          "count": 1
++        }
++      ]
++    },
++    "lib/memo-handoff.ts": {
++      "baseSha256": "086989e88ae919306f1df5296f9bb39608cf6736c8d85f5b4a313e9c57fcba1c",
++      "reviewedSha256": "364c472ddcc237958244be5df5664edf7f01e25fad066d4d461923bdba065ec8",
++      "edits": [
++        {
++          "before": "import { resolveLegalDraftingRoute, legalRouteQuestion } from \"./legal-drafting-routes\";\nimport { conversationDocumentType, isDocumentType, type DocumentType } from \"./document-classification\";\nexport const memoApprovalNotice = {\n  ar: \"هذه المذكرة مسودة غير معتمدة، ولا تُعد معتمدة أو صالحة للتقديم إلى المحكمة إلا بعد مراجعتها ومصادقة مجموعة سابق القانونية عليها.\",\n  en: \"This memorandum is an unapproved draft. It is not approved or ready for court submission until Sabeq Legal Group has reviewed and ratified it.\",\n",
++          "after": "import { resolveLegalDraftingRoute, legalRouteQuestion } from \"./legal-drafting-routes\";\nimport { conversationDocumentType, isDocumentType, type DocumentType } from \"./document-classification\";\nimport { isOptionalCaseNumberRequirement } from \"./legal-language\";\nexport const memoApprovalNotice = {\n  ar: \"هذه المذكرة مسودة غير معتمدة، ولا تُعد معتمدة أو صالحة للتقديم إلى المحكمة إلا بعد مراجعتها ومصادقة مجموعة سابق القانونية عليها.\",\n  en: \"This memorandum is an unapproved draft. It is not approved or ready for court submission until Sabeq Legal Group has reviewed and ratified it.\",\n",
++          "count": 1
++        },
++        {
++          "before": "  if (!knownValue(data.caseType || state.caseType)) add(\"matter.relationship\", \"ما علاقتك بالطرف الآخر وما سبب الخلاف بينكما؟\", \"What is your relationship to the other party and what caused the dispute?\", \"دوسرے فریق سے آپ کا تعلق اور اختلاف کی وجہ کیا ہے؟\");\n  if (!knownValue(data.court || state.court)) add(\"jurisdiction.facts\", track === \"initial\" ? \"أين حدثت الواقعة أو نُفذ الاتفاق؟\" : \"ما اسم الجهة المكتوب على آخر ورقة وصلتك عن هذه القضية؟\", track === \"initial\" ? \"Where did the event or agreement take place?\" : \"What authority is named on the latest document you received about this case?\", \"واقعہ کہاں ہوا یا آخری کاغذ پر کس ادارے کا نام ہے؟\");\n  const filed = [\"pending\", \"challenge\", \"enforcement\"].includes(track);\n  if (filed && !knownValue(data.caseNumber)) add(\"procedure.case_number\", \"ما رقم القضية كما هو مكتوب في أوراقها؟\", \"What case number is printed on the case documents?\", \"مقدمے کے کاغذات پر نمبر کیا لکھا ہے؟\");\n  if (filed && !knownValue(state.courtCircuit || data.courtCircuit)) add(\"procedure.circuit\", \"ما اسم الدائرة المكتوب على آخر ورقة في القضية؟\", \"What chamber is printed on the latest case document?\", \"آخری عدالتی کاغذ پر کس چیمبر کا نام ہے؟\");\n  const challenging = /مستأنف|مستأنفة|طاعن|طاعنة/.test(role) && !/ضده|ضدها/.test(role);\n  const claim = /^(?:ال)?مدع(?:ٍ|ي|ية)?$/.test(role);\n",
++          "after": "  if (!knownValue(data.caseType || state.caseType)) add(\"matter.relationship\", \"ما علاقتك بالطرف الآخر وما سبب الخلاف بينكما؟\", \"What is your relationship to the other party and what caused the dispute?\", \"دوسرے فریق سے آپ کا تعلق اور اختلاف کی وجہ کیا ہے؟\");\n  if (!knownValue(data.court || state.court)) add(\"jurisdiction.facts\", track === \"initial\" ? \"أين حدثت الواقعة أو نُفذ الاتفاق؟\" : \"ما اسم الجهة المكتوب على آخر ورقة وصلتك عن هذه القضية؟\", track === \"initial\" ? \"Where did the event or agreement take place?\" : \"What authority is named on the latest document you received about this case?\", \"واقعہ کہاں ہوا یا آخری کاغذ پر کس ادارے کا نام ہے؟\");\n  const filed = [\"pending\", \"challenge\", \"enforcement\"].includes(track);\n  if (filed && !knownValue(state.courtCircuit || data.courtCircuit)) add(\"procedure.circuit\", \"ما اسم الدائرة المكتوب على آخر ورقة في القضية؟\", \"What chamber is printed on the latest case document?\", \"آخری عدالتی کاغذ پر کس چیمبر کا نام ہے؟\");\n  const challenging = /مستأنف|مستأنفة|طاعن|طاعنة/.test(role) && !/ضده|ضدها/.test(role);\n  const claim = /^(?:ال)?مدع(?:ٍ|ي|ية)?$/.test(role);\n",
++          "count": 1
++        },
++        {
++          "before": "    for (const [field, ar, en, ur] of fields) if (!knownValue(data[field])) add(`memo.${field}`, ar, en, ur);\n  }\n  if (!(state.importantDates || []).some(item => knownValue(item.date)) && !knownValue(data.judgmentDate)) add(\"dates.event\", \"متى حدثت الواقعة الأساسية التي سببت الخلاف؟\", \"When did the main event causing the dispute happen?\", \"اختلاف کا سبب بننے والا واقعہ کب ہوا؟\");\n  for (const [prefix, values] of [[\"missing\", state.missingInformation], [\"jurisdiction\", state.jurisdictionMissing], [\"document\", state.documentsNeeded]] as const) for (const [index, value] of (values || []).entries()) if (value.trim()) add(`${prefix}.${index}`, `ما التفاصيل المتاحة لديك بشأن: ${value.replace(/[؟?]+$/g, \"\")}؟`, `What details do you have about: ${value.replace(/[؟?]+$/g, \"\")}?`, `اس بارے میں کیا تفصیل ہے: ${value.replace(/[؟?]+$/g, \"\")}؟`);\n  return gaps;\n}\n// Conversation essentials differ from fields required on the final court form.\n",
++          "after": "    for (const [field, ar, en, ur] of fields) if (!knownValue(data[field])) add(`memo.${field}`, ar, en, ur);\n  }\n  if (!(state.importantDates || []).some(item => knownValue(item.date)) && !knownValue(data.judgmentDate)) add(\"dates.event\", \"متى حدثت الواقعة الأساسية التي سببت الخلاف؟\", \"When did the main event causing the dispute happen?\", \"اختلاف کا سبب بننے والا واقعہ کب ہوا؟\");\n  for (const [prefix, values] of [[\"missing\", state.missingInformation], [\"jurisdiction\", state.jurisdictionMissing], [\"document\", state.documentsNeeded]] as const) for (const [index, value] of (values || []).entries()) if (value.trim() && !isOptionalCaseNumberRequirement(value)) add(`${prefix}.${index}`, `ما التفاصيل المتاحة لديك بشأن: ${value.replace(/[؟?]+$/g, \"\")}؟`, `What details do you have about: ${value.replace(/[؟?]+$/g, \"\")}?`, `اس بارے میں کیا تفصیل ہے: ${value.replace(/[؟?]+$/g, \"\")}؟`);\n  return gaps;\n}\n// Conversation essentials differ from fields required on the final court form.\n",
++          "count": 1
++        }
++      ]
++    },
++    "lib/memo-office-intake.ts": {
++      "baseSha256": "eecff4ff6996f283dc802a40983adf83d667203daf27ae25855e1dc693ea5fae",
++      "reviewedSha256": "64d4d9b22591e542022ed9b42426aedafa2453657e888c4d9f3b78db86d9b5ed",
++      "edits": [
++        {
++          "before": "  // Formal blanks belong to office tasks, never fabricated names in a heading.\n  for (const key of Object.keys(labels)) if (unavailable(input[key])) input[key]=\"\";\n  const needs:Array<{key:string;question:string}>=[];\n  for (const [key,label] of Object.entries(labels)) if (!(key===\"caseNumber\"&&input.documentKind===\"claim\")&&unavailable(input[key])) needs.push({key,question:`استكمل ${label} من ملف هذه القضية.`});\n  for (const gap of prepared.routeQuestions) needs.push({key:gap.key,question:gap.question});\n  const contextReview=reviewMemoCaseContext(input);\n  for (const key of contextReview.conflictingFields) needs.push({key,question:\"تحقق من ارتباط هذا الحقل بالقضية الحالية قبل استخدامه في التوليد.\"});\n",
++          "after": "  // Formal blanks belong to office tasks, never fabricated names in a heading.\n  for (const key of Object.keys(labels)) if (unavailable(input[key])) input[key]=\"\";\n  const needs:Array<{key:string;question:string}>=[];\n  for (const [key,label] of Object.entries(labels)) if (key!==\"caseNumber\"&&unavailable(input[key])) needs.push({key,question:`استكمل ${label} من ملف هذه القضية.`});\n  for (const gap of prepared.routeQuestions) needs.push({key:gap.key,question:gap.question});\n  const contextReview=reviewMemoCaseContext(input);\n  for (const key of contextReview.conflictingFields) needs.push({key,question:\"تحقق من ارتباط هذا الحقل بالقضية الحالية قبل استخدامه في التوليد.\"});\n",
++          "count": 1
++        }
++      ]
++    }
++  }
++}
+diff --git a/specs/291-optional-case-number/spec.md b/specs/291-optional-case-number/spec.md
+new file mode 100644
+index 0000000..205d07d
+--- /dev/null
++++ b/specs/291-optional-case-number/spec.md
+@@ -0,0 +1,12 @@
++# رقم القضية لا يوقف توليد المسودة
++
++طلب المستخدم في17 ديسمبر2026: «لا توقف توليد المذكرة على رقم القضية».
++
++## النطاق والقبول
++- N1 غياب رقم القضية الحالية أو كونه غير معلوم لا ينشئ مانع انتقال أو مهمة استكمال إلزامية، سواء صحيفة جديدة أو دفاعاً في قضية منظورة أو طعناً أو تنفيذاً.
++- N2 تبقى الأرقام المقدمة كما وردت، ولا يستبدل رقم القضية برقم الحكم ولا يُختلق رقم. تعارض هوية القضايا والأرقام الموجودة يبقى خاضعاً للفحص.
++- N3 لا تعيد قوائم نقص النموذج أو الحالة القديمة اشتراط الرقم وحده. تُستبعد المتطلبات التي تخص غياب هذا الرقم فقط؛ تبقى المتطلبات المختلطة والوقائع والتواريخ والمنطوق وتعارض الأرقام والمصادر غير المتحققة محمية.
++- N4 يطبق التخطيط والصياغة والمراجعة سياسة الرقم الاختياري. لا تصبح مسودة بلا سند أو دفاع أو طلب مكتمل ناجحة بسبب هذا التعديل.
++- N5 فحوص اصطناعية فقط، دون توليد قضية حية أو دفع أو بريد. تُفصل نتيجة الكود عن النشر؛ مصدر Site متوقف حالياً بسبب TLS ولا يُتجاوز.
++
++المقابل العملي: غياب الرقم قد يقتضي استكمالاً قبل الإيداع الفعلي، لكنه ليس سبباً لمنع إعداد المسودة. لا يشمل الطلب إلغاء التحقق من الحكم المطعون فيه أو خلط الملفات.
+diff --git a/specs/291-optional-case-number/tasks.md b/specs/291-optional-case-number/tasks.md
+new file mode 100644
+index 0000000..fa983a8
+--- /dev/null
++++ b/specs/291-optional-case-number/tasks.md
+@@ -0,0 +1,6 @@
++# المهام
++- [x] N1 إثبات فشل حالات رقم غائب في الدفاع والطعون والمكتب قبل الإصلاح.
++- [x] N2 إزالة الاشتراط المباشر وحماية القيم المقدمة وعدم خلط رقم الحكم.
++- [x] N3 منع إعادة الاشتراط من قوائم نقص رقمية فقط، مع اختبارات للمتطلبات المختلطة والتعارض والمصادر.
++- [x] N4 سياسة التخطيط والمراجعة واختبارات الاكتمال والحماية من تغيير غير مراجع.
++- [x] N5 توثيق الفحص وحفظ المصدر والرقعة محلياً؛ إتاحة نسخة GitHub لا تعني نشر الموقع.
+diff --git a/specs/291-optional-case-number/verification.md b/specs/291-optional-case-number/verification.md
+new file mode 100644
+index 0000000..46716e6
+--- /dev/null
++++ b/specs/291-optional-case-number/verification.md
+@@ -0,0 +1,18 @@
++# دليل الفحص —17 ديسمبر2026
++
++## قبل الإصلاح
++فشلت حالات الانحدار الأربع بسبب السلوك نفسه: اشتراط رقم للقضية القائمة في handoff، ومهمة رقم للمكتب في الدفاع، وإعادة الاشتراط من قوائم نقص النموذج، وعدّ غياب الرقم نقصاً مانعاً في خطة المسائل. لم يكن فشل إعداد بيئة.
++
++## بعد الإصلاح
++- نجح التشغيل الموحد:157/157 اختباراً في18 ملفاً، دون إخفاق أو تخطٍ.
++- شمل7 اختبارات جديدة للرقم، ومصفوفة العربية والإنجليزية والأردية والمسارات المنظورة والطعن والتنفيذ، وقيماً غائبة أو غير معلومة وأرقاماً مقدمة بصفر بادئ وبأرقام عربية.
++- دورتان اصطناعيتان فعليتان عبر API: صحيفة جديدة ودفاع في قضية منظورة بلا رقم قضية، ثم الحفظ في ledger/journal والتصدير HTML/DOCX وإيصالات إشعار وهمية. الناتج لا يختلق سطر رقم، ولا يكرر إشعاراً ولا ينشئ دفعاً. كل النقل محاكى، لا نموذج أو بريد حي.
++- بقيت متطلبات مختلطة ومنطوق الحكم والتواريخ وتعارض الأرقام وهوية الأطراف والمصادر غير المتحققة محمية. لا تعديل للأرقام المقدمة ولا نقل لرقم الحكم مكان رقم القضية.
++- نجح بناء Vinext للخادم والعميل، وفحصا namespace الناتجين. لم يُشغل npm run build الكامل مجدداً لهذه الزيادة؛ فحوص الإصدار الشاملة567 الخاصة بالإصلاح289 سابقة وليست شهادة لهذا التغيير.
++- استثناء محدد بأربعة ملفات وبصمات واستعادة عكسية يعيدها إلىa39dc80؛ الحاجز الأصلي يعيد87 ملفاً إلى بصماتها دون تعديل manifests السابقة. أضيفت سياسة رقم اختياري إلى تعليمات القضية المشتركة؛ لم تغير فقراتها السابقة أو تعليمات المصادر والدفع والصلاحيات.
++- أصلح loader اختبار React ليستورد دالة اللغة الجديدة الفعلية، لا بديلاً وهمياً. واختبار دفاع الدورة يستخدم kind=memorandum كما يقرره عقد المسار القائم، لا تغييراً في الإنتاج لإرضاء توقع خاطئ.
++
++## الحدود والعوائق
++لا نشر: فتح مصدر Site توقف على خطأ تحقق شهادة TLS، ولم يُكرر عبر مسار بديل ولم يُتجاوز. النسخة الحية التي قرئت مؤخراًv288. نجاح هذه الفحوص لا يثبت تشغيل النموذج الحي أو رصيده أو صحة ملف PDF أو معالجة OCR لمرفق عميل.
++
++سجل التدقيق المستقل قبل التغيير67/68 فحصاً مع إخفاق قديم غير متعلق فيappeal-pleading-sequence.test.mjs:72: استخراج منطوق حكم كطرف إضافي؛ لم يُخف الإخفاق أو يعدل ذلك السلوك ضمن طلب الرقم. يبقى فحص الإصدار الكامل مطلوباً قبل نشر الرقعة. كما يبقى تعثر فرع البحث القانوني الذي شُخّص سابقاً عملاً منفصلاً لم يُصلح بهذه الزيادة.
+diff --git a/tests/assistant-memo-action.test.mjs b/tests/assistant-memo-action.test.mjs
+index 3ae940a..4ccd3b1 100644
+--- a/tests/assistant-memo-action.test.mjs
++++ b/tests/assistant-memo-action.test.mjs
+@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url);
+ function load(path, dependencies = {}) {
+  const exports = {};
+  const js = ts.transpileModule(readFileSync(new URL(path, import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+- vm.runInNewContext(js, { exports, require: name => name.endsWith("/document-classification")?load("../lib/document-classification.ts"): name.endsWith("/legal-drafting-routes")?load("../lib/legal-drafting-routes.ts"):dependencies[name] || require(name) });
++ vm.runInNewContext(js, { exports, require: name => name.endsWith("/document-classification")?load("../lib/document-classification.ts"): name.endsWith("/legal-drafting-routes")?load("../lib/legal-drafting-routes.ts"):name.endsWith("/legal-language")?load("../lib/legal-language.ts"):dependencies[name] || require(name) });
+  return exports;
+ }
+ const handoff = load('../lib/memo-handoff.ts');
+diff --git a/tests/complete-case-core-preserved.test.mjs b/tests/complete-case-core-preserved.test.mjs
+index f478bdc..81c1a70 100644
+--- a/tests/complete-case-core-preserved.test.mjs
++++ b/tests/complete-case-core-preserved.test.mjs
+@@ -5,11 +5,13 @@ import {createHash} from 'node:crypto';
+ import {restoreOfficeCompletion} from '../scripts/restore-office-completion.mjs';
+ import {restoreMemoTrash} from '../scripts/restore-memo-trash.mjs';
+ import {restoreCompleteCaseInput} from '../scripts/restore-complete-case-input.mjs';
++import {restoreOptionalCaseNumber} from '../scripts/restore-optional-case-number.mjs';
++import {restoreIntakeExtraction} from '../scripts/restore-intake-extraction.mjs';
+ import {checkMemoCore} from '../scripts/check-memo-core-preserved.mjs';
+ const manifest=JSON.parse(readFileSync(new URL('../specs/270-complete-case-input/protected-complete-input.json',import.meta.url),'utf8'));
+ test('only scoped reviewed input changes restore the protected writing baseline',()=>{
+  for(const [file,entry] of Object.entries(manifest.files)){
+-  const source=restoreOfficeCompletion(file,restoreMemoTrash(file,readFileSync(new URL('../'+file,import.meta.url),'utf8')));
++  const source=restoreOfficeCompletion(file,restoreMemoTrash(file,restoreIntakeExtraction(file,restoreOptionalCaseNumber(file,readFileSync(new URL('../'+file,import.meta.url),'utf8')))));
+   assert.equal(createHash('sha256').update(restoreCompleteCaseInput(file,source)).digest('hex'),entry.baseSha256);
+   assert.throws(()=>restoreCompleteCaseInput(file,source+'\n// unreviewed extra change'),/Unreviewed change/);
+  }
+diff --git a/tests/indirect-intake.test.mjs b/tests/indirect-intake.test.mjs
+index 2b19fd9..5194cfb 100644
+--- a/tests/indirect-intake.test.mjs
++++ b/tests/indirect-intake.test.mjs
+@@ -102,13 +102,18 @@ test('an initial claim needs relevant addresses and dates, without inventing a c
+   }
+ });
+ 
+-test('a pending defendant needs case number and chamber without irrelevant claim addresses', () => {
++test('a pending defendant can prepare without a case number while retaining the other existing formal checks', () => {
+   const state = pendingDefence();
+   assert.equal(handoff.memoIntakeGaps(state).length, 0);
+   assert.equal(handoff.canOfferMemoHandoff(state, messages), true);
+   delete state.memoFields.caseNumber;
+-  assert.equal(handoff.canOfferMemoHandoff(state, messages), false);
+-  assert.ok(handoff.memoIntakeGaps(state).some(gap => gap.key === 'procedure.case_number'));
++  assert.equal(handoff.canOfferMemoHandoff(state, messages), true);
++  assert.ok(!handoff.memoIntakeGaps(state).some(gap => gap.key === 'procedure.case_number'));
++  const packet=handoff.buildMemoHandoff(state,messages);
++  assert.equal(packet.caseNumber,undefined);
++  assert.equal(handoff.isCompleteMemoHandoff(packet),true);
++  state.courtCircuit='';
++  assert.ok(handoff.memoIntakeGaps(state).some(gap=>gap.key==='procedure.circuit'));
+ });
+ 
+ test('court classification, names, practical requests and chronology cannot be skipped', () => {
 diff --git a/tests/management-memo-intake-recovery.test.mjs b/tests/management-memo-intake-recovery.test.mjs
 new file mode 100644
 index 0000000..2ede1a3
@@ -780,6 +1092,124 @@ index 85d7265..312f01e 100644
    assert.equal(createHash('sha256').update(restored).digest('hex'),entry.baseSha256,file);
    assert.throws(()=>restoreMemoTrash(file,source+'\n// unexpected extra edit\n'),/Unreviewed/,file);
   }
+diff --git a/tests/memo-case-number-optional.test.mjs b/tests/memo-case-number-optional.test.mjs
+new file mode 100644
+index 0000000..1b333b5
+--- /dev/null
++++ b/tests/memo-case-number-optional.test.mjs
+@@ -0,0 +1,66 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {load} from './template-harness.mjs';
++const handoff=load('../lib/memo-handoff.ts');
++const office=load('../lib/memo-office-intake.ts');
++const reasoning=load('../lib/case-reasoning.ts');
++const language=load('../lib/legal-language.ts');
++const sample=(track='pending')=>({readyForMemo:true,caseType:'مدني',caseStage:track==='challenge'?'طعن على حكم ابتدائي':'قضية منظورة أمام أول درجة',court:track==='challenge'?'محكمة الاستئناف':'المحكمة الكلية',courtCircuit:'دائرة اصطناعية',orientation:{track,judgment:track==='challenge'?'first_instance':'none'},importantDates:[{label:'واقعة اصطناعية',date:'2026-01-01'}],facts:['وقائع اصطناعية تخص مطالبة مالية وسداداً جزئياً دون أي قضية حقيقية.'],requests:['رفض الزيادة غير المثبتة واحتياطياً خصم ما يثبت سداده.'],memoPrefill:{clientName:'طرف الاختبار ألف',otherParty:'طرف الاختبار باء',partyRole:track==='challenge'?'مستأنف ضده':'مدعى عليه',caseType:'مدني',court:track==='challenge'?'محكمة الاستئناف':'المحكمة الكلية',documentKind:'defense',facts:'وقائع اصطناعية تخص مطالبة مالية وسداداً جزئياً دون أي قضية حقيقية.',requests:'رفض الزيادة غير المثبتة واحتياطياً خصم ما يثبت سداده.'},memoFields:{judgmentNumber:'SYNTHETIC-JUDGMENT',judgmentDate:'2026-01-01',judgmentCourt:'المحكمة الكلية',judgmentOperative:'إلزام جزئي اصطناعي مع رفض الباقي.',notificationDate:'2026-01-02'},missingInformation:[],jurisdictionMissing:[],documentsNeeded:[],contradictions:[]});
++test('a missing current case number never becomes a required handoff gap for pending, appeal or enforcement tracks',()=>{
++ for(const track of ['pending','challenge','enforcement'])for(const language of ['ar','en','ur']){
++  const state=sample(track),gaps=handoff.memoIntakeGaps(state,language);
++  assert.ok(!gaps.some(gap=>gap.key==='procedure.case_number'),track+' '+language);
++  assert.equal(state.memoFields.caseNumber,undefined);assert.equal(state.memoFields.judgmentNumber,'SYNTHETIC-JUDGMENT');
++ }
++});
++test('office preparation does not turn a missing or unknown case number into a required completion task for claim, defence or appeal',()=>{
++ for(const documentKind of ['claim','defense','appeal'])for(const caseNumber of ['', 'غير معلوم', '[رقم القضية غير مذكور في المدخلات]']){
++  const state=sample(),r=office.prepareOfficeIntake({...state.memoPrefill,documentKind,caseNumber});
++  assert.ok(!r.officeReviewNeeds.some(gap=>gap.key==='caseNumber'));
++  assert.equal(r.input.caseNumber,'');
++ }
++});
++test('the conservative optional-number classifier accepts number-only metadata in supported languages but never hides mixed facts or actual identifiers',()=>{
++ for(const value of ['رقم القضية','رقم القضية غير مذكور','لا أعرف رقم القضية حالياً','رقم القضية غير مرفق','يرجى استكمال رقم الدعوى الحالية','رقم الاستئناف غير مذكور','رقم الاستئناف الحالي غير معلوم','ما رقم القضية كما هو مكتوب في أوراقها؟','case number is not provided','missing current case number','What is the current case number?','appeal number unknown','مقدمے کا نمبر معلوم نہیں'])assert.equal(language.isOptionalCaseNumberRequirement(value),true,value);
++ for(const value of ['رقم القضية وتاريخ الحكم غير مذكورين','رقم القضية مختلف بين المستندين','رقم القضية ١٢٣ غير مطابق','case number and court are missing','missing judgment number','رقم المادة غير معروف','أصل مستند القضية غير مرفق','لا توجد أسانيد للطلب','رقم القضية والتوقيع غير واضحين','تحقق من هوية القضية ورقم القضية'])assert.equal(language.isOptionalCaseNumberRequirement(value),false,value);
++});
++test('supplied case numbers remain verbatim through preparation, handoff and validation and are never replaced by judgment numbers',()=>{
++ for(const caseNumber of ['00012/2026','٠٠٠١٢/٢٠٢٦']){
++  const state=sample();state.memoFields.caseNumber=caseNumber;
++  const prepared=office.prepareOfficeIntake({...state.memoPrefill,...state.memoFields});
++  assert.equal(prepared.input.caseNumber,caseNumber);
++  const packet=handoff.buildMemoHandoff({...state,caseSummary:'ملخص اصطناعي'},[{role:'user',content:state.facts[0]}]);
++  assert.equal(packet.caseNumber,caseNumber);assert.equal(packet.judgmentNumber,'SYNTHETIC-JUDGMENT');
++  const validated=load('../lib/memo-input.ts',{'@/lib/request-security':load('../lib/request-security.ts')}).validateMemoInput({...state.memoPrefill,caseNumber});assert.equal(validated.caseNumber,caseNumber);
++ }
++ const state=sample('challenge'),packet=handoff.buildMemoHandoff({...state,caseSummary:'ملخص اصطناعي'},[{role:'user',content:state.facts[0]}]);
++ assert.equal(packet.caseNumber,undefined);assert.equal(packet.judgmentNumber,'SYNTHETIC-JUDGMENT');
++});
++test('number-only stale metadata does not recreate a blocker, while mixed requirements and conflicts remain',()=>{
++ for(const key of ['missingInformation','jurisdictionMissing','documentsNeeded']){
++  const state=sample();state[key]=['رقم القضية غير مذكور'];
++  assert.ok(!handoff.memoIntakeGaps(state).some(gap=>gap.key.startsWith(key==='missingInformation'?'missing.':key==='jurisdictionMissing'?'jurisdiction.':'document.')));
++  state[key]=['رقم القضية وتاريخ الحكم غير مذكورين'];
++  assert.ok(handoff.memoIntakeGaps(state).some(gap=>gap.key.startsWith(key==='missingInformation'?'missing.':key==='jurisdictionMissing'?'jurisdiction.':'document.')));
++ }
++ const state=sample();state.contradictions=['رقم القضية مختلف بين المستندين'];
++ assert.ok(handoff.memoIntakeGaps(state).some(gap=>gap.key==='procedure.conflict'));
++});
++const plan=(missingFacts=[],missing='')=>({clientRole:'مدعى عليه',opponentRole:'مدعٍ',characterization:'نزاع مالي اصطناعي',issues:[{issue:'أثر السداد الجزئي',factQuote:'سداداً جزئياً',document:'وصف اصطناعي',sourceMarkers:['م1'],application:'بحث نطاق الدفعة دون افتراض ثبوتها',counterargument:'قد تخص الدفعة معاملة أخرى',response:'فحص صلتها بالمطالبة من الوقائع المتاحة',proposedRelief:'خصم ما يثبت سداده',missing}],missingFacts,researchGaps:[]});
++const audit={roleConsistent:true,factsPreserved:true,reliefConsistent:true,unsupportedAssertions:[],checks:[{issueIndex:0,status:'addressed',reason:'عولجت المسألة اصطناعياً'}]};
++test('an absent case number alone is nonblocking in plan and completeness, without certifying missing evidence or real facts',()=>{
++ const input=sample().memoPrefill,evidence=[{documentId:1,text:'نص اصطناعي لا يمثل سنداً قانونياً حقيقياً.'}];
++ const p=reasoning.parseCasePlan(JSON.stringify(plan(['رقم القضية غير مذكور'],'رقم القضية غير معلوم')),input,evidence);
++ assert.equal(p.missingFacts.length,0);assert.equal(p.issues[0].missing,'');
++ assert.equal(reasoning.parseCaseAudit(JSON.stringify(audit),p).complete,true);
++ const misplaced=reasoning.parseCasePlan(JSON.stringify({...plan(),researchGaps:['رقم القضية غير مذكور']}),input,evidence);
++ assert.equal(misplaced.researchGaps.length,0);assert.equal(reasoning.parseCaseAudit(JSON.stringify(audit),misplaced).complete,true);
++ for(const p of [plan(['تاريخ السداد غير معلوم']),plan([], 'أصل التحويل غير مرفق'),{...plan(),researchGaps:['لم يتوفر سند متحقق']},{...plan(),issues:[{...plan().issues[0],sourceMarkers:[]}]}])assert.equal(reasoning.parseCaseAudit(JSON.stringify(audit),p).complete,false);
++ assert.equal(reasoning.parseCaseAudit(JSON.stringify({...audit,unsupportedAssertions:['اختلاق رقم للقضية']}),plan()).ok,false);
++});
++test('the checked planner and shared writer/auditor policy explicitly make only the current case number optional',async()=>{
++ const input=sample().memoPrefill,evidence=[{documentId:1,text:'نص اصطناعي فقط.'}],calls=[];
++ await reasoning.buildCheckedCasePlan(input,evidence,'مصدر اصطناعي',async options=>{calls.push(options);return JSON.stringify(plan());});
++ assert.equal(calls.length,1);assert.ok(calls[0].instructions.includes(language.optionalCaseNumberInstructions));
++ assert.match(reasoning.caseReasoningInstructions,/لا تختلقه ولا تنقل رقم الحكم/);
++});
+diff --git a/tests/memo-cycle-acceptance.test.mjs b/tests/memo-cycle-acceptance.test.mjs
+index dc168b1..45ca981 100644
+--- a/tests/memo-cycle-acceptance.test.mjs
++++ b/tests/memo-cycle-acceptance.test.mjs
+@@ -7,7 +7,7 @@ import {emailHarness} from './fixtures/user-email-harness.mjs';
+ // below is synthetic. No live model, mail, payment, browser or OCR is exercised.
+ // The API, input/route/content validators, pleading construction, ledger,
+ // SQLite migrations/triggers, notification outbox and DOCX/HTML exporters are real.
+-test('synthetic API cycle saves exact output, exports it and accepts deduplicated office notifications',async t=>{
++for(const scenario of [{kind:'claim',role:'مدعٍ',requests:'إلزام الخصم بسداد مبلغ الاختبار.'},{kind:'defense',role:'مدعى عليه',requests:'رفض المطالبة غير المثبتة واحتياطياً خصم السداد الثابت.'}])test('synthetic '+scenario.kind+' API cycle without a case number saves exact output, exports it and accepts deduplicated office notifications',async t=>{
+  const storage=emailHarness(),templates=templateHarness();
+  t.after(()=>{storage.close();templates.cleanup();});
+  await storage.configure({notifyUsers:false});
+@@ -16,8 +16,8 @@ test('synthetic API cycle saves exact output, exports it and accepts deduplicate
+   return Response.json({id:'synthetic-office-acceptance'});
+  });
+  const input={contactEmail:'',contactPhone:'80000000',informationConfirmed:true,draftMode:'available_evidence',
+-  caseType:'مدني',documentKind:'claim',clientName:'طرف اصطناعي ألف',otherParty:'طرف اصطناعي باء',partyRole:'مدعٍ',
+-  facts:'واقعة اصطناعية للاختبار فقط بشأن مبلغ لم يتم سداده.',requests:'إلزام الخصم بسداد مبلغ الاختبار.',
++  caseType:'مدني',documentKind:scenario.kind,court:'المحكمة الكلية',caseStage:scenario.kind==='defense'?'قضية منظورة أمام أول درجة':'قبل رفع الدعوى',clientName:'طرف اصطناعي ألف',otherParty:'طرف اصطناعي باء',partyRole:scenario.role,
++  facts:'واقعة اصطناعية للاختبار فقط بشأن مبلغ لم يتم سداده.',requests:scenario.requests,
+   caseStory:'هذه رواية اصطناعية مستقلة، لا تتضمن ملف عميل أو سندا قانونيا حقيقيا.'};
+  const application='ينصب الخلاف على مبلغ لم يتم سداده بحسب المدخلات، ولذلك يلزم مقابلة قيمة المطالبة بمستند أصل التعامل وتحديد الرصيد محل النزاع.';
+  const objection='قد ينازع الخصم في بقاء الرصيد أو يدعي سداداً لم ترد مستنداته ضمن بيانات الاختبار.';
+@@ -31,7 +31,7 @@ test('synthetic API cycle saves exact output, exports it and accepts deduplicate
+   modelCalls++;
+   assert.equal(options.primaryProvider,'openai');
+   assert.doesNotMatch(JSON.stringify(options),/80000000/,'contact data must not enter model prompts');
+-  if(options.schema?.properties?.clientRole)return JSON.stringify({clientRole:input.partyRole,opponentRole:'مدعى عليه',characterization:'مطالبة اصطناعية',issues:[{issue:'المبلغ',factQuote:'مبلغ لم يتم سداده',document:'',sourceMarkers:['م1'],application:'فحص أصل المطالبة الاصطناعية',counterargument:'منازعة السداد',response:'فحص المستند',proposedRelief:input.requests,missing:''}],missingFacts:[],researchGaps:[]});
++  if(options.schema?.properties?.clientRole)return JSON.stringify({clientRole:input.partyRole,opponentRole:scenario.kind==='defense'?'مدعٍ':'مدعى عليه',characterization:'مطالبة اصطناعية',issues:[{issue:'المبلغ',factQuote:'مبلغ لم يتم سداده',document:'',sourceMarkers:['م1'],application:'فحص أصل المطالبة الاصطناعية',counterargument:'منازعة السداد',response:'فحص المستند',proposedRelief:input.requests,missing:''}],missingFacts:[],researchGaps:[]});
+   if(options.schema?.properties?.checks){
+    const dictionary=JSON.parse(options.input);
+    const selected=dictionary.checkOptions.find(x=>x.status==='addressed'&&x.applicationQuote.includes(application));
+@@ -59,10 +59,11 @@ test('synthetic API cycle saves exact output, exports it and accepts deduplicate
+  const result=await POST(new Request('https://example.test/api/legal/memo',{method:'POST',headers:{Origin:'https://example.test','Content-Type':'application/json'},body:JSON.stringify(input)}));
+  const body=await result.json();
+  assert.equal(result.status,200,JSON.stringify(body));assert.ok(modelCalls>=3);
+- assert.equal(body.legalRoute.degree,'first_instance');assert.equal(body.legalRoute.kind,'claim');
++ assert.equal(body.legalRoute.degree,'first_instance');assert.equal(body.legalRoute.kind,scenario.kind==='defense'?'memorandum':'claim');
+  const saved=storage.sqlite.prepare('SELECT status,input_json,output_text FROM management_memo_requests WHERE id=?').get(body.requestId);
+  assert.equal(saved.status,'needs_review');assert.equal(saved.output_text,body.memo);
+  assert.equal(JSON.parse(saved.input_json).facts,input.facts);assert.equal(JSON.parse(saved.input_json).caseStory,input.caseStory);
++ assert.equal(JSON.parse(saved.input_json).caseNumber,'');assert.doesNotMatch(body.memo,/رقم (?:القضية|الدعوى):/u);
+  const journal=storage.sqlite.prepare('SELECT output_text FROM management_memo_journal WHERE request_id=? ORDER BY id DESC LIMIT 1').get(body.requestId);
+  assert.equal(journal.output_text,body.memo);
+  const document=load('../lib/pleading-document.ts'),word=load('../lib/pleading-docx.ts');
 diff --git a/tests/memo-document-context.test.mjs b/tests/memo-document-context.test.mjs
 new file mode 100644
 index 0000000..a14e16b
@@ -895,6 +1325,29 @@ index 1f20dd2..9d3cba2 100644
    assert.equal(createHash('sha256').update(restoreOfficeCompletion(file,restoreMemoTrash(file,source))).digest('hex'),entry.baseSha256);
    assert.throws(()=>restoreOfficeCompletion(file,restoreMemoTrash(file,source+'\n// unreviewed mutation')),/Unreviewed (?:selected memo trash )?change/);
   }
+diff --git a/tests/memo-optional-number-core-preserved.test.mjs b/tests/memo-optional-number-core-preserved.test.mjs
+new file mode 100644
+index 0000000..c608a09
+--- /dev/null
++++ b/tests/memo-optional-number-core-preserved.test.mjs
+@@ -0,0 +1,17 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {readFileSync} from 'node:fs';
++import {createHash} from 'node:crypto';
++import {restoreOptionalCaseNumber} from '../scripts/restore-optional-case-number.mjs';
++import {checkMemoCore} from '../scripts/check-memo-core-preserved.mjs';
++const hash=source=>createHash('sha256').update(source).digest('hex');
++const manifest=JSON.parse(readFileSync(new URL('../specs/291-optional-case-number/protected-optional-number.json',import.meta.url),'utf8'));
++test('only the exact reviewed optional-number edits restore every prior protected source',()=>{
++ for(const [file,entry] of Object.entries(manifest.files)){
++  const source=readFileSync(new URL('../'+file,import.meta.url),'utf8');
++  assert.equal(hash(restoreOptionalCaseNumber(file,source)),entry.baseSha256,file);
++  assert.throws(()=>restoreOptionalCaseNumber(file,source+'\n// unreviewed change'),/Unreviewed optional case number change/,file);
++ }
++ assert.equal(checkMemoCore().protectedFiles,87);
++ assert.equal(restoreOptionalCaseNumber('unrelated.ts','unchanged'),'unchanged');
++});
 diff --git a/tests/memo-preparation.test.mjs b/tests/memo-preparation.test.mjs
 index 028876d..2b17cc4 100644
 --- a/tests/memo-preparation.test.mjs
