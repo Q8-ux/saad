@@ -1,0 +1,984 @@
+diff --git a/app/api/legal/memo/route.ts b/app/api/legal/memo/route.ts
+index 9f2e3f4..9cedec9 100644
+--- a/app/api/legal/memo/route.ts
++++ b/app/api/legal/memo/route.ts
+@@ -136,7 +136,7 @@ export async function POST(request: Request) {
+     // limit was too low for a normal test flow (retrying after document review
+     // exhausted it), so retain abuse protection while allowing real testing.
+     if (user) await enforceUserServiceLimit(user, "memo");
+-    const { caseType, clientName, court, courtCircuit, caseNumber, otherParty, partyRole, allParties, facts, requests, legalIssues, caseStory, conversationTranscript, conversationSummary, assistantResearch, extraFields, documentKind, caseStage, legalRoute, preparationNotes } = validateMemoInput(raw);
++    const { caseType, clientName, court, courtCircuit, caseNumber, otherParty, partyRole, allParties, facts, requests, legalIssues, caseStory, documentContext, assistantSourceIds, conversationTranscript, conversationSummary, assistantResearch, extraFields, documentKind, caseStage, legalRoute, preparationNotes } = validateMemoInput(raw);
+     draftingInstructions=legalRouteInstructions(legalRoute);
+     advance("payment");
+     const entitlement = management ? { lease: undefined, result: undefined } : await reserveMemoPayment(raw);
+@@ -144,7 +144,7 @@ export async function POST(request: Request) {
+     paymentLease = entitlement.lease;
+     await enforceRateLimit(request, paymentLease ? `legal-memo-paid:${paymentLease.id}` : "legal-memo", 12, "hour");
+     advance("intake_save");
+-    managementRequestId = await startMemoRequest({ ...extraFields, ...contact, clientName, court, courtCircuit, caseNumber, caseType, partyRole, otherParty, allParties, facts, requests, legalIssues, caseStory, conversationTranscript, conversationSummary, documentKind, caseStage, legalRoute:legalRouteSummary(legalRoute), ...(management ? { managementGenerated: true, ...(management.parentRequestId ? { parentRequestId: management.parentRequestId } : {}) } : {}) }, user, request.headers.get("origin") || new URL(request.url).origin);
++    managementRequestId = await startMemoRequest({ ...extraFields, ...contact, clientName, court, courtCircuit, caseNumber, caseType, partyRole, otherParty, allParties, facts, requests, legalIssues, caseStory, documentContext, assistantSourceIds, conversationTranscript, conversationSummary, documentKind, caseStage, legalRoute:legalRouteSummary(legalRoute), ...(management ? { managementGenerated: true, ...(management.parentRequestId ? { parentRequestId: management.parentRequestId } : {}) } : {}) }, user, request.headers.get("origin") || new URL(request.url).origin);
+     if (management) await management.onStarted(managementRequestId);
+     advance("generation");
+     const primaryProvider = memoWriterProvider(await resolveTextEnvironment(env as unknown as TextProviderEnvironment));
+@@ -157,6 +157,7 @@ export async function POST(request: Request) {
+     const memoInput: PleadingInput = await arabicMemoInput({ ...extraFields, court, courtCircuit, caseNumber, clientName, partyRole, otherParty, allParties, caseType, facts, requests, conversationTranscript, conversationSummary, assistantResearch, documentKind, caseStage }, generateText);
+     // Original narrative stays verbatim beside the extracted fields, within this case only.
+     if (caseStory) memoInput.caseStory = caseStory;
++    if (documentContext) memoInput.documentContext = documentContext;
+     for (const key of Object.keys(extraFields)) extraFields[key] = memoInput[key];
+     const kind = legalRoute.kind;
+     memoInput.legalRouteId=legalRoute.id;memoInput.legalRouteRevision=legalDraftingRouteRevision;
+diff --git a/app/api/legal/prepare-memo/route.ts b/app/api/legal/prepare-memo/route.ts
+index 2b5168e..0551225 100644
+--- a/app/api/legal/prepare-memo/route.ts
++++ b/app/api/legal/prepare-memo/route.ts
+@@ -1,7 +1,8 @@
+ import { ASSISTANT_REQUEST_BYTES } from "@/lib/assistant-input";
+ import { analyzeMemoDictation } from "@/lib/openai";
+ import { dictationFields } from "@/lib/memo-dictation";
+-import { prepareMemoDraft, preparationContext } from "@/lib/memo-preparation";
++import { preparationContext } from "@/lib/memo-preparation";
++import { prepareMemoWithExtraction } from "@/lib/memo-extraction";
+ import { requireMemoUserOrGuest } from "@/lib/public-auth";
+ import { requireServiceEnabled } from "@/lib/service-settings";
+ import { assertSameOrigin, cleanLanguage, corsPreflight, enforceRateLimit, errorResponse, privateJson, readJsonObject, RequestError } from "@/lib/request-security";
+@@ -13,19 +14,8 @@ export async function POST(request: Request) {
+     await enforceRateLimit(request, "prepare-memo", 30);
+     const raw = await readJsonObject(request, ASSISTANT_REQUEST_BYTES), context = preparationContext(raw);
+     if (context.length < 20) throw new RequestError("أضف وصف القضية أو مرفقاً لبدء إعداد المسودة.", 422);
+-    let extracted: Record<string, string> = {};
+-    let extractionUnavailable = false;
+-    const needsExtraction = ["facts", "requests", "clientName", "otherParty", "court", "partyRole", "caseType"].some(key => !String(raw[key] || "").trim());
+-    if (needsExtraction) {
+-      try { extracted = dictationFields(await analyzeMemoDictation(context, request.signal, cleanLanguage(raw.interfaceLanguage))); }
+-      catch (error) {
+-        if (request.signal.aborted) throw error;
+-        extractionUnavailable = true;
+-        // Preserve available facts and continue with marked, reviewable blanks.
+-        console.warn("Memo preparation extraction unavailable", { kind: error instanceof Error ? error.name : "unknown" });
+-      }
+-    }
+-    const prepared = prepareMemoDraft(raw, extracted);
++    const prepared = await prepareMemoWithExtraction(raw, async (source, _pass, signal) => dictationFields(await analyzeMemoDictation(source, signal, cleanLanguage(raw.interfaceLanguage))), request.signal);
++    if (prepared.extraction.unavailable) console.warn("Memo preparation extraction unavailable");
+     if (prepared.legalRoute.status !== "ready") prepared.input.officeCompletionPending = "1";
+     else delete prepared.input.officeCompletionPending;
+     if (String(prepared.input.facts || "").trim().length < 20) throw new RequestError("تعذرت قراءة الوقائع من المدخلات الحالية. بقيت بياناتك محفوظة لإعادة المحاولة.", 422);
+diff --git a/app/sabeq-site.tsx b/app/sabeq-site.tsx
+index 39e1011..d457668 100644
+--- a/app/sabeq-site.tsx
++++ b/app/sabeq-site.tsx
+@@ -1123,6 +1123,7 @@ function MemoWizard({ t, language, token, initialData = null, active, startNewCa
+   const [generationSeconds, setGenerationSeconds] = useState(0);
+   const generationRequest = useRef<AbortController | null>(null);
+   const caseEpoch = useRef(0);
++  const documentAnalysisEpoch = useRef(0);
+   const storyRequest = useRef<AbortController | null>(null);
+   const generationMounted = useRef(true);
+   const generationUi = memoGenerationCopy(language);
+@@ -1386,6 +1387,9 @@ function MemoWizard({ t, language, token, initialData = null, active, startNewCa
+   }
+ 
+   function invalidateAnalysis() {
++    documentAnalysisEpoch.current += 1;
++    setMemoData(current => { const { documentContext: _discarded, ...retained } = current; return retained; });
++    setMemoApproved(false);
+     setAnalysisStatus("idle");
+     setAnalysisNotice("");
+     setAnalysisWarnings([]);
+@@ -1454,6 +1458,7 @@ function MemoWizard({ t, language, token, initialData = null, active, startNewCa
+       return;
+     }
+     const analysisEpoch = caseEpoch.current;
++    const attachmentEpoch = documentAnalysisEpoch.current;
+     setAnalysisStatus("loading");
+     setAnalysisNotice("");
+     setAnalysisWarnings([]);
+@@ -1471,7 +1476,7 @@ function MemoWizard({ t, language, token, initialData = null, active, startNewCa
+         };
+         error?: string;
+       }>(response);
+-      if (analysisEpoch !== caseEpoch.current || !generationMounted.current) return;
++      if (analysisEpoch !== caseEpoch.current || attachmentEpoch !== documentAnalysisEpoch.current || !generationMounted.current) return;
+       if (!response.ok || !data.analysis) throw new Error(data.error || t.error);
+       const extracted = data.analysis;
+       const newCase = isDifferentMemoCase(memoData, extracted);
+@@ -1497,17 +1502,19 @@ function MemoWizard({ t, language, token, initialData = null, active, startNewCa
+       setFacts(extracted.facts || "");
+       setRequests(extracted.requests || "");
+       const story = memoStoryText(extracted.facts, extracted.requests);
+-      setMemoData(current => ({ ...(newCase ? Object.fromEntries(Object.entries(extracted).filter(([,value]) => typeof value === "string")) as Record<string,string> : current), caseStory: story }));
++      const patch = Object.fromEntries(Object.entries(extracted).filter(([,value]) => typeof value === "string" && value.trim())) as Record<string,string>;
++      patch.allParties = parties.map(party => `${party.name}${party.role ? ` — ${party.role}` : ""}`).join("\n");
++      // A separate click on "analyse documents" must retain the same context as
++      // analysis performed inline during submission. Keep manual fields intact.
++      setMemoData(current => ({ ...(newCase ? patch : current), caseStory: story, documentContext: JSON.stringify(patch) }));
+       lastUnderstoodStory.current = story;
+       setAnalysisWarnings(extracted.warnings || []);
+       setAnalysisStatus("success");
+       setAnalysisNotice(ui.analysisReady);
+-      const patch = Object.fromEntries(Object.entries(extracted).filter(([,value]) => typeof value === "string" && value.trim())) as Record<string,string>;
+-      patch.allParties = parties.map(party => `${party.name}${party.role ? ` — ${party.role}` : ""}`).join("\n");
+       return patch;
+     } catch (error) {
++      if (analysisEpoch !== caseEpoch.current || attachmentEpoch !== documentAnalysisEpoch.current || !generationMounted.current) return;
+       setAnalysisStatus("error");
+-      if (analysisEpoch !== caseEpoch.current || !generationMounted.current) return;
+       setAnalysisNotice(interfaceError(error, language, t.error));
+     }
+   }
+diff --git a/lib/management-memo-generation.ts b/lib/management-memo-generation.ts
+index 671065c..d6ac5d3 100644
+--- a/lib/management-memo-generation.ts
++++ b/lib/management-memo-generation.ts
+@@ -6,6 +6,9 @@ import { pleadingFields } from "@/lib/pleading-document";
+ import { reviewMemoCaseContext } from "@/lib/memo-case-context";
+ import { validateMemoInput } from "@/lib/memo-input";
+ import { withManagementGeneration } from "@/lib/management-generation-context";
++import { prepareMemoWithExtraction } from "@/lib/memo-extraction";
++import { analyzeMemoDictation } from "@/lib/openai";
++import { dictationFields } from "@/lib/memo-dictation";
+ 
+ const fieldLabels: Record<string,string> = { clientName:"مقدم المذكرة", otherParty:"الخصم", partyRole:"صفة مقدم المذكرة", court:"المحكمة", courtCircuit:"الدائرة", caseNumber:"رقم القضية", caseType:"نوع القضية", allParties:"جميع الأطراف والصفات", facts:"وقائع هذه القضية", requests:"الطلبات", legalIssues:"المسائل القانونية", caseStage:"مرحلة القضية", documentKind:"صيغة المستند", ...pleadingFields };
+ type SourceRow = {id:string; input_json:string; output_text:string; status:string; error_code:string; updated_at:string; client_name:string; case_type:string; case_number:string};
+@@ -33,6 +36,27 @@ function fieldsFrom(value:unknown) {
+   if(Object.keys(raw).some(key=>!Object.hasOwn(fieldLabels,key)))throw new RequestError("حقول القضية غير صحيحة.");
+   return Object.fromEntries(Object.entries(fieldLabels).map(([key,label])=>[key,cleanMultiline(raw[key],label,{max:Infinity,required:false})]));
+ }
++function trustedGenerationInput(row:SourceRow|null,fields:Record<string,string>) {
++  let original:Record<string,unknown>={};
++  if(row) {
++    try {
++      const value:unknown=JSON.parse(row.input_json);
++      if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("invalid_input");
++      original=value as Record<string,unknown>;
++    } catch { throw new RequestError("تعذرت قراءة أصل الطلب. احتفظ به وأنشئ طلباً مستقلاً.",409); }
++  }
++  const context:Record<string,string>={};
++  // Only original user narrative and extracted attachment text may support
++  // missing facts. Assistant answers, summaries, old drafts and settings do not.
++  for(const key of ["caseStory","documentContext"])if(typeof original[key]==="string")context[key]=cleanMultiline(original[key],"المدخلات الأصلية",{max:Infinity,required:false});
++  if(original.courtInference==="provisional_first_instance"&&original.court===fields.court&&fields.court==="المحكمة الكلية")context.courtInference="provisional_first_instance";
++  let candidates:unknown=original.assistantSourceIds;
++  if(typeof candidates==="string") {try{candidates=JSON.parse(candidates.slice(0,1200));}catch{candidates=[];}}
++  // These are public corpus references, never transferred quotations. The
++  // generation engine still re-reads and validates every selected source.
++  const sourceIds=Array.isArray(candidates)?[...new Set(candidates.filter((id):id is number=>typeof id==="number"&&Number.isSafeInteger(id)&&id>0&&!(id>=4_000_000_001&&id<=4_000_001_549)))].slice(0,6):[];
++  return {input:{...context,...fields},sourceIds};
++}
+ async function readReceipt(key:string,actor:string) {
+   const row=await getD1().prepare("SELECT sealed FROM management_vault WHERE integration=?").bind(key).first<{sealed:string}>();
+   if(!row)return null;
+@@ -66,9 +90,8 @@ export async function memoGenerationAction(data:Record<string,unknown>,actor:str
+   const row=id?await source(id):null;
+   if(row&&await sourceHash(row)!==data.expectedHash)throw new RequestError("تغير الطلب منذ فتحه. احتفظ بتعديلك ثم افتح النسخة الأحدث.",409);
+   const context=reviewMemoCaseContext(fields);
+-  if(!context.valid)throw new RequestError("ما زالت بيانات الأطراف الأصلية غير مرتبطة بوقائع هذه القضية. صححها قبل التوليد.",422);
++  if(data.action==="repair"&&!context.valid)throw new RequestError("ما زالت بيانات الأطراف الأصلية غير مرتبطة بوقائع هذه القضية. صححها قبل التوليد.",422);
+   if(data.action==="repair"&&(!row||row.output_text.trim()))throw new RequestError("تصحيح المدخلات متاح للطلبات بلا نص محفوظ. المذكرة الموجودة تبقى كما هي؛ ولّد نسخة مستقلة بعد مراجعة البيانات.",409);
+-  if(data.action==="generate")validateMemoInput(fields);
+   const receipt:Receipt={actor,fingerprint,action:String(data.action),status:data.action==="repair"?"completed":"running",original:row,fields,createdAt:new Date().toISOString()};
+   if(data.action==="repair")receipt.result={repaired:true,id};
+   const sealed=await sealConfig(receipt),db=getD1();
+@@ -88,16 +111,22 @@ export async function memoGenerationAction(data:Record<string,unknown>,actor:str
+   const inserted=await insert.run();
+   if(inserted.meta.changes!==1){const existing=await readReceipt(key,actor);if(existing?.fingerprint===fingerprint)return publicReceipt(existing);throw new RequestError("تغير الطلب أثناء بدء التوليد. أعد فتحه.",409);}
+   try {
++    // Claim the exact operation before model extraction, so concurrent clicks
++    // cannot invoke a paid provider twice. Reuse only this row's trusted context.
++    const trusted=trustedGenerationInput(row,fields);
++    const prepared=await prepareMemoWithExtraction(trusted.input,async (context,_pass,extractionSignal)=>dictationFields(await analyzeMemoDictation(context,extractionSignal,"ar")),request.signal);
++    validateMemoInput(prepared.input);
++    const generationInput={...prepared.input,...(trusted.sourceIds.length?{assistantSourceIds:trusted.sourceIds}:{})};
+     const origin=new URL(request.url).origin;
+-    const internal=new Request(new URL("/api/legal/memo",origin),{method:"POST",headers:{"Content-Type":"application/json",Origin:origin},body:JSON.stringify(fields),signal:request.signal});
++    const internal=new Request(new URL("/api/legal/memo",origin),{method:"POST",headers:{"Content-Type":"application/json",Origin:origin},body:JSON.stringify(generationInput),signal:request.signal});
+     if (!engine) throw new Error("Generation engine was not supplied");
+     const run=engine;
+     const response=await withManagementGeneration(internal,{parentRequestId:id||undefined,onStarted:async requestId=>{receipt.requestId=requestId;await writeReceipt(key,receipt);}},run);
+     const result=await response.json() as Record<string,unknown>;
+     receipt.requestId=typeof result.requestId==="string"?result.requestId:receipt.requestId;
+     receipt.result={ok:response.ok,error:typeof result.error==="string"?result.error:undefined,stage:typeof result.stage==="string"?result.stage:undefined,hasDraft:result.reviewDraftSaved===true||(typeof result.memo==="string"&&!!result.memo.trim()),responseStatus:response.status};
+-  } catch {
+-    receipt.result={ok:false,error:"تعذر إكمال التوليد. تحقق من الطلب المستقل المحفوظ قبل المحاولة من جديد.",responseStatus:503};
++  } catch(error) {
++    receipt.result={ok:false,error:error instanceof RequestError?error.message:"تعذر إكمال التوليد. تحقق من الطلب المستقل المحفوظ قبل المحاولة من جديد.",responseStatus:error instanceof RequestError?error.status:503};
+   }
+   receipt.status="completed";await writeReceipt(key,receipt);
+   return publicReceipt(receipt);
+diff --git a/lib/memo-input.ts b/lib/memo-input.ts
+index 2e80425..ebf60e7 100644
+--- a/lib/memo-input.ts
++++ b/lib/memo-input.ts
+@@ -52,6 +52,10 @@ export function validateMemoInput(raw: Record<string, unknown>) {
+     const partyRole = cleanString(memoPartyRole(typeof raw.partyRole==="string"?raw.partyRole:"",procedure), "الصفة", { min: 2, max: 120 });
+     const legalIssues = cleanMultiline(raw.legalIssues, "المسائل القانونية", { max: Infinity, required: false });
+     const caseStory = cleanMultiline(raw.caseStory, "الرواية الأصلية للقضية", { max: Infinity, required: false });
++    const documentContext = cleanMultiline(raw.documentContext, "سياق المستندات المستخرج", { max: Infinity, required: false });
++    let transferredSources: unknown = raw.assistantSourceIds;
++    if (typeof transferredSources === "string") { try { transferredSources = JSON.parse(transferredSources.slice(0, 1200)); } catch { transferredSources = []; } }
++    const assistantSourceIds = JSON.stringify(Array.isArray(transferredSources) ? [...new Set(transferredSources.filter(id => typeof id === "number" && Number.isSafeInteger(id) && id > 0 && !(id >= 4_000_000_001 && id <= 4_000_001_549)))].slice(0, 6) : []);
+     const conversationTranscript = cleanMultiline(raw.conversationTranscript, "تفريغ المحادثة", { max: Infinity, required: false });
+     const conversationSummary = cleanMultiline(raw.conversationSummary, "ملخص المحادثة", { max: Infinity, required: false });
+     const assistantResearch = cleanMultiline(raw.assistantResearch, "تحليل المساعد", { max: Infinity, required: false });
+@@ -64,5 +68,5 @@ export function validateMemoInput(raw: Record<string, unknown>) {
+     if(legalRoute.status!=="ready") throw Object.assign(new RequestError(legalRoute.question,422),{stage:"legal_route_review",missingFacts:[{key:"legal.route",question:legalRoute.question}],legalRoute:legalRouteSummary(legalRoute)});
+     const matter = assessMatterFacts(facts + " " + requests + " " + allParties);
+     if (!matter.ready && !available) throw Object.assign(new RequestError("قبل إعداد المذكرة، يلزم توضيح الوقائع: " + matter.missing.map(g => g.ar).slice(0, 3).join(" "), 422), { stage: "fact_clarification", missingFacts: matter.missing.map(g => ({ key: g.key, question: g.ar })) });
+-    return { caseType, clientName, court, courtCircuit, caseNumber, otherParty, partyRole, allParties, facts, requests, legalIssues, caseStory, conversationTranscript, conversationSummary, assistantResearch, extraFields, documentKind, caseStage, legalRoute, preparationNotes: preparation?.notes || [] };
++    return { caseType, clientName, court, courtCircuit, caseNumber, otherParty, partyRole, allParties, facts, requests, legalIssues, caseStory, documentContext, assistantSourceIds, conversationTranscript, conversationSummary, assistantResearch, extraFields, documentKind, caseStage, legalRoute, preparationNotes: preparation?.notes || [] };
+ }
+diff --git a/lib/memo-preparation.ts b/lib/memo-preparation.ts
+index 88986e4..e5a697f 100644
+--- a/lib/memo-preparation.ts
++++ b/lib/memo-preparation.ts
+@@ -5,7 +5,27 @@ import { requestedDocumentType } from "./document-classification";
+ export const availableEvidenceMode = "available_evidence";
+ const required = { caseType: "نوع القضية", court: "المحكمة", clientName: "اسم مقدم المذكرة", otherParty: "اسم الطرف الآخر", partyRole: "الصفة", requests: "الطلبات" };
+ const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
+-const present = (value: unknown) => text(value) && !/^\[.*غير (?:مذكور|مذكورة|واردة)/.test(text(value));
++export const isMemoFieldAvailable = (value: unknown) => {
++  const current = text(value).normalize("NFKC");
++  return Boolean(current) && !/^\[[^\]\n]*غير (?:مذكور|مذكورة|وارد|واردة|محدد|محددة|متاح|متاحة)[^\]\n]*\]$/u.test(current)
++    && !/^(?:auto|automatic|تحديد تلقائي|تلقائي|غير (?:مذكور|مذكورة|محدد|محددة|معلوم|معلومة|معروف|معروفة|متاح|متاحة)|مجهول|لم يذكر)$/iu.test(current);
++};
++const present = isMemoFieldAvailable;
++const partyText = (value: string) => value.normalize("NFKC").replace(/[\u064b-\u065f\u0670ـ]/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
++const partyRoleLabel = (value: string) => /^(?:ال)?(?:مدع[ىي](?:ة)?(?: عليه(?:ا)?)?|مست[أا]نف(?:ة)?(?: ضده(?:ا)?)?|طاعن(?:ة)?|مطعون ضده(?:ا)?|متهم(?:ة)?|مجني عليه(?:ا)?|شاهد(?:ة)?|خصم|موكل|عميل|طرف(?: أول| ثاني| آخر)?)$/u.test(partyText(value));
++function supportedExtractedParties(value: string, context: string) {
++  const source = ` ${partyText(context)} `;
++  return value.split(/[\r\n؛;]+/u).map(line => line.trim()).filter(line => {
++    if (!line) return false;
++    const parts = line.split(/\s*[—–:：]\s*/u);
++    // Structured output is one name and one role per line. Never approve a
++    // role label merely because that common label occurs in the case text.
++    if (parts.length > 2) return false;
++    const name = parts.length === 2 ? partyRoleLabel(parts[0]) ? parts[1] : parts[0] : line;
++    const literalName = partyText(name);
++    return literalName.length >= 3 && !partyRoleLabel(name) && source.includes(` ${literalName} `);
++  }).join("\n");
++}
+ export const hasProvisionalMemoCourt = (input: Record<string, unknown>) => input.courtInference === "provisional_first_instance" && input.court === "المحكمة الكلية";
+ 
+ export function preparationContext(raw: Record<string, unknown>) {
+@@ -14,10 +34,11 @@ export function preparationContext(raw: Record<string, unknown>) {
+ }
+ export function prepareMemoDraft(raw: Record<string, unknown>, extracted: Record<string, unknown> = {}) {
+   const input: Record<string, unknown> = { ...raw };
++  for (const key of [...Object.keys(required), "courtCircuit"]) if (!present(input[key])) input[key] = "";
+   const carriedDefault = hasProvisionalMemoCourt(raw);
+   if (carriedDefault) { input.court = ""; delete input.courtInference; }
+   const context = preparationContext(raw);
+-  const stated=statedIntakeFields(context,text(raw.clientName));
++  const stated=statedIntakeFields(context,present(raw.clientName)?text(raw.clientName):"");
+   const forum=currentIntakeForum(context);
+   for (const [key,value] of Object.entries(stated)) if (key!=="court"&&key!=="courtCircuit"&&!present(input[key])) input[key]=value;
+   const forumConflict = forum.conflict || intakeCourtDisagrees(!carriedDefault && present(raw.court) ? raw.court : "", forum.court);
+@@ -30,7 +51,8 @@ export function prepareMemoDraft(raw: Record<string, unknown>, extracted: Record
+     if (present(input[key]) || !text(value) || ["documentKind","court","courtCircuit"].includes(key) || key==="caseType"&&inferred.conflict) continue;
+     // Reject a model-supplied identity/date that has no literal support.
+     if (identity.has(key) && !context.normalize("NFKC").includes(text(value).normalize("NFKC"))) continue;
+-    input[key] = text(value);
++    const accepted = key === "allParties" ? supportedExtractedParties(text(value), context) : text(value);
++    if (accepted) input[key] = accepted;
+   }
+   const position = inferProceduralPosition(memoProcedureContext(input), text(input.clientName), text(input.otherParty),true);
+   if (!position.conflict && !position.needsActor) input.partyRole=memoPartyRole(present(input.partyRole)?text(input.partyRole):"",position);
+@@ -59,7 +81,7 @@ export function prepareMemoDraft(raw: Record<string, unknown>, extracted: Record
+   const rawRoute=resolveLegalDraftingRoute(Object.fromEntries(Object.entries(input).map(([key,value])=>[key,text(value)])));
+   const legalRoute=forumConflict
+     ? {...rawRoute,status:"needs_clarification" as const,id:"",issueCodes:["court_stage_conflict"],question:"المحكمة أو الدائرة المختارة لا تتطابق مع بيانات الإجراء الحالي. راجع المحكمة الحالية ولا تخلطها بالمحكمة التي أصدرت الحكم السابق."}
+-    : inferred.conflict||matterTypeDisagrees(stated.caseType||text(raw.caseType),inferred.caseType)||criminalGradeDisagrees(stated.caseType||text(raw.caseType),inferred.caseType)
++    : inferred.conflict||matterTypeDisagrees(stated.caseType||(present(raw.caseType)?text(raw.caseType):""),inferred.caseType)||criminalGradeDisagrees(stated.caseType||(present(raw.caseType)?text(raw.caseType):""),inferred.caseType)
+     ? {...rawRoute,status:"needs_clarification" as const,id:"",issueCodes:["conflicting_subjects"],question:"ما نوع القضية الحالية؟ ورد في المعطيات ما يشير إلى أكثر من مسار؛ ميّز الطلب الحالي عن الخلفية."}
+     : rawRoute;
+   return { input, missingFields, legalRoute:legalRouteSummary(legalRoute), routeQuestions:legalRoute.status==="ready"?[]:[{key:"legal.route",question:legalRoute.question}], notes: [
+diff --git a/lib/memo-submission.ts b/lib/memo-submission.ts
+index 8e1eab0..3a82d05 100644
+--- a/lib/memo-submission.ts
++++ b/lib/memo-submission.ts
+@@ -15,20 +15,29 @@ function caseKey(input: Record<string, string>) {
+   return JSON.stringify(Object.keys(input).filter(key => input[key]?.trim()).sort().map(key => [key, input[key]]));
+ }
+ 
++function sourceEvidenceKey(input: Record<string, string>) {
++  // Final-screen court/type corrections are authoritative. A changed source
++  // narrative, attachment analysis or later judgment is not a cosmetic default.
++  const keys = ["facts", "requests", "caseStory", "documentContext", "allParties", "conversationTranscript", "judgmentNumber", "judgmentDate", "judgmentCourt", "judgmentOperative", "caseStage"];
++  return caseKey(Object.fromEntries(keys.map(key => [key, input[key] || ""])));
++}
++
+ export class MemoSubmissionSession {
+   private busy = false;
+   private preparedKey = "";
++  private preparedSourceKey = "";
+   begin() { if (this.busy) return false; this.busy = true; return true; }
+   end() { this.busy = false; }
+   async prepare(input: Record<string, string>, operation: () => Promise<{ input?: Record<string, string> }>, reviewedInput = false) {
+-    // Final review adds form defaults; send the reviewed fields unchanged and
+-    // let the existing server validator check them instead of extracting again.
+-    if ((reviewedInput && this.preparedKey) || caseKey(input) === this.preparedKey) return input;
++    // Do not repeat extraction for cosmetic defaults or manual court corrections,
++    // but never cache an earlier analysis over newly supplied case evidence.
++    if ((reviewedInput && this.preparedKey && sourceEvidenceKey(input) === this.preparedSourceKey) || caseKey(input) === this.preparedKey) return input;
+     const prepared = await operation();
+     if (!prepared.input || typeof prepared.input !== "object" || Array.isArray(prepared.input) || Object.values(prepared.input).some(value => typeof value !== "string")) {
+       throw new MemoSubmissionError("", "preparation");
+     }
+     this.preparedKey = caseKey(prepared.input);
++    this.preparedSourceKey = sourceEvidenceKey(prepared.input);
+     return prepared.input;
+   }
+ }
+diff --git a/scripts/check-dashboard-quality.mjs b/scripts/check-dashboard-quality.mjs
+index 7b1eadb..90ba1f9 100644
+--- a/scripts/check-dashboard-quality.mjs
++++ b/scripts/check-dashboard-quality.mjs
+@@ -3,6 +3,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
+ import path from 'node:path';
+ 
+ export const dashboardChecks=[
++ {id:'memo-intake-extraction',files:['tests/memo-intake-core-preserved.test.mjs','tests/memo-preparation.test.mjs','tests/prepare-memo-route.test.mjs','tests/management-memo-intake-recovery.test.mjs','tests/memo-document-context.test.mjs','tests/memo-submission.test.mjs']},
+  {id:'memo-selected-trash',files:['tests/management-memo-trash.test.mjs','tests/memo-selected-trash-ui.test.mjs','tests/memo-row-actions.test.mjs','tests/admin-memo-link.test.mjs']},
+  {id:'owner-isolated-memo-test',files:['tests/corpus-reader-runtime.test.mjs','tests/owner-memo-test.test.mjs','tests/owner-test-notice.test.mjs','tests/owner-notification-guard.test.mjs','tests/chat-memo-bridge.test.mjs']},
+  {id:'court-inference',files:['tests/court-inference.test.mjs','tests/nonblocking-draft.test.mjs','tests/memo-cycle-acceptance.test.mjs']},
+diff --git a/scripts/check-memo-core-preserved.mjs b/scripts/check-memo-core-preserved.mjs
+index f49e327..1d2161a 100644
+--- a/scripts/check-memo-core-preserved.mjs
++++ b/scripts/check-memo-core-preserved.mjs
+@@ -11,6 +11,7 @@ import {restoreOfficeCompletion} from './restore-office-completion.mjs';
+ import {restoreCompleteCaseInput} from './restore-complete-case-input.mjs';
+ import {restoreCorpusReaderRuntime} from './restore-corpus-reader-runtime.mjs';
+ import {restoreMemoTrash} from './restore-memo-trash.mjs';
++import {restoreIntakeExtraction} from './restore-intake-extraction.mjs';
+ const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
+ const digest=value=>createHash('sha256').update(value).digest('hex');
+ export function instructionDigest(source){
+@@ -42,6 +43,7 @@ export function checkMemoCore(){
+   const menu=JSON.parse(readFileSync(resolve(root,'specs/125-document-request-classification/protected-intake-options.json'),'utf8'));
+   const statusDelay=JSON.parse(readFileSync(resolve(root,'specs/126-memo-pipeline-recovery/protected-status-delay.json'),'utf8'));
+   function originalTransport(file,source){
++    source=restoreIntakeExtraction(file,source);
+     source=restoreMemoTrash(file,source);
+     source=restoreCorpusReaderRuntime(file,source);
+     source=restoreOfficeCompletion(file,source);
+diff --git a/tests/management-memo-trash.test.mjs b/tests/management-memo-trash.test.mjs
+index 85d7265..312f01e 100644
+--- a/tests/management-memo-trash.test.mjs
++++ b/tests/management-memo-trash.test.mjs
+@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
+ import {readFileSync} from 'node:fs';
+ import {createHash} from 'node:crypto';
+ import {restoreMemoTrash} from '../scripts/restore-memo-trash.mjs';
++import {restoreIntakeExtraction} from '../scripts/restore-intake-extraction.mjs';
+ import {emailHarness} from './fixtures/user-email-harness.mjs';
+ const manager={email:'administrator@example.test',role:'administrator'};
+ const seed=(h,id,status='needs_review',text='مذكرة اصطناعية محفوظة للاختبار، لا تمثل قضية أو بيانات شخص حقيقي.')=>{
+@@ -169,7 +170,7 @@ test('Gmail preserves a real accepted receipt when the reviewer marks a nondelet
+ test('protected-source exceptions admit only the exact reviewed trash guards and restore each immutable baseline',()=>{
+  const manifest=JSON.parse(readFileSync(new URL('../specs/288-selected-memo-trash/protected-trash.json',import.meta.url),'utf8'));
+  for(const [file,entry] of Object.entries(manifest.files)){
+-  const source=readFileSync(new URL('../'+file,import.meta.url),'utf8'),restored=restoreMemoTrash(file,source);
++  const source=restoreIntakeExtraction(file,readFileSync(new URL('../'+file,import.meta.url),'utf8')),restored=restoreMemoTrash(file,source);
+   assert.equal(createHash('sha256').update(restored).digest('hex'),entry.baseSha256,file);
+   assert.throws(()=>restoreMemoTrash(file,source+'\n// unexpected extra edit\n'),/Unreviewed/,file);
+  }
+diff --git a/tests/memo-office-core-preserved.test.mjs b/tests/memo-office-core-preserved.test.mjs
+index 1f20dd2..9d3cba2 100644
+--- a/tests/memo-office-core-preserved.test.mjs
++++ b/tests/memo-office-core-preserved.test.mjs
+@@ -4,11 +4,12 @@ import {readFileSync} from 'node:fs';
+ import {createHash} from 'node:crypto';
+ import {restoreOfficeCompletion} from '../scripts/restore-office-completion.mjs';
+ import {restoreMemoTrash} from '../scripts/restore-memo-trash.mjs';
++import {restoreIntakeExtraction} from '../scripts/restore-intake-extraction.mjs';
+ import {checkMemoCore} from '../scripts/check-memo-core-preserved.mjs';
+ const manifest=JSON.parse(readFileSync(new URL('../specs/271-office-completion/protected-office-completion.json',import.meta.url),'utf8'));
+ test('only the exact reviewed intake and office completion changes restore the existing protected engine',()=>{
+  for(const [file,entry] of Object.entries(manifest.files)){
+-  const source=readFileSync(new URL('../'+file,import.meta.url),'utf8');
++  const source=restoreIntakeExtraction(file,readFileSync(new URL('../'+file,import.meta.url),'utf8'));
+   assert.equal(createHash('sha256').update(restoreOfficeCompletion(file,restoreMemoTrash(file,source))).digest('hex'),entry.baseSha256);
+   assert.throws(()=>restoreOfficeCompletion(file,restoreMemoTrash(file,source+'\n// unreviewed mutation')),/Unreviewed (?:selected memo trash )?change/);
+  }
+diff --git a/tests/memo-preparation.test.mjs b/tests/memo-preparation.test.mjs
+index 028876d..2b17cc4 100644
+--- a/tests/memo-preparation.test.mjs
++++ b/tests/memo-preparation.test.mjs
+@@ -31,3 +31,15 @@ test('shared intake prioritizes the current case, keeps prior judgment separate,
+  assert.equal(input.clientName,'الطرف الاختباري');assert.equal(input.partyRole,'متهم');
+  assert.equal(input.judgmentNumber,'٢٤/٢٠٢٤');assert.match(input.otherParty,/غير مذكور/);
+ });
++test('automatic selections and saved gaps share one absent-field predicate without discarding bracketed facts',()=>{
++ const {isMemoFieldAvailable}=load('memo-preparation');
++ for(const value of ['',null,undefined,'auto','Automatic','تحديد تلقائي','غير محدد','[اسم مقدم المذكرة غير مذكور في المدخلات]'])assert.equal(isMemoFieldAvailable(value),false);
++ for(const value of ['المحكمة الكلية','[وقائع الدعوى] نص كاف غير مذكور في عنوان آخر','اسم راجعه المستخدم'])assert.equal(isMemoFieldAvailable(value),true);
++});
++test('model supplied party lines retain supported names and roles but cannot introduce an absent identity',()=>{
++ const raw={facts:'عينة اصطناعية: عميل الاختبار سلّم خصم الاختبار قرضاً ولم يسترده، ويطلب رده وفق المستند.'};
++ const result=prepareMemoDraft(raw,{allParties:'عميل الاختبار — مدعٍ\nشخص اقترحه النموذج — مدعى عليه\nالمدعى عليه: خصم الاختبار\nالخصم: اسم آخر اخترعه النموذج'});
++ assert.match(result.input.allParties,/عميل الاختبار — مدعٍ/);assert.match(result.input.allParties,/المدعى عليه: خصم الاختبار/);assert.doesNotMatch(result.input.allParties,/اقترحه النموذج|اخترعه النموذج/);
++ const reviewed='طرف راجعه المستخدم — مدعٍ\nخصم راجعه المستخدم — مدعى عليه';
++ assert.equal(prepareMemoDraft({...raw,allParties:reviewed},{allParties:'اسم اقترحه النموذج — مدع'}).input.allParties,reviewed);
++});
+diff --git a/tests/memo-submission.test.mjs b/tests/memo-submission.test.mjs
+index 9c4066a..40b86ab 100644
+--- a/tests/memo-submission.test.mjs
++++ b/tests/memo-submission.test.mjs
+@@ -43,6 +43,18 @@ test('a final screen without an earlier prepared case still performs the require
+   assert.equal(calls,1);
+ });
+ 
++test('new source evidence on the final screen invalidates preparation without erasing manual court corrections',async()=>{
++  for(const [key,value] of Object.entries({facts:'وقائع اصطناعية جديدة بعد المراجعة',requests:'طلبات اصطناعية معدلة',caseStory:'رواية أصلية اصطناعية جديدة',documentContext:'مرفق اصطناعي جديد يتضمن الحكم',allParties:'أطراف اصطناعية إضافية',judgmentOperative:'حكم اصطناعي لاحق أول درجة'})) {
++    const session=new MemoSubmissionSession();let calls=0;
++    const prepared=await session.prepare({facts:'وقائع اصطناعية أصلية'},async()=>({input:{facts:'وقائع اصطناعية أصلية',requests:'طلبات اصطناعية',draftMode:'available_evidence'}}));
++    const reviewed={...prepared,[key]:value,court:'محكمة راجعها المستخدم'};
++    const submitted=await session.prepare(reviewed,async()=>{calls++;return{input:{...reviewed,analysisRefreshed:'1'}};},true);
++    assert.equal(calls,1,`${key} must reprepare changed evidence, even after a previous review`);
++    assert.equal(submitted.court,reviewed.court);
++    assert.equal(submitted[key],value);
++  }
++});
++
+ test('a synchronous guard blocks duplicate clicks before React renders and can be released on every exit',()=>{
+   const session=new MemoSubmissionSession();assert.equal(session.begin(),true);assert.equal(session.begin(),false);
+   session.end();assert.equal(session.begin(),true);session.end();
+diff --git a/tests/prepare-memo-route.test.mjs b/tests/prepare-memo-route.test.mjs
+index 1b0d897..8890539 100644
+--- a/tests/prepare-memo-route.test.mjs
++++ b/tests/prepare-memo-route.test.mjs
+@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
+ import {readFileSync} from "node:fs";
+ import vm from "node:vm";
+ import ts from "typescript";
+-function load(relative,dependencies){const exports={};vm.runInNewContext(ts.transpileModule(readFileSync(new URL(relative,import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:name=>name.endsWith("/assistant-input")?load("../lib/assistant-input.ts",{}):name.endsWith("/document-classification")?load("../lib/document-classification.ts",{}):name.endsWith("/legal-drafting-routes")?load("../lib/legal-drafting-routes.ts",{}):dependencies[name],Response,Request,console:{warn:()=>{}},Object,String});return exports;}
++function load(relative,dependencies){const exports={};vm.runInNewContext(ts.transpileModule(readFileSync(new URL(relative,import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:name=>name.endsWith("/assistant-input")?load("../lib/assistant-input.ts",{}):name.endsWith("/document-classification")?load("../lib/document-classification.ts",{}):name.endsWith("/legal-drafting-routes")?load("../lib/legal-drafting-routes.ts",{}):name.endsWith("/memo-extraction")?load("../lib/memo-extraction.ts",{"./memo-preparation":preparation}):dependencies[name],Response,Request,AbortSignal,console:{warn:()=>{}},Object,String});return exports;}
+ const procedure=load("../lib/procedural-position.ts",{});
+ const preparation=load("../lib/memo-preparation.ts",{"./procedural-position":procedure});
+ class RequestError extends Error {constructor(message,status){super(message);this.status=status;}}
+@@ -19,3 +19,61 @@ test("attachments supplement missing names and requests while reviewed facts sur
+  const response=await endpoint(async()=>({facts:"إعادة صياغة غير مطلوبة",clientName:"طرف تجريبي",otherParty:"اسم مخترع",requests:"رفض المطالبة الاصطناعية"}))(request({facts,documentContext:"مستند اصطناعي مقدم من طرف تجريبي"}));
+  assert.equal(response.status,200);const result=await response.json();assert.equal(result.input.facts,facts);assert.equal(result.input.clientName,"طرف تجريبي");assert.match(result.input.otherParty,/غير مذكور/);assert.equal(result.input.requests,"رفض المطالبة الاصطناعية");
+ });
++const syntheticStory="عينة اصطناعية: سلم عميل الاختبار مبلغ قرض إلى خصم الاختبار ولم يسترده بعد حلول الأجل، ويريد استرداد المبلغ بحسب المستند المرفق.";
++test("saved missing-field markers and automatic selections still trigger extraction",async()=>{
++ let calls=0;
++ const response=await endpoint(async()=>{calls++;return {clientName:"عميل الاختبار",otherParty:"خصم الاختبار",caseType:"مدني",partyRole:"مدع",requests:"أطلب إلزام الخصم برد القرض"};})(request({facts:syntheticStory,caseStory:syntheticStory,caseType:"auto",court:"تحديد تلقائي",clientName:"[اسم مقدم المذكرة غير مذكور في المدخلات]",otherParty:"[اسم الطرف الآخر غير مذكور في المدخلات]",partyRole:"[الصفة غير مذكور في المدخلات]",requests:"[الطلبات غير مذكور في المدخلات]"}));
++ const result=await response.json();
++ assert.equal(response.status,200);assert.equal(calls,1);assert.equal(result.input.clientName,"عميل الاختبار");assert.equal(result.input.otherParty,"خصم الاختبار");assert.equal(result.input.requests,"أطلب إلزام الخصم برد القرض");assert.equal(result.legalRoute.status,"ready");assert.equal(result.input.officeCompletionPending,undefined);
++});
++test("partial successful extraction is accumulated up to three passes without replacing reviewed fields",async()=>{
++ let calls=0;
++ const responses=[{legalIssues:"مسألة اصطناعية مستخرجة",clientName:"اسم بديل غير مسند"},{otherParty:"خصم الاختبار"},{requests:"أطلب إلزام الخصم برد القرض"}];
++ const response=await endpoint(async()=>responses[calls++])(request({facts:syntheticStory,caseStory:syntheticStory,clientName:"اسم راجعه المستخدم",partyRole:"مدع",court:"المحكمة الكلية"}));
++ const result=await response.json();
++ assert.equal(response.status,200);assert.equal(calls,3);assert.equal(result.input.clientName,"اسم راجعه المستخدم");assert.equal(result.input.otherParty,"خصم الاختبار");assert.equal(result.input.requests,"أطلب إلزام الخصم برد القرض");assert.equal(result.input.caseType,"مدني");assert.equal(result.legalRoute.status,"ready");
++});
++test("extraction stops at three successful partial passes without inventing unresolved fields",async()=>{
++ let calls=0;
++ const response=await endpoint(async()=>{calls++;return {}; })(request({facts:syntheticStory}));
++ const result=await response.json();assert.equal(calls,3);assert.equal(result.extraction.attempts,3);assert.equal(result.extraction.unavailable,false);assert.match(result.input.clientName,/غير مذكور/);assert.equal(response.status,200);
++});
++test("provider failure stops immediately while preserving already accepted partial fields",async()=>{
++ let calls=0;
++ const response=await endpoint(async()=>{if(++calls===2)throw Error("synthetic provider unavailable");return{otherParty:"خصم الاختبار"};})(request({facts:syntheticStory,clientName:"اسم راجعه المستخدم"}));
++ const result=await response.json();assert.equal(calls,2);assert.equal(result.extraction.attempts,1);assert.equal(result.extraction.unavailable,true);assert.equal(result.input.otherParty,"خصم الاختبار");assert.match(result.input.requests,/غير مذكور/);
++});
++test("already complete data do not cause extraction, and prior office-pending flags clear",async()=>{
++ let calls=0;
++ const response=await endpoint(async()=>{calls++;return {}; })(request({facts:syntheticStory,clientName:"اسم راجعه المستخدم",otherParty:"خصم الاختبار",partyRole:"مدع",caseType:"مدني",court:"المحكمة الكلية",requests:"أطلب إلزام الخصم برد القرض",officeCompletionPending:"1"}));
++ const result=await response.json();assert.equal(calls,0);assert.equal(result.legalRoute.status,"ready");assert.equal(result.input.officeCompletionPending,undefined);
++});
++test("model-only names from a prior pass cannot bootstrap literal identity support",async()=>{
++ let calls=0;
++ const response=await endpoint(async()=>{calls++;return calls===1?{allParties:"شخص اقترحه النموذج — مدعى عليه"}:{otherParty:"شخص اقترحه النموذج"};})(request({facts:syntheticStory,clientName:"اسم راجعه المستخدم"}));
++ const result=await response.json();assert.equal(calls,3);assert.match(result.input.otherParty,/غير مذكور/);assert.doesNotMatch(result.input.allParties||"",/شخص اقترحه النموذج/);
++});
++test("an aborted extraction is not retried or returned as successful preparation",async()=>{
++ let calls=0;
++ const response=await endpoint(async()=>{calls++;throw Object.assign(Error("synthetic cancelled"),{name:"AbortError"});})(request({facts:syntheticStory}));
++ assert.equal(calls,1);assert.notEqual(response.status,200);
++});
++test("a shared total extraction budget returns accepted partial data even when transport ignores abort",async()=>{
++ const {prepareMemoWithExtraction}=load("../lib/memo-extraction.ts",{"./memo-preparation":preparation});
++ let calls=0;
++ const keepAlive=setTimeout(()=>{},200);
++ try{
++  const result=await prepareMemoWithExtraction({facts:syntheticStory,clientName:"اسم راجعه المستخدم"},async(_context,_pass,signal)=>{
++   calls++;assert.ok(signal instanceof AbortSignal);
++   if(calls===1)return{otherParty:"خصم الاختبار"};
++   return new Promise(()=>{});
++  },undefined,{budgetMs:40});
++  assert.ok(calls>=1&&calls<=2);assert.equal(result.extraction.unavailable,true);assert.equal(result.input.otherParty,"خصم الاختبار");assert.match(result.input.requests,/غير مذكور/);
++ }finally{clearTimeout(keepAlive);}
++});
++test("an actual caller abort propagates rather than returning an unavailable draft",async()=>{
++ const {prepareMemoWithExtraction}=load("../lib/memo-extraction.ts",{"./memo-preparation":preparation});
++ const controller=new AbortController();let calls=0;
++ await assert.rejects(prepareMemoWithExtraction({facts:syntheticStory},async(_context,_pass,signal)=>{calls++;assert.ok(signal instanceof AbortSignal);controller.abort();return new Promise(()=>{});},controller.signal),error=>error.name==="AbortError");
++ assert.equal(calls,1);
++});
+diff --git a/lib/memo-extraction.ts b/lib/memo-extraction.ts
+new file mode 100644
+index 0000000..f8b7928
+--- /dev/null
++++ b/lib/memo-extraction.ts
+@@ -0,0 +1,47 @@
++import { isMemoFieldAvailable, preparationContext, prepareMemoDraft } from "./memo-preparation";
++
++const extractionFields = ["facts", "requests", "clientName", "otherParty", "court", "partyRole", "caseType"] as const;
++export const memoExtractionBudgetMs = 65_000;
++type Extract = (context: string, pass: number, signal: AbortSignal) => Promise<Record<string, unknown>>;
++
++async function extractWithinBudget(extract: Extract, context: string, pass: number, signal: AbortSignal) {
++  signal.throwIfAborted();
++  let abort: () => void = () => {};
++  const stopped = new Promise<never>((_, reject) => {
++    abort = () => reject(signal.reason);
++    signal.addEventListener("abort", abort, { once: true });
++  });
++  try { return await Promise.race([extract(context, pass, signal), stopped]); }
++  finally { signal.removeEventListener("abort", abort); }
++}
++
++export async function prepareMemoWithExtraction(raw: Record<string, unknown>, extract: Extract, signal?: AbortSignal, options: { budgetMs?: number } = {}) {
++  signal?.throwIfAborted();
++  const deadline = AbortSignal.timeout(options.budgetMs ?? memoExtractionBudgetMs);
++  const extractionSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
++  const context = preparationContext(raw);
++  // Keep literal support fixed to the original case. A name proposed by one
++  // model pass must never become source evidence for a subsequent pass.
++  const supplemental: Record<string, unknown> = {};
++  let prepared = prepareMemoDraft(raw);
++  let attempts = 0, unavailable = false;
++  while (attempts < 3 && context.length >= 20 && extractionFields.some(key => !isMemoFieldAvailable(prepared.input[key]))) {
++    signal?.throwIfAborted();
++    if (deadline.aborted) { unavailable = true; break; }
++    let extracted: Record<string, unknown>;
++    try {
++      extracted = await extractWithinBudget(extract, context, attempts + 1, extractionSignal);
++      extractionSignal.throwIfAborted();
++    } catch (error) {
++      if (signal?.aborted || !deadline.aborted && error && typeof error === "object" && "name" in error && error.name === "AbortError") throw error;
++      unavailable = true;
++      break;
++    }
++    attempts++;
++    for (const [key, value] of Object.entries(extracted)) {
++      if (!isMemoFieldAvailable(prepared.input[key]) && isMemoFieldAvailable(value)) supplemental[key] = value;
++    }
++    prepared = prepareMemoDraft(raw, supplemental);
++  }
++  return { ...prepared, extraction: { attempts, unavailable } };
++}
+diff --git a/scripts/restore-intake-extraction.mjs b/scripts/restore-intake-extraction.mjs
+new file mode 100644
+index 0000000..b214c30
+--- /dev/null
++++ b/scripts/restore-intake-extraction.mjs
+@@ -0,0 +1,15 @@
++import {readFileSync} from 'node:fs';
++import {createHash} from 'node:crypto';
++const manifest=JSON.parse(readFileSync(new URL('../specs/289-intake-extraction-recovery/protected-intake.json',import.meta.url),'utf8'));
++const hash=source=>createHash('sha256').update(source).digest('hex');
++if(hash(readFileSync(new URL('../lib/memo-extraction.ts',import.meta.url),'utf8'))!==manifest.helperReviewedSha256)throw Error('Unreviewed memo extraction helper change');
++export function restoreIntakeExtraction(file,source){
++ const entry=manifest.files[file];if(!entry)return source;
++ if(hash(source)!==entry.reviewedSha256)throw Error('Unreviewed intake extraction change: '+file);
++ for(const {before,after,count} of entry.edits){
++  if(!after||source.split(after).length-1!==count)throw Error('Unexpected intake extraction edit: '+file);
++  source=source.replace(after,before);
++ }
++ if(hash(source)!==entry.baseSha256)throw Error('Intake extraction did not restore baseline: '+file);
++ return source;
++}
+diff --git a/specs/289-intake-extraction-recovery/plan.md b/specs/289-intake-extraction-recovery/plan.md
+new file mode 100644
+index 0000000..6d7cdeb
+--- /dev/null
++++ b/specs/289-intake-extraction-recovery/plan.md
+@@ -0,0 +1,5 @@
++# خطة إصلاح محدودة
++1. توحيد معنى الحقل المعروف في التحضير، وإعادة تحليل المتاح بحد صريح مع دمج آمن.
++2. استعادة سياق الطلب الإداري من السجل المحدد عند المعاينة والتنفيذ، لا من حقول خفية يرسلها المتصفح. يحتفظ نموذج التحرير بحقول التحرير المعتمدة، وتبقى البصمة والإعادة الآمنة ومنع خلط القضايا.
++3. اختبارات اصطناعية مع النقل محاكى؛ لا مصادر خارجية ولا تعديل تعليمات النماذج ولا دفع أو بريد.
++4. فحص الفروق والاختبارات والحواجز الموروثة دون تغيير توقع صحيح أو تعطيل بوابة. رقعة GitHub محدودة عند إمكان حفظها؛ نشر الأصل متعذر إلى أن يتاح اتصال TLS موثوق.
+diff --git a/specs/289-intake-extraction-recovery/protected-intake.json b/specs/289-intake-extraction-recovery/protected-intake.json
+new file mode 100644
+index 0000000..611a600
+--- /dev/null
++++ b/specs/289-intake-extraction-recovery/protected-intake.json
+@@ -0,0 +1,123 @@
++{
++  "baseCommit": "8cd95e915aef370a475f0f758bcb58fed92a21ff",
++  "helperReviewedSha256": "3c9f405d400bba1b9488f9c30bb882f03b00d58931ead6fada237c3bfdbcefc9",
++  "files": {
++    "app/api/legal/memo/route.ts": {
++      "baseSha256": "f5dde508e2727e2edefcd517b2892738d35b88751d99e69615ccfee815734748",
++      "reviewedSha256": "3fea55e7269ac83e94e61a8aa37ea6011b0550896f55be10714c4b01133d578e",
++      "edits": [
++        {
++          "before": "    await requireServiceEnabled(\"memo\", request);\n    advance(\"input_validation\");\n    const raw = await readJsonObject(request, ASSISTANT_REQUEST_BYTES);\n    const contact = management ? {} : requireMemoContact(raw);\n    // Memo sign-in is temporarily disabled for the pilot. The previous guest\n    // limit was too low for a normal test flow (retrying after document review\n    // exhausted it), so retain abuse protection while allowing real testing.\n    if (user) await enforceUserServiceLimit(user, \"memo\");\n    const { caseType, clientName, court, courtCircuit, caseNumber, otherParty, partyRole, allParties, facts, requests, legalIssues, caseStory, conversationTranscript, conversationSummary, assistantResearch, extraFields, documentKind, caseStage, legalRoute, preparationNotes } = validateMemoInput(raw);\n    draftingInstructions=legalRouteInstructions(legalRoute);\n    advance(\"payment\");\n    const entitlement = management ? { lease: undefined, result: undefined } : await reserveMemoPayment(raw);\n    if (entitlement.result) return privateJson(entitlement.result);\n    paymentLease = entitlement.lease;\n    await enforceRateLimit(request, paymentLease ? `legal-memo-paid:${paymentLease.id}` : \"legal-memo\", 12, \"hour\");\n    advance(\"intake_save\");\n    managementRequestId = await startMemoRequest({ ...extraFields, ...contact, clientName, court, courtCircuit, caseNumber, caseType, partyRole, otherParty, allParties, facts, requests, legalIssues, caseStory, conversationTranscript, conversationSummary, documentKind, caseStage, legalRoute:legalRouteSummary(legalRoute), ...(management ? { managementGenerated: true, ...(management.parentRequestId ? { parentRequestId: management.parentRequestId } : {}) } : {}) }, user, request.headers.get(\"origin\") || new URL(request.url).origin);\n    if (management) await management.onStarted(managementRequestId);\n    advance(\"generation\");\n    const primaryProvider = memoWriterProvider(await resolveTextEnvironment(env as unknown as TextProviderEnvironment));\n    const matter=assessMatterFacts(facts+\" \"+requests+\" \"+allParties);\n    if(!matter.ready && raw.draftMode !== availableEvidenceMode) {\n      await finishMemoRequest(managementRequestId, \"needs_information\", \"\", \"fact_clarification\");\n      report(\"blocked\", \"fact_clarification\");\n      return privateJson({requestId:managementRequestId,error:\"قبل إعداد المذكرة، يلزم توضيح وقائع لتحديد التشريع المناسب: \"+matter.missing.map(g=>g.ar).slice(0,3).join(\" \"),stage:\"fact_clarification\",missingFacts:matter.missing.map(g=>({key:g.key,question:g.ar})),sourceScope:\"bound_file_only\"},422);\n    }\n    const memoInput: PleadingInput = await arabicMemoInput({ ...extraFields, court, courtCircuit, caseNumber, clientName, partyRole, otherParty, allParties, caseType, facts, requests, conversationTranscript, conversationSummary, assistantResearch, documentKind, caseStage }, generateText);\n    // Original narrative stays verbatim beside the extracted fields, within this case only.\n    if (caseStory) memoInput.caseStory = caseStory;\n    for (const key of Object.keys(extraFields)) extraFields[key] = memoInput[key];\n    const kind = legalRoute.kind;\n    memoInput.legalRouteId=legalRoute.id;memoInput.legalRouteRevision=legalDraftingRouteRevision;\n    const template = await loadApprovedTemplate(kind === \"appeal\" ? \"appeal\" : \"claim\");\n    const referenceStyle = selectDraftingReference(legalRoute, template.referenceStyle, memoInput);\n    if (referenceStyle.instructions) draftingInstructions += \"\\n\" + referenceStyle.instructions;\n    const researchContext = `المسار المحدد: ${legalRoute.id}\\nنوع القضية: ${caseType}\\nالوقائع: ${facts}\\nالطلبات: ${requests}\\nملاحظات إضافية: ${legalIssues || \"لا توجد\"}\\nالرواية الأصلية للمراجعة: ${caseStory || \"لم ترفق رواية منفصلة\"}`;\n    let searchQueries = [...legalRouteResearchQueries(legalRoute), ...caseResearchQueries(memoInput), caseType, legalIssues, facts.slice(0, 1_400), requests.slice(0, 800)];\n",
++          "after": "    await requireServiceEnabled(\"memo\", request);\n    advance(\"input_validation\");\n    const raw = await readJsonObject(request, ASSISTANT_REQUEST_BYTES);\n    const contact = management ? {} : requireMemoContact(raw);\n    // Memo sign-in is temporarily disabled for the pilot. The previous guest\n    // limit was too low for a normal test flow (retrying after document review\n    // exhausted it), so retain abuse protection while allowing real testing.\n    if (user) await enforceUserServiceLimit(user, \"memo\");\n    const { caseType, clientName, court, courtCircuit, caseNumber, otherParty, partyRole, allParties, facts, requests, legalIssues, caseStory, documentContext, assistantSourceIds, conversationTranscript, conversationSummary, assistantResearch, extraFields, documentKind, caseStage, legalRoute, preparationNotes } = validateMemoInput(raw);\n    draftingInstructions=legalRouteInstructions(legalRoute);\n    advance(\"payment\");\n    const entitlement = management ? { lease: undefined, result: undefined } : await reserveMemoPayment(raw);\n    if (entitlement.result) return privateJson(entitlement.result);\n    paymentLease = entitlement.lease;\n    await enforceRateLimit(request, paymentLease ? `legal-memo-paid:${paymentLease.id}` : \"legal-memo\", 12, \"hour\");\n    advance(\"intake_save\");\n    managementRequestId = await startMemoRequest({ ...extraFields, ...contact, clientName, court, courtCircuit, caseNumber, caseType, partyRole, otherParty, allParties, facts, requests, legalIssues, caseStory, documentContext, assistantSourceIds, conversationTranscript, conversationSummary, documentKind, caseStage, legalRoute:legalRouteSummary(legalRoute), ...(management ? { managementGenerated: true, ...(management.parentRequestId ? { parentRequestId: management.parentRequestId } : {}) } : {}) }, user, request.headers.get(\"origin\") || new URL(request.url).origin);\n    if (management) await management.onStarted(managementRequestId);\n    advance(\"generation\");\n    const primaryProvider = memoWriterProvider(await resolveTextEnvironment(env as unknown as TextProviderEnvironment));\n    const matter=assessMatterFacts(facts+\" \"+requests+\" \"+allParties);\n    if(!matter.ready && raw.draftMode !== availableEvidenceMode) {\n      await finishMemoRequest(managementRequestId, \"needs_information\", \"\", \"fact_clarification\");\n      report(\"blocked\", \"fact_clarification\");\n      return privateJson({requestId:managementRequestId,error:\"قبل إعداد المذكرة، يلزم توضيح وقائع لتحديد التشريع المناسب: \"+matter.missing.map(g=>g.ar).slice(0,3).join(\" \"),stage:\"fact_clarification\",missingFacts:matter.missing.map(g=>({key:g.key,question:g.ar})),sourceScope:\"bound_file_only\"},422);\n    }\n    const memoInput: PleadingInput = await arabicMemoInput({ ...extraFields, court, courtCircuit, caseNumber, clientName, partyRole, otherParty, allParties, caseType, facts, requests, conversationTranscript, conversationSummary, assistantResearch, documentKind, caseStage }, generateText);\n    // Original narrative stays verbatim beside the extracted fields, within this case only.\n    if (caseStory) memoInput.caseStory = caseStory;\n    if (documentContext) memoInput.documentContext = documentContext;\n    for (const key of Object.keys(extraFields)) extraFields[key] = memoInput[key];\n    const kind = legalRoute.kind;\n    memoInput.legalRouteId=legalRoute.id;memoInput.legalRouteRevision=legalDraftingRouteRevision;\n    const template = await loadApprovedTemplate(kind === \"appeal\" ? \"appeal\" : \"claim\");\n    const referenceStyle = selectDraftingReference(legalRoute, template.referenceStyle, memoInput);\n    if (referenceStyle.instructions) draftingInstructions += \"\\n\" + referenceStyle.instructions;\n    const researchContext = `المسار المحدد: ${legalRoute.id}\\nنوع القضية: ${caseType}\\nالوقائع: ${facts}\\nالطلبات: ${requests}\\nملاحظات إضافية: ${legalIssues || \"لا توجد\"}\\nالرواية الأصلية للمراجعة: ${caseStory || \"لم ترفق رواية منفصلة\"}`;\n    let searchQueries = [...legalRouteResearchQueries(legalRoute), ...caseResearchQueries(memoInput), caseType, legalIssues, facts.slice(0, 1_400), requests.slice(0, 800)];\n",
++          "count": 1
++        }
++      ]
++    },
++    "app/api/legal/prepare-memo/route.ts": {
++      "baseSha256": "ae09e88fdf7b1a32d9ad0b1b4bf20e66c826dc34cf29866a79bd72fcfc20fa86",
++      "reviewedSha256": "b5c4ef5261e0e99cdc39489b05ea691b8c2a2a956f8d8d820b7c73eaf0b89031",
++      "edits": [
++        {
++          "before": "import { ASSISTANT_REQUEST_BYTES } from \"@/lib/assistant-input\";\nimport { analyzeMemoDictation } from \"@/lib/openai\";\nimport { dictationFields } from \"@/lib/memo-dictation\";\nimport { prepareMemoDraft, preparationContext } from \"@/lib/memo-preparation\";\nimport { requireMemoUserOrGuest } from \"@/lib/public-auth\";\nimport { requireServiceEnabled } from \"@/lib/service-settings\";\nimport { assertSameOrigin, cleanLanguage, corsPreflight, enforceRateLimit, errorResponse, privateJson, readJsonObject, RequestError } from \"@/lib/request-security\";\nexport const OPTIONS = corsPreflight;\nexport async function POST(request: Request) {\n  try {\n    assertSameOrigin(request);\n    await requireMemoUserOrGuest(request); await requireServiceEnabled(\"memo\", request);\n    await enforceRateLimit(request, \"prepare-memo\", 30);\n    const raw = await readJsonObject(request, ASSISTANT_REQUEST_BYTES), context = preparationContext(raw);\n    if (context.length < 20) throw new RequestError(\"أضف وصف القضية أو مرفقاً لبدء إعداد المسودة.\", 422);\n    let extracted: Record<string, string> = {};\n    let extractionUnavailable = false;\n    const needsExtraction = [\"facts\", \"requests\", \"clientName\", \"otherParty\", \"court\", \"partyRole\", \"caseType\"].some(key => !String(raw[key] || \"\").trim());\n    if (needsExtraction) {\n      try { extracted = dictationFields(await analyzeMemoDictation(context, request.signal, cleanLanguage(raw.interfaceLanguage))); }\n      catch (error) {\n        if (request.signal.aborted) throw error;\n        extractionUnavailable = true;\n        // Preserve available facts and continue with marked, reviewable blanks.\n        console.warn(\"Memo preparation extraction unavailable\", { kind: error instanceof Error ? error.name : \"unknown\" });\n      }\n    }\n    const prepared = prepareMemoDraft(raw, extracted);\n    if (prepared.legalRoute.status !== \"ready\") prepared.input.officeCompletionPending = \"1\";\n    else delete prepared.input.officeCompletionPending;\n    if (String(prepared.input.facts || \"\").trim().length < 20) throw new RequestError(\"تعذرت قراءة الوقائع من المدخلات الحالية. بقيت بياناتك محفوظة لإعادة المحاولة.\", 422);\n    return privateJson(prepared);\n  } catch (error) { return errorResponse(error); }\n}\n",
++          "after": "import { ASSISTANT_REQUEST_BYTES } from \"@/lib/assistant-input\";\nimport { analyzeMemoDictation } from \"@/lib/openai\";\nimport { dictationFields } from \"@/lib/memo-dictation\";\nimport { preparationContext } from \"@/lib/memo-preparation\";\nimport { prepareMemoWithExtraction } from \"@/lib/memo-extraction\";\nimport { requireMemoUserOrGuest } from \"@/lib/public-auth\";\nimport { requireServiceEnabled } from \"@/lib/service-settings\";\nimport { assertSameOrigin, cleanLanguage, corsPreflight, enforceRateLimit, errorResponse, privateJson, readJsonObject, RequestError } from \"@/lib/request-security\";\nexport const OPTIONS = corsPreflight;\nexport async function POST(request: Request) {\n  try {\n    assertSameOrigin(request);\n    await requireMemoUserOrGuest(request); await requireServiceEnabled(\"memo\", request);\n    await enforceRateLimit(request, \"prepare-memo\", 30);\n    const raw = await readJsonObject(request, ASSISTANT_REQUEST_BYTES), context = preparationContext(raw);\n    if (context.length < 20) throw new RequestError(\"أضف وصف القضية أو مرفقاً لبدء إعداد المسودة.\", 422);\n    const prepared = await prepareMemoWithExtraction(raw, async (source, _pass, signal) => dictationFields(await analyzeMemoDictation(source, signal, cleanLanguage(raw.interfaceLanguage))), request.signal);\n    if (prepared.extraction.unavailable) console.warn(\"Memo preparation extraction unavailable\");\n    if (prepared.legalRoute.status !== \"ready\") prepared.input.officeCompletionPending = \"1\";\n    else delete prepared.input.officeCompletionPending;\n    if (String(prepared.input.facts || \"\").trim().length < 20) throw new RequestError(\"تعذرت قراءة الوقائع من المدخلات الحالية. بقيت بياناتك محفوظة لإعادة المحاولة.\", 422);\n    return privateJson(prepared);\n  } catch (error) { return errorResponse(error); }\n}\n",
++          "count": 1
++        }
++      ]
++    },
++    "app/sabeq-site.tsx": {
++      "baseSha256": "af2d187e97f9d5bd77fc2a2a043f215ef4920696345247026d2a069c16da1e5f",
++      "reviewedSha256": "a714f46e3e1a0a4d302689118825f9b4bda9584537367b1ed8e6f21882f1f484",
++      "edits": [
++        {
++          "before": "  const [memoError, setMemoError] = useState(\"\");\n  const [memoFailure, setMemoFailure] = useState<MemoSubmissionError | null>(null);\n  const [checkingRequestStatus, setCheckingRequestStatus] = useState(false);\n  const submissionSession = useRef(new MemoSubmissionSession());\n  const [memoApproved, setMemoApproved] = useState(false);\n  const [generationSeconds, setGenerationSeconds] = useState(0);\n  const generationRequest = useRef<AbortController | null>(null);\n  const caseEpoch = useRef(0);\n  const storyRequest = useRef<AbortController | null>(null);\n  const generationMounted = useRef(true);\n  const generationUi = memoGenerationCopy(language);\n  useEffect(() => { generationMounted.current = true; return () => { generationMounted.current = false; generationRequest.current?.abort(); storyRequest.current?.abort(); }; }, []);\n  const applyMemoRequestStatus = useMemo(() => (requestStatus: MemoRequestStatusResponse) => {\n    const ui = memoRequestRefreshCopy[language];\n    if ((requestStatus.status === \"needs_review\" || requestStatus.status === \"generated\") && requestStatus.hasDraft) {\n      setMemoFailure(new MemoSubmissionError(\"\", \"document_review\", requestStatus.requestId, 422));\n",
++          "after": "  const [memoError, setMemoError] = useState(\"\");\n  const [memoFailure, setMemoFailure] = useState<MemoSubmissionError | null>(null);\n  const [checkingRequestStatus, setCheckingRequestStatus] = useState(false);\n  const submissionSession = useRef(new MemoSubmissionSession());\n  const [memoApproved, setMemoApproved] = useState(false);\n  const [generationSeconds, setGenerationSeconds] = useState(0);\n  const generationRequest = useRef<AbortController | null>(null);\n  const caseEpoch = useRef(0);\n  const documentAnalysisEpoch = useRef(0);\n  const storyRequest = useRef<AbortController | null>(null);\n  const generationMounted = useRef(true);\n  const generationUi = memoGenerationCopy(language);\n  useEffect(() => { generationMounted.current = true; return () => { generationMounted.current = false; generationRequest.current?.abort(); storyRequest.current?.abort(); }; }, []);\n  const applyMemoRequestStatus = useMemo(() => (requestStatus: MemoRequestStatusResponse) => {\n    const ui = memoRequestRefreshCopy[language];\n    if ((requestStatus.status === \"needs_review\" || requestStatus.status === \"generated\") && requestStatus.hasDraft) {\n      setMemoFailure(new MemoSubmissionError(\"\", \"document_review\", requestStatus.requestId, 422));\n",
++          "count": 1
++        },
++        {
++          "before": "    },\n  }[language];\n\n  function formatDocumentSize(bytes: number) {\n    return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;\n  }\n\n  function invalidateAnalysis() {\n    setAnalysisStatus(\"idle\");\n    setAnalysisNotice(\"\");\n    setAnalysisWarnings([]);\n  }\n\n  function addDocuments(incoming: File[]) {\n    const supported = new Set([\"pdf\", \"docx\", \"txt\", \"rtf\", \"jpg\", \"jpeg\", \"png\", \"webp\"]);\n    const supportedMimeTypes = new Set([\n",
++          "after": "    },\n  }[language];\n\n  function formatDocumentSize(bytes: number) {\n    return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;\n  }\n\n  function invalidateAnalysis() {\n    documentAnalysisEpoch.current += 1;\n    setMemoData(current => { const { documentContext: _discarded, ...retained } = current; return retained; });\n    setMemoApproved(false);\n    setAnalysisStatus(\"idle\");\n    setAnalysisNotice(\"\");\n    setAnalysisWarnings([]);\n  }\n\n  function addDocuments(incoming: File[]) {\n    const supported = new Set([\"pdf\", \"docx\", \"txt\", \"rtf\", \"jpg\", \"jpeg\", \"png\", \"webp\"]);\n    const supportedMimeTypes = new Set([\n",
++          "count": 1
++        },
++        {
++          "before": "\n  async function analyzeDocuments() {\n    if (!documents.length) {\n      setAnalysisStatus(\"error\");\n      setAnalysisNotice(ui.filesRequired);\n      return;\n    }\n    const analysisEpoch = caseEpoch.current;\n    setAnalysisStatus(\"loading\");\n    setAnalysisNotice(\"\");\n    setAnalysisWarnings([]);\n    try {\n      const form = new FormData();\n      documents.forEach((file) => form.append(\"documents\", file, file.name));\n      form.set(\"language\", language);\n      const response = await memoFetch(\"/api/legal/analyze-documents\", token, { method: \"POST\", body: form });\n",
++          "after": "\n  async function analyzeDocuments() {\n    if (!documents.length) {\n      setAnalysisStatus(\"error\");\n      setAnalysisNotice(ui.filesRequired);\n      return;\n    }\n    const analysisEpoch = caseEpoch.current;\n    const attachmentEpoch = documentAnalysisEpoch.current;\n    setAnalysisStatus(\"loading\");\n    setAnalysisNotice(\"\");\n    setAnalysisWarnings([]);\n    try {\n      const form = new FormData();\n      documents.forEach((file) => form.append(\"documents\", file, file.name));\n      form.set(\"language\", language);\n      const response = await memoFetch(\"/api/legal/analyze-documents\", token, { method: \"POST\", body: form });\n",
++          "count": 1
++        },
++        {
++          "before": "        analysis?: AnalysisFields & {\n          parties: AnalysisParty[];\n          facts: string;\n          requests: string;\n          warnings: string[];\n        };\n        error?: string;\n      }>(response);\n      if (analysisEpoch !== caseEpoch.current || !generationMounted.current) return;\n      if (!response.ok || !data.analysis) throw new Error(data.error || t.error);\n      const extracted = data.analysis;\n      const newCase = isDifferentMemoCase(memoData, extracted);\n      if (newCase) { resetCaseWork(true); setVoiceFormVersion(version => version + 1); }\n      const parties = extracted.parties?.length\n        ? extracted.parties\n        : [\n            ...(extracted.clientName ? [{ name: extracted.clientName, role: extracted.partyRole }] : []),\n",
++          "after": "        analysis?: AnalysisFields & {\n          parties: AnalysisParty[];\n          facts: string;\n          requests: string;\n          warnings: string[];\n        };\n        error?: string;\n      }>(response);\n      if (analysisEpoch !== caseEpoch.current || attachmentEpoch !== documentAnalysisEpoch.current || !generationMounted.current) return;\n      if (!response.ok || !data.analysis) throw new Error(data.error || t.error);\n      const extracted = data.analysis;\n      const newCase = isDifferentMemoCase(memoData, extracted);\n      if (newCase) { resetCaseWork(true); setVoiceFormVersion(version => version + 1); }\n      const parties = extracted.parties?.length\n        ? extracted.parties\n        : [\n            ...(extracted.clientName ? [{ name: extracted.clientName, role: extracted.partyRole }] : []),\n",
++          "count": 1
++        },
++        {
++          "before": "          partyRole: extracted.partyRole || \"\",\n        otherParty: extracted.otherParty || \"\",\n        legalIssues: extracted.legalIssues || \"\",\n      });\n      setAnalysisParties(parties);\n      setFacts(extracted.facts || \"\");\n      setRequests(extracted.requests || \"\");\n      const story = memoStoryText(extracted.facts, extracted.requests);\n      setMemoData(current => ({ ...(newCase ? Object.fromEntries(Object.entries(extracted).filter(([,value]) => typeof value === \"string\")) as Record<string,string> : current), caseStory: story }));\n      lastUnderstoodStory.current = story;\n      setAnalysisWarnings(extracted.warnings || []);\n      setAnalysisStatus(\"success\");\n      setAnalysisNotice(ui.analysisReady);\n      const patch = Object.fromEntries(Object.entries(extracted).filter(([,value]) => typeof value === \"string\" && value.trim())) as Record<string,string>;\n      patch.allParties = parties.map(party => `${party.name}${party.role ? ` — ${party.role}` : \"\"}`).join(\"\\n\");\n      return patch;\n    } catch (error) {\n      setAnalysisStatus(\"error\");\n      if (analysisEpoch !== caseEpoch.current || !generationMounted.current) return;\n      setAnalysisNotice(interfaceError(error, language, t.error));\n    }\n  }\n\n  function editGeneratedMemo() {\n    clearPaymentAttempt(); paymentAttempt.current = null; setCheckout(null);\n    setMemo(\"\");\n    setMemoDocument(null);\n",
++          "after": "          partyRole: extracted.partyRole || \"\",\n        otherParty: extracted.otherParty || \"\",\n        legalIssues: extracted.legalIssues || \"\",\n      });\n      setAnalysisParties(parties);\n      setFacts(extracted.facts || \"\");\n      setRequests(extracted.requests || \"\");\n      const story = memoStoryText(extracted.facts, extracted.requests);\n      const patch = Object.fromEntries(Object.entries(extracted).filter(([,value]) => typeof value === \"string\" && value.trim())) as Record<string,string>;\n      patch.allParties = parties.map(party => `${party.name}${party.role ? ` — ${party.role}` : \"\"}`).join(\"\\n\");\n      // A separate click on \"analyse documents\" must retain the same context as\n      // analysis performed inline during submission. Keep manual fields intact.\n      setMemoData(current => ({ ...(newCase ? patch : current), caseStory: story, documentContext: JSON.stringify(patch) }));\n      lastUnderstoodStory.current = story;\n      setAnalysisWarnings(extracted.warnings || []);\n      setAnalysisStatus(\"success\");\n      setAnalysisNotice(ui.analysisReady);\n      return patch;\n    } catch (error) {\n      if (analysisEpoch !== caseEpoch.current || attachmentEpoch !== documentAnalysisEpoch.current || !generationMounted.current) return;\n      setAnalysisStatus(\"error\");\n      setAnalysisNotice(interfaceError(error, language, t.error));\n    }\n  }\n\n  function editGeneratedMemo() {\n    clearPaymentAttempt(); paymentAttempt.current = null; setCheckout(null);\n    setMemo(\"\");\n    setMemoDocument(null);\n",
++          "count": 1
++        }
++      ]
++    },
++    "lib/management-memo-generation.ts": {
++      "baseSha256": "8e9e83566ee385f9705d8e97ba61317462aa98cafe74d756666f2987557089a3",
++      "reviewedSha256": "ce0b094798ab4c4a526779115615efc1da09db8d2ea1a25b54212c93fe6959ed",
++      "edits": [
++        {
++          "before": "import { getD1 } from \"@/db\";\nimport { digest } from \"@/lib/management-auth\";\nimport { openConfig, sealConfig } from \"@/lib/management-vault\";\nimport { RequestError, cleanMultiline, cleanString } from \"@/lib/request-security\";\nimport { pleadingFields } from \"@/lib/pleading-document\";\nimport { reviewMemoCaseContext } from \"@/lib/memo-case-context\";\nimport { validateMemoInput } from \"@/lib/memo-input\";\nimport { withManagementGeneration } from \"@/lib/management-generation-context\";\n\nconst fieldLabels: Record<string,string> = { clientName:\"مقدم المذكرة\", otherParty:\"الخصم\", partyRole:\"صفة مقدم المذكرة\", court:\"المحكمة\", courtCircuit:\"الدائرة\", caseNumber:\"رقم القضية\", caseType:\"نوع القضية\", allParties:\"جميع الأطراف والصفات\", facts:\"وقائع هذه القضية\", requests:\"الطلبات\", legalIssues:\"المسائل القانونية\", caseStage:\"مرحلة القضية\", documentKind:\"صيغة المستند\", ...pleadingFields };\ntype SourceRow = {id:string; input_json:string; output_text:string; status:string; error_code:string; updated_at:string; client_name:string; case_type:string; case_number:string};\ntype Receipt = {actor:string; fingerprint:string; action:string; status:\"running\"|\"completed\"; requestId?:string; result?:Record<string,unknown>; original:SourceRow|null; fields:Record<string,string>; createdAt:string};\nconst sourceHash = (row:SourceRow) => digest(JSON.stringify([row.id,row.input_json,row.output_text,row.status,row.error_code,row.updated_at]));\nfunction idValue(value:unknown) {\n  const id=cleanString(value,\"معرف الطلب\",{max:100,required:false});\n  if(id&&!/^[A-Za-z0-9_-]+$/.test(id))throw new RequestError(\"التوليد من الأرشيف السابق غير متاح. أنشئ طلباً مستقلاً ببيانات القضية المراجعة.\",409);\n",
++          "after": "import { getD1 } from \"@/db\";\nimport { digest } from \"@/lib/management-auth\";\nimport { openConfig, sealConfig } from \"@/lib/management-vault\";\nimport { RequestError, cleanMultiline, cleanString } from \"@/lib/request-security\";\nimport { pleadingFields } from \"@/lib/pleading-document\";\nimport { reviewMemoCaseContext } from \"@/lib/memo-case-context\";\nimport { validateMemoInput } from \"@/lib/memo-input\";\nimport { withManagementGeneration } from \"@/lib/management-generation-context\";\nimport { prepareMemoWithExtraction } from \"@/lib/memo-extraction\";\nimport { analyzeMemoDictation } from \"@/lib/openai\";\nimport { dictationFields } from \"@/lib/memo-dictation\";\n\nconst fieldLabels: Record<string,string> = { clientName:\"مقدم المذكرة\", otherParty:\"الخصم\", partyRole:\"صفة مقدم المذكرة\", court:\"المحكمة\", courtCircuit:\"الدائرة\", caseNumber:\"رقم القضية\", caseType:\"نوع القضية\", allParties:\"جميع الأطراف والصفات\", facts:\"وقائع هذه القضية\", requests:\"الطلبات\", legalIssues:\"المسائل القانونية\", caseStage:\"مرحلة القضية\", documentKind:\"صيغة المستند\", ...pleadingFields };\ntype SourceRow = {id:string; input_json:string; output_text:string; status:string; error_code:string; updated_at:string; client_name:string; case_type:string; case_number:string};\ntype Receipt = {actor:string; fingerprint:string; action:string; status:\"running\"|\"completed\"; requestId?:string; result?:Record<string,unknown>; original:SourceRow|null; fields:Record<string,string>; createdAt:string};\nconst sourceHash = (row:SourceRow) => digest(JSON.stringify([row.id,row.input_json,row.output_text,row.status,row.error_code,row.updated_at]));\nfunction idValue(value:unknown) {\n  const id=cleanString(value,\"معرف الطلب\",{max:100,required:false});\n  if(id&&!/^[A-Za-z0-9_-]+$/.test(id))throw new RequestError(\"التوليد من الأرشيف السابق غير متاح. أنشئ طلباً مستقلاً ببيانات القضية المراجعة.\",409);\n",
++          "count": 1
++        },
++        {
++          "before": "  return row;\n}\nfunction fieldsFrom(value:unknown) {\n  if(!value||typeof value!==\"object\"||Array.isArray(value))throw new RequestError(\"بيانات القضية غير صحيحة.\");\n  const raw=value as Record<string,unknown>;\n  if(Object.keys(raw).some(key=>!Object.hasOwn(fieldLabels,key)))throw new RequestError(\"حقول القضية غير صحيحة.\");\n  return Object.fromEntries(Object.entries(fieldLabels).map(([key,label])=>[key,cleanMultiline(raw[key],label,{max:Infinity,required:false})]));\n}\nasync function readReceipt(key:string,actor:string) {\n  const row=await getD1().prepare(\"SELECT sealed FROM management_vault WHERE integration=?\").bind(key).first<{sealed:string}>();\n  if(!row)return null;\n  const receipt=await openConfig<Receipt>(row.sealed);\n  if(receipt.actor!==actor)throw new RequestError(\"هذه العملية غير متاحة لهذا الحساب.\",403);\n  return receipt;\n}\nconst publicReceipt=(receipt:Receipt)=>({ok:true,status:receipt.status,requestId:receipt.requestId,...receipt.result});\n",
++          "after": "  return row;\n}\nfunction fieldsFrom(value:unknown) {\n  if(!value||typeof value!==\"object\"||Array.isArray(value))throw new RequestError(\"بيانات القضية غير صحيحة.\");\n  const raw=value as Record<string,unknown>;\n  if(Object.keys(raw).some(key=>!Object.hasOwn(fieldLabels,key)))throw new RequestError(\"حقول القضية غير صحيحة.\");\n  return Object.fromEntries(Object.entries(fieldLabels).map(([key,label])=>[key,cleanMultiline(raw[key],label,{max:Infinity,required:false})]));\n}\nfunction trustedGenerationInput(row:SourceRow|null,fields:Record<string,string>) {\n  let original:Record<string,unknown>={};\n  if(row) {\n    try {\n      const value:unknown=JSON.parse(row.input_json);\n      if(!value||typeof value!==\"object\"||Array.isArray(value))throw new Error(\"invalid_input\");\n      original=value as Record<string,unknown>;\n    } catch { throw new RequestError(\"تعذرت قراءة أصل الطلب. احتفظ به وأنشئ طلباً مستقلاً.\",409); }\n  }\n  const context:Record<string,string>={};\n  // Only original user narrative and extracted attachment text may support\n  // missing facts. Assistant answers, summaries, old drafts and settings do not.\n  for(const key of [\"caseStory\",\"documentContext\"])if(typeof original[key]===\"string\")context[key]=cleanMultiline(original[key],\"المدخلات الأصلية\",{max:Infinity,required:false});\n  if(original.courtInference===\"provisional_first_instance\"&&original.court===fields.court&&fields.court===\"المحكمة الكلية\")context.courtInference=\"provisional_first_instance\";\n  let candidates:unknown=original.assistantSourceIds;\n  if(typeof candidates===\"string\") {try{candidates=JSON.parse(candidates.slice(0,1200));}catch{candidates=[];}}\n  // These are public corpus references, never transferred quotations. The\n  // generation engine still re-reads and validates every selected source.\n  const sourceIds=Array.isArray(candidates)?[...new Set(candidates.filter((id):id is number=>typeof id===\"number\"&&Number.isSafeInteger(id)&&id>0&&!(id>=4_000_000_001&&id<=4_000_001_549)))].slice(0,6):[];\n  return {input:{...context,...fields},sourceIds};\n}\nasync function readReceipt(key:string,actor:string) {\n  const row=await getD1().prepare(\"SELECT sealed FROM management_vault WHERE integration=?\").bind(key).first<{sealed:string}>();\n  if(!row)return null;\n  const receipt=await openConfig<Receipt>(row.sealed);\n  if(receipt.actor!==actor)throw new RequestError(\"هذه العملية غير متاحة لهذا الحساب.\",403);\n  return receipt;\n}\nconst publicReceipt=(receipt:Receipt)=>({ok:true,status:receipt.status,requestId:receipt.requestId,...receipt.result});\n",
++          "count": 1
++        },
++        {
++          "before": "  if(Object.keys(data).some(key=>![\"id\",\"fields\",\"expectedHash\",\"operationId\",\"action\",\"reviewed\"].includes(key))||![\"repair\",\"generate\"].includes(String(data.action))||data.reviewed!==true)throw new RequestError(\"راجع بيانات هذه القضية وأكد استقلالها قبل الحفظ أو التوليد.\");\n  const id=idValue(data.id),key=operationKey(data.operationId),fields=fieldsFrom(data.fields);\n  const fingerprint=await digest(JSON.stringify([actor,data.action,id,data.expectedHash,fields]));\n  const previous=await readReceipt(key,actor);\n  if(previous){if(previous.fingerprint!==fingerprint)throw new RequestError(\"استُخدم معرف العملية لبيانات أخرى. أعد فتح النموذج.\",409);return publicReceipt(previous);}\n  const row=id?await source(id):null;\n  if(row&&await sourceHash(row)!==data.expectedHash)throw new RequestError(\"تغير الطلب منذ فتحه. احتفظ بتعديلك ثم افتح النسخة الأحدث.\",409);\n  const context=reviewMemoCaseContext(fields);\n  if(!context.valid)throw new RequestError(\"ما زالت بيانات الأطراف الأصلية غير مرتبطة بوقائع هذه القضية. صححها قبل التوليد.\",422);\n  if(data.action===\"repair\"&&(!row||row.output_text.trim()))throw new RequestError(\"تصحيح المدخلات متاح للطلبات بلا نص محفوظ. المذكرة الموجودة تبقى كما هي؛ ولّد نسخة مستقلة بعد مراجعة البيانات.\",409);\n  if(data.action===\"generate\")validateMemoInput(fields);\n  const receipt:Receipt={actor,fingerprint,action:String(data.action),status:data.action===\"repair\"?\"completed\":\"running\",original:row,fields,createdAt:new Date().toISOString()};\n  if(data.action===\"repair\")receipt.result={repaired:true,id};\n  const sealed=await sealConfig(receipt),db=getD1();\n  const insert=row?db.prepare(`INSERT INTO management_vault(integration,sealed,updated_by)\n    SELECT ?,?,? FROM management_memo_requests WHERE id=? AND input_json=? AND output_text=? AND status=? AND error_code=? AND updated_at=? ON CONFLICT(integration) DO NOTHING`)\n    .bind(key,sealed,actor,id,row.input_json,row.output_text,row.status,row.error_code,row.updated_at)\n    :db.prepare(\"INSERT INTO management_vault(integration,sealed,updated_by) VALUES(?,?,?) ON CONFLICT(integration) DO NOTHING\").bind(key,sealed,actor);\n  if(data.action===\"repair\"&&row) {\n",
++          "after": "  if(Object.keys(data).some(key=>![\"id\",\"fields\",\"expectedHash\",\"operationId\",\"action\",\"reviewed\"].includes(key))||![\"repair\",\"generate\"].includes(String(data.action))||data.reviewed!==true)throw new RequestError(\"راجع بيانات هذه القضية وأكد استقلالها قبل الحفظ أو التوليد.\");\n  const id=idValue(data.id),key=operationKey(data.operationId),fields=fieldsFrom(data.fields);\n  const fingerprint=await digest(JSON.stringify([actor,data.action,id,data.expectedHash,fields]));\n  const previous=await readReceipt(key,actor);\n  if(previous){if(previous.fingerprint!==fingerprint)throw new RequestError(\"استُخدم معرف العملية لبيانات أخرى. أعد فتح النموذج.\",409);return publicReceipt(previous);}\n  const row=id?await source(id):null;\n  if(row&&await sourceHash(row)!==data.expectedHash)throw new RequestError(\"تغير الطلب منذ فتحه. احتفظ بتعديلك ثم افتح النسخة الأحدث.\",409);\n  const context=reviewMemoCaseContext(fields);\n  if(data.action===\"repair\"&&!context.valid)throw new RequestError(\"ما زالت بيانات الأطراف الأصلية غير مرتبطة بوقائع هذه القضية. صححها قبل التوليد.\",422);\n  if(data.action===\"repair\"&&(!row||row.output_text.trim()))throw new RequestError(\"تصحيح المدخلات متاح للطلبات بلا نص محفوظ. المذكرة الموجودة تبقى كما هي؛ ولّد نسخة مستقلة بعد مراجعة البيانات.\",409);\n  const receipt:Receipt={actor,fingerprint,action:String(data.action),status:data.action===\"repair\"?\"completed\":\"running\",original:row,fields,createdAt:new Date().toISOString()};\n  if(data.action===\"repair\")receipt.result={repaired:true,id};\n  const sealed=await sealConfig(receipt),db=getD1();\n  const insert=row?db.prepare(`INSERT INTO management_vault(integration,sealed,updated_by)\n    SELECT ?,?,? FROM management_memo_requests WHERE id=? AND input_json=? AND output_text=? AND status=? AND error_code=? AND updated_at=? ON CONFLICT(integration) DO NOTHING`)\n    .bind(key,sealed,actor,id,row.input_json,row.output_text,row.status,row.error_code,row.updated_at)\n    :db.prepare(\"INSERT INTO management_vault(integration,sealed,updated_by) VALUES(?,?,?) ON CONFLICT(integration) DO NOTHING\").bind(key,sealed,actor);\n  if(data.action===\"repair\"&&row) {\n",
++          "count": 1
++        },
++        {
++          "before": "      WHERE id=? AND input_json=? AND output_text=? AND status=? AND error_code=? AND updated_at=? AND EXISTS(SELECT 1 FROM management_vault WHERE integration=? AND sealed=?)`)\n      .bind(JSON.stringify(corrected),fields.clientName,fields.caseType,fields.caseNumber,id,row.input_json,row.output_text,row.status,row.error_code,row.updated_at,key,sealed)]);\n    if(results[0].meta.changes!==1||results[1].meta.changes!==1)throw new RequestError(\"تغير الطلب أثناء التصحيح. أعد فتحه دون تكرار الحفظ.\",409);\n    return publicReceipt(receipt);\n  }\n  const inserted=await insert.run();\n  if(inserted.meta.changes!==1){const existing=await readReceipt(key,actor);if(existing?.fingerprint===fingerprint)return publicReceipt(existing);throw new RequestError(\"تغير الطلب أثناء بدء التوليد. أعد فتحه.\",409);}\n  try {\n    const origin=new URL(request.url).origin;\n    const internal=new Request(new URL(\"/api/legal/memo\",origin),{method:\"POST\",headers:{\"Content-Type\":\"application/json\",Origin:origin},body:JSON.stringify(fields),signal:request.signal});\n    if (!engine) throw new Error(\"Generation engine was not supplied\");\n    const run=engine;\n    const response=await withManagementGeneration(internal,{parentRequestId:id||undefined,onStarted:async requestId=>{receipt.requestId=requestId;await writeReceipt(key,receipt);}},run);\n    const result=await response.json() as Record<string,unknown>;\n    receipt.requestId=typeof result.requestId===\"string\"?result.requestId:receipt.requestId;\n    receipt.result={ok:response.ok,error:typeof result.error===\"string\"?result.error:undefined,stage:typeof result.stage===\"string\"?result.stage:undefined,hasDraft:result.reviewDraftSaved===true||(typeof result.memo===\"string\"&&!!result.memo.trim()),responseStatus:response.status};\n  } catch {\n    receipt.result={ok:false,error:\"تعذر إكمال التوليد. تحقق من الطلب المستقل المحفوظ قبل المحاولة من جديد.\",responseStatus:503};\n  }\n  receipt.status=\"completed\";await writeReceipt(key,receipt);\n  return publicReceipt(receipt);\n}\n",
++          "after": "      WHERE id=? AND input_json=? AND output_text=? AND status=? AND error_code=? AND updated_at=? AND EXISTS(SELECT 1 FROM management_vault WHERE integration=? AND sealed=?)`)\n      .bind(JSON.stringify(corrected),fields.clientName,fields.caseType,fields.caseNumber,id,row.input_json,row.output_text,row.status,row.error_code,row.updated_at,key,sealed)]);\n    if(results[0].meta.changes!==1||results[1].meta.changes!==1)throw new RequestError(\"تغير الطلب أثناء التصحيح. أعد فتحه دون تكرار الحفظ.\",409);\n    return publicReceipt(receipt);\n  }\n  const inserted=await insert.run();\n  if(inserted.meta.changes!==1){const existing=await readReceipt(key,actor);if(existing?.fingerprint===fingerprint)return publicReceipt(existing);throw new RequestError(\"تغير الطلب أثناء بدء التوليد. أعد فتحه.\",409);}\n  try {\n    // Claim the exact operation before model extraction, so concurrent clicks\n    // cannot invoke a paid provider twice. Reuse only this row's trusted context.\n    const trusted=trustedGenerationInput(row,fields);\n    const prepared=await prepareMemoWithExtraction(trusted.input,async (context,_pass,extractionSignal)=>dictationFields(await analyzeMemoDictation(context,extractionSignal,\"ar\")),request.signal);\n    validateMemoInput(prepared.input);\n    const generationInput={...prepared.input,...(trusted.sourceIds.length?{assistantSourceIds:trusted.sourceIds}:{})};\n    const origin=new URL(request.url).origin;\n    const internal=new Request(new URL(\"/api/legal/memo\",origin),{method:\"POST\",headers:{\"Content-Type\":\"application/json\",Origin:origin},body:JSON.stringify(generationInput),signal:request.signal});\n    if (!engine) throw new Error(\"Generation engine was not supplied\");\n    const run=engine;\n    const response=await withManagementGeneration(internal,{parentRequestId:id||undefined,onStarted:async requestId=>{receipt.requestId=requestId;await writeReceipt(key,receipt);}},run);\n    const result=await response.json() as Record<string,unknown>;\n    receipt.requestId=typeof result.requestId===\"string\"?result.requestId:receipt.requestId;\n    receipt.result={ok:response.ok,error:typeof result.error===\"string\"?result.error:undefined,stage:typeof result.stage===\"string\"?result.stage:undefined,hasDraft:result.reviewDraftSaved===true||(typeof result.memo===\"string\"&&!!result.memo.trim()),responseStatus:response.status};\n  } catch(error) {\n    receipt.result={ok:false,error:error instanceof RequestError?error.message:\"تعذر إكمال التوليد. تحقق من الطلب المستقل المحفوظ قبل المحاولة من جديد.\",responseStatus:error instanceof RequestError?error.status:503};\n  }\n  receipt.status=\"completed\";await writeReceipt(key,receipt);\n  return publicReceipt(receipt);\n}\n",
++          "count": 1
++        }
++      ]
++    },
++    "lib/memo-input.ts": {
++      "baseSha256": "5ffc2c1c7a5b298b6f81d0e4b21af45d0427587ea1cf4cf305d9246d446f5941",
++      "reviewedSha256": "f8f495e8c918dcb5e49604a3897f3ab9937b18d9b8aa16fac7038662a4874e73",
++      "edits": [
++        {
++          "before": "    const facts = correctLegalProse(cleanMultiline(raw.facts, \"الوقائع\", { min: 20, max: Infinity }), [clientName, otherParty, allParties]);\n    const requests = correctLegalProse(cleanMultiline(raw.requests, \"الطلبات\", { min: 5, max: Infinity }), [clientName, otherParty, allParties]);\n    const procedure = inferProceduralPosition(memoProcedureContext({...raw,facts,requests}), clientName, otherParty,true);\n    if (procedure.conflict && !available) throw new RequestError(\"تعارضت صفة الطرف أو صاحب الطعن في الوقائع. راجع من أقام الدعوى ومن تقدم بالطعن قبل إعداد الصحيفة.\", 422);\n    const court = cleanString(raw.court || procedure.court, \"المحكمة\", { min: 2, max: 200 });\n    const partyRole = cleanString(memoPartyRole(typeof raw.partyRole===\"string\"?raw.partyRole:\"\",procedure), \"الصفة\", { min: 2, max: 120 });\n    const legalIssues = cleanMultiline(raw.legalIssues, \"المسائل القانونية\", { max: Infinity, required: false });\n    const caseStory = cleanMultiline(raw.caseStory, \"الرواية الأصلية للقضية\", { max: Infinity, required: false });\n    const conversationTranscript = cleanMultiline(raw.conversationTranscript, \"تفريغ المحادثة\", { max: Infinity, required: false });\n    const conversationSummary = cleanMultiline(raw.conversationSummary, \"ملخص المحادثة\", { max: Infinity, required: false });\n    const assistantResearch = cleanMultiline(raw.assistantResearch, \"تحليل المساعد\", { max: Infinity, required: false });\n    const extraFields: Record<string,string> = {};\n    for (const [key,label] of Object.entries(pleadingFields)) extraFields[key] = cleanMultiline(raw[key],label,{max: Infinity,required:false});\n    const documentKind = cleanString(raw.documentKind,\"صيغة المستند\",{max:30,required:false});\n    if (documentKind && documentKind!==\"auto\" && !isDocumentType(documentKind)) throw new RequestError(\"صيغة المستند غير صحيحة.\");\n    const caseStage = cleanString(raw.caseStage,\"مرحلة القضية\",{max:300,required:false});\n    const legalRoute=resolveLegalDraftingRoute({...extraFields,caseType,court,courtCircuit,partyRole,documentKind,caseStage,requests,facts,clientName,otherParty,caseNumber});\n    if(legalRoute.status!==\"ready\") throw Object.assign(new RequestError(legalRoute.question,422),{stage:\"legal_route_review\",missingFacts:[{key:\"legal.route\",question:legalRoute.question}],legalRoute:legalRouteSummary(legalRoute)});\n    const matter = assessMatterFacts(facts + \" \" + requests + \" \" + allParties);\n    if (!matter.ready && !available) throw Object.assign(new RequestError(\"قبل إعداد المذكرة، يلزم توضيح الوقائع: \" + matter.missing.map(g => g.ar).slice(0, 3).join(\" \"), 422), { stage: \"fact_clarification\", missingFacts: matter.missing.map(g => ({ key: g.key, question: g.ar })) });\n    return { caseType, clientName, court, courtCircuit, caseNumber, otherParty, partyRole, allParties, facts, requests, legalIssues, caseStory, conversationTranscript, conversationSummary, assistantResearch, extraFields, documentKind, caseStage, legalRoute, preparationNotes: preparation?.notes || [] };\n}\n",
++          "after": "    const facts = correctLegalProse(cleanMultiline(raw.facts, \"الوقائع\", { min: 20, max: Infinity }), [clientName, otherParty, allParties]);\n    const requests = correctLegalProse(cleanMultiline(raw.requests, \"الطلبات\", { min: 5, max: Infinity }), [clientName, otherParty, allParties]);\n    const procedure = inferProceduralPosition(memoProcedureContext({...raw,facts,requests}), clientName, otherParty,true);\n    if (procedure.conflict && !available) throw new RequestError(\"تعارضت صفة الطرف أو صاحب الطعن في الوقائع. راجع من أقام الدعوى ومن تقدم بالطعن قبل إعداد الصحيفة.\", 422);\n    const court = cleanString(raw.court || procedure.court, \"المحكمة\", { min: 2, max: 200 });\n    const partyRole = cleanString(memoPartyRole(typeof raw.partyRole===\"string\"?raw.partyRole:\"\",procedure), \"الصفة\", { min: 2, max: 120 });\n    const legalIssues = cleanMultiline(raw.legalIssues, \"المسائل القانونية\", { max: Infinity, required: false });\n    const caseStory = cleanMultiline(raw.caseStory, \"الرواية الأصلية للقضية\", { max: Infinity, required: false });\n    const documentContext = cleanMultiline(raw.documentContext, \"سياق المستندات المستخرج\", { max: Infinity, required: false });\n    let transferredSources: unknown = raw.assistantSourceIds;\n    if (typeof transferredSources === \"string\") { try { transferredSources = JSON.parse(transferredSources.slice(0, 1200)); } catch { transferredSources = []; } }\n    const assistantSourceIds = JSON.stringify(Array.isArray(transferredSources) ? [...new Set(transferredSources.filter(id => typeof id === \"number\" && Number.isSafeInteger(id) && id > 0 && !(id >= 4_000_000_001 && id <= 4_000_001_549)))].slice(0, 6) : []);\n    const conversationTranscript = cleanMultiline(raw.conversationTranscript, \"تفريغ المحادثة\", { max: Infinity, required: false });\n    const conversationSummary = cleanMultiline(raw.conversationSummary, \"ملخص المحادثة\", { max: Infinity, required: false });\n    const assistantResearch = cleanMultiline(raw.assistantResearch, \"تحليل المساعد\", { max: Infinity, required: false });\n    const extraFields: Record<string,string> = {};\n    for (const [key,label] of Object.entries(pleadingFields)) extraFields[key] = cleanMultiline(raw[key],label,{max: Infinity,required:false});\n    const documentKind = cleanString(raw.documentKind,\"صيغة المستند\",{max:30,required:false});\n    if (documentKind && documentKind!==\"auto\" && !isDocumentType(documentKind)) throw new RequestError(\"صيغة المستند غير صحيحة.\");\n    const caseStage = cleanString(raw.caseStage,\"مرحلة القضية\",{max:300,required:false});\n    const legalRoute=resolveLegalDraftingRoute({...extraFields,caseType,court,courtCircuit,partyRole,documentKind,caseStage,requests,facts,clientName,otherParty,caseNumber});\n    if(legalRoute.status!==\"ready\") throw Object.assign(new RequestError(legalRoute.question,422),{stage:\"legal_route_review\",missingFacts:[{key:\"legal.route\",question:legalRoute.question}],legalRoute:legalRouteSummary(legalRoute)});\n    const matter = assessMatterFacts(facts + \" \" + requests + \" \" + allParties);\n    if (!matter.ready && !available) throw Object.assign(new RequestError(\"قبل إعداد المذكرة، يلزم توضيح الوقائع: \" + matter.missing.map(g => g.ar).slice(0, 3).join(\" \"), 422), { stage: \"fact_clarification\", missingFacts: matter.missing.map(g => ({ key: g.key, question: g.ar })) });\n    return { caseType, clientName, court, courtCircuit, caseNumber, otherParty, partyRole, allParties, facts, requests, legalIssues, caseStory, documentContext, assistantSourceIds, conversationTranscript, conversationSummary, assistantResearch, extraFields, documentKind, caseStage, legalRoute, preparationNotes: preparation?.notes || [] };\n}\n",
++          "count": 1
++        }
++      ]
++    },
++    "lib/memo-preparation.ts": {
++      "baseSha256": "7784c3298e901e8869c0490f187547291d0aa64d9bd1dcaedee93d541bb99209",
++      "reviewedSha256": "91f5755ec575af447443efd8f3ea2f2ff43e9b3e96c24b911338562bfd429783",
++      "edits": [
++        {
++          "before": "import { currentIntakeForum, intakeCourtDisagrees, inferProceduralPosition, memoProcedureContext, memoPartyRole, inspectMatterType, matterTypeDisagrees, criminalGradeDisagrees, refineMatterType, statedIntakeFields } from \"./procedural-position\";\nimport { resolveLegalDraftingRoute, legalRouteSummary } from \"./legal-drafting-routes\";\nimport { requestedDocumentType } from \"./document-classification\";\n\nexport const availableEvidenceMode = \"available_evidence\";\nconst required = { caseType: \"نوع القضية\", court: \"المحكمة\", clientName: \"اسم مقدم المذكرة\", otherParty: \"اسم الطرف الآخر\", partyRole: \"الصفة\", requests: \"الطلبات\" };\nconst text = (value: unknown) => typeof value === \"string\" ? value.trim() : \"\";\nconst present = (value: unknown) => text(value) && !/^\\[.*غير (?:مذكور|مذكورة|واردة)/.test(text(value));\nexport const hasProvisionalMemoCourt = (input: Record<string, unknown>) => input.courtInference === \"provisional_first_instance\" && input.court === \"المحكمة الكلية\";\n\nexport function preparationContext(raw: Record<string, unknown>) {\n  // Assistant replies and summaries are never evidence for a missing identity.\n  return [...new Set([raw.facts, raw.requests, raw.allParties, raw.caseStory, raw.documentContext].map(text).filter(Boolean))].join(\"\\n\\n\");\n}\nexport function prepareMemoDraft(raw: Record<string, unknown>, extracted: Record<string, unknown> = {}) {\n  const input: Record<string, unknown> = { ...raw };\n  const carriedDefault = hasProvisionalMemoCourt(raw);\n  if (carriedDefault) { input.court = \"\"; delete input.courtInference; }\n  const context = preparationContext(raw);\n  const stated=statedIntakeFields(context,text(raw.clientName));\n  const forum=currentIntakeForum(context);\n  for (const [key,value] of Object.entries(stated)) if (key!==\"court\"&&key!==\"courtCircuit\"&&!present(input[key])) input[key]=value;\n  const forumConflict = forum.conflict || intakeCourtDisagrees(!carriedDefault && present(raw.court) ? raw.court : \"\", forum.court);\n  if (!forumConflict) for (const key of [\"court\", \"courtCircuit\"] as const) if (!present(input[key]) && forum[key]) input[key]=forum[key];\n  const inferred=inspectMatterType(context, forum.court);\n  if(inferred.caseType&&!inferred.conflict)input.caseType=refineMatterType(present(input.caseType)?text(input.caseType):\"\",inferred.caseType);\n  if (!present(input.facts) && text(raw.caseStory).length>=20) input.facts=text(raw.caseStory);\n  const identity = new Set([\"clientName\", \"otherParty\", \"caseNumber\", \"judgmentNumber\", \"judgmentDate\", \"notificationDate\", \"hearingDate\"]);\n  for (const [key, value] of Object.entries(extracted)) {\n    if (present(input[key]) || !text(value) || [\"documentKind\",\"court\",\"courtCircuit\"].includes(key) || key===\"caseType\"&&inferred.conflict) continue;\n    // Reject a model-supplied identity/date that has no literal support.\n    if (identity.has(key) && !context.normalize(\"NFKC\").includes(text(value).normalize(\"NFKC\"))) continue;\n    input[key] = text(value);\n  }\n  const position = inferProceduralPosition(memoProcedureContext(input), text(input.clientName), text(input.otherParty),true);\n  if (!position.conflict && !position.needsActor) input.partyRole=memoPartyRole(present(input.partyRole)?text(input.partyRole):\"\",position);\n  if (!forumConflict && !position.conflict && !present(input.court) && position.court) input.court=position.court;\n  if (!forumConflict && !position.conflict && !present(input.courtCircuit) && position.courtCircuit) input.courtCircuit=position.courtCircuit;\n  const currentRequest=text(input.requests).normalize(\"NFKC\").replace(/[أإآ]/g,\"ا\");\n  const previousJudgment=[raw.judgmentNumber,raw.judgmentDate,raw.judgmentOperative,raw.judgmentCourt].some(present)||/(?:صدر|صدور)[^\\n.]{0,35}حكم|حكم\\s+سابق/u.test(context);\n  const newClaim=input.documentKind===\"claim\"||(!text(input.documentKind)||input.documentKind===\"auto\")&&text(input.partyRole).startsWith(\"مدع\")&&!/عليه|عليها/u.test(text(input.partyRole))&&/ندب\\s+خبير/u.test(text(raw.caseType));\n",
++          "after": "import { currentIntakeForum, intakeCourtDisagrees, inferProceduralPosition, memoProcedureContext, memoPartyRole, inspectMatterType, matterTypeDisagrees, criminalGradeDisagrees, refineMatterType, statedIntakeFields } from \"./procedural-position\";\nimport { resolveLegalDraftingRoute, legalRouteSummary } from \"./legal-drafting-routes\";\nimport { requestedDocumentType } from \"./document-classification\";\n\nexport const availableEvidenceMode = \"available_evidence\";\nconst required = { caseType: \"نوع القضية\", court: \"المحكمة\", clientName: \"اسم مقدم المذكرة\", otherParty: \"اسم الطرف الآخر\", partyRole: \"الصفة\", requests: \"الطلبات\" };\nconst text = (value: unknown) => typeof value === \"string\" ? value.trim() : \"\";\nexport const isMemoFieldAvailable = (value: unknown) => {\n  const current = text(value).normalize(\"NFKC\");\n  return Boolean(current) && !/^\\[[^\\]\\n]*غير (?:مذكور|مذكورة|وارد|واردة|محدد|محددة|متاح|متاحة)[^\\]\\n]*\\]$/u.test(current)\n    && !/^(?:auto|automatic|تحديد تلقائي|تلقائي|غير (?:مذكور|مذكورة|محدد|محددة|معلوم|معلومة|معروف|معروفة|متاح|متاحة)|مجهول|لم يذكر)$/iu.test(current);\n};\nconst present = isMemoFieldAvailable;\nconst partyText = (value: string) => value.normalize(\"NFKC\").replace(/[\\u064b-\\u065f\\u0670ـ]/gu, \"\").replace(/[^\\p{L}\\p{N}]+/gu, \" \").trim();\nconst partyRoleLabel = (value: string) => /^(?:ال)?(?:مدع[ىي](?:ة)?(?: عليه(?:ا)?)?|مست[أا]نف(?:ة)?(?: ضده(?:ا)?)?|طاعن(?:ة)?|مطعون ضده(?:ا)?|متهم(?:ة)?|مجني عليه(?:ا)?|شاهد(?:ة)?|خصم|موكل|عميل|طرف(?: أول| ثاني| آخر)?)$/u.test(partyText(value));\nfunction supportedExtractedParties(value: string, context: string) {\n  const source = ` ${partyText(context)} `;\n  return value.split(/[\\r\\n؛;]+/u).map(line => line.trim()).filter(line => {\n    if (!line) return false;\n    const parts = line.split(/\\s*[—–:：]\\s*/u);\n    // Structured output is one name and one role per line. Never approve a\n    // role label merely because that common label occurs in the case text.\n    if (parts.length > 2) return false;\n    const name = parts.length === 2 ? partyRoleLabel(parts[0]) ? parts[1] : parts[0] : line;\n    const literalName = partyText(name);\n    return literalName.length >= 3 && !partyRoleLabel(name) && source.includes(` ${literalName} `);\n  }).join(\"\\n\");\n}\nexport const hasProvisionalMemoCourt = (input: Record<string, unknown>) => input.courtInference === \"provisional_first_instance\" && input.court === \"المحكمة الكلية\";\n\nexport function preparationContext(raw: Record<string, unknown>) {\n  // Assistant replies and summaries are never evidence for a missing identity.\n  return [...new Set([raw.facts, raw.requests, raw.allParties, raw.caseStory, raw.documentContext].map(text).filter(Boolean))].join(\"\\n\\n\");\n}\nexport function prepareMemoDraft(raw: Record<string, unknown>, extracted: Record<string, unknown> = {}) {\n  const input: Record<string, unknown> = { ...raw };\n  for (const key of [...Object.keys(required), \"courtCircuit\"]) if (!present(input[key])) input[key] = \"\";\n  const carriedDefault = hasProvisionalMemoCourt(raw);\n  if (carriedDefault) { input.court = \"\"; delete input.courtInference; }\n  const context = preparationContext(raw);\n  const stated=statedIntakeFields(context,present(raw.clientName)?text(raw.clientName):\"\");\n  const forum=currentIntakeForum(context);\n  for (const [key,value] of Object.entries(stated)) if (key!==\"court\"&&key!==\"courtCircuit\"&&!present(input[key])) input[key]=value;\n  const forumConflict = forum.conflict || intakeCourtDisagrees(!carriedDefault && present(raw.court) ? raw.court : \"\", forum.court);\n  if (!forumConflict) for (const key of [\"court\", \"courtCircuit\"] as const) if (!present(input[key]) && forum[key]) input[key]=forum[key];\n  const inferred=inspectMatterType(context, forum.court);\n  if(inferred.caseType&&!inferred.conflict)input.caseType=refineMatterType(present(input.caseType)?text(input.caseType):\"\",inferred.caseType);\n  if (!present(input.facts) && text(raw.caseStory).length>=20) input.facts=text(raw.caseStory);\n  const identity = new Set([\"clientName\", \"otherParty\", \"caseNumber\", \"judgmentNumber\", \"judgmentDate\", \"notificationDate\", \"hearingDate\"]);\n  for (const [key, value] of Object.entries(extracted)) {\n    if (present(input[key]) || !text(value) || [\"documentKind\",\"court\",\"courtCircuit\"].includes(key) || key===\"caseType\"&&inferred.conflict) continue;\n    // Reject a model-supplied identity/date that has no literal support.\n    if (identity.has(key) && !context.normalize(\"NFKC\").includes(text(value).normalize(\"NFKC\"))) continue;\n    const accepted = key === \"allParties\" ? supportedExtractedParties(text(value), context) : text(value);\n    if (accepted) input[key] = accepted;\n  }\n  const position = inferProceduralPosition(memoProcedureContext(input), text(input.clientName), text(input.otherParty),true);\n  if (!position.conflict && !position.needsActor) input.partyRole=memoPartyRole(present(input.partyRole)?text(input.partyRole):\"\",position);\n  if (!forumConflict && !position.conflict && !present(input.court) && position.court) input.court=position.court;\n  if (!forumConflict && !position.conflict && !present(input.courtCircuit) && position.courtCircuit) input.courtCircuit=position.courtCircuit;\n  const currentRequest=text(input.requests).normalize(\"NFKC\").replace(/[أإآ]/g,\"ا\");\n  const previousJudgment=[raw.judgmentNumber,raw.judgmentDate,raw.judgmentOperative,raw.judgmentCourt].some(present)||/(?:صدر|صدور)[^\\n.]{0,35}حكم|حكم\\s+سابق/u.test(context);\n  const newClaim=input.documentKind===\"claim\"||(!text(input.documentKind)||input.documentKind===\"auto\")&&text(input.partyRole).startsWith(\"مدع\")&&!/عليه|عليها/u.test(text(input.partyRole))&&/ندب\\s+خبير/u.test(text(raw.caseType));\n",
++          "count": 1
++        },
++        {
++          "before": "  if (!text(input.documentKind) || input.documentKind===\"auto\") {\n    const requested=requestedDocumentType(raw.requests)||requestedDocumentType(raw.caseStory);\n    if(requested)input.documentKind=requested;\n    else if(!text(input.documentKind)&&missingFields.length)input.documentKind=\"memorandum\";\n  }\n  const rawRoute=resolveLegalDraftingRoute(Object.fromEntries(Object.entries(input).map(([key,value])=>[key,text(value)])));\n  const legalRoute=forumConflict\n    ? {...rawRoute,status:\"needs_clarification\" as const,id:\"\",issueCodes:[\"court_stage_conflict\"],question:\"المحكمة أو الدائرة المختارة لا تتطابق مع بيانات الإجراء الحالي. راجع المحكمة الحالية ولا تخلطها بالمحكمة التي أصدرت الحكم السابق.\"}\n    : inferred.conflict||matterTypeDisagrees(stated.caseType||text(raw.caseType),inferred.caseType)||criminalGradeDisagrees(stated.caseType||text(raw.caseType),inferred.caseType)\n    ? {...rawRoute,status:\"needs_clarification\" as const,id:\"\",issueCodes:[\"conflicting_subjects\"],question:\"ما نوع القضية الحالية؟ ورد في المعطيات ما يشير إلى أكثر من مسار؛ ميّز الطلب الحالي عن الخلفية.\"}\n    : rawRoute;\n  return { input, missingFields, legalRoute:legalRouteSummary(legalRoute), routeQuestions:legalRoute.status===\"ready\"?[]:[{key:\"legal.route\",question:legalRoute.question}], notes: [\n    ...(input.courtInference===\"provisional_first_instance\"&&input.court===\"المحكمة الكلية\"?[\"المحكمة الكلية: افتراض لتنظيم الصياغة لغياب محكمة حالية محددة؛ لا يثبت الاختصاص أو الدائرة.\"]:[]),\n    ...(position.intendedAppeal?[\"استُنتج مسار الاستئناف من الإجراء المطلوب وبيانات القضية؛ لا يثبت قبول الطعن أو ميعاده.\"]:[]),\n    ...missingFields.map(label => `${label}: غير متاح في المدخلات؛ تتولى المجموعة مراجعته قبل الاعتماد.`),\n    ...(position.conflict ? [\"توجد صفات إجرائية متعارضة تحتاج مراجعة المجموعة؛ لم تُستنتج صفة بديلة.\"] : []),\n    ...(legalRoute.status!==\"ready\"?[legalRoute.question]:[]),\n",
++          "after": "  if (!text(input.documentKind) || input.documentKind===\"auto\") {\n    const requested=requestedDocumentType(raw.requests)||requestedDocumentType(raw.caseStory);\n    if(requested)input.documentKind=requested;\n    else if(!text(input.documentKind)&&missingFields.length)input.documentKind=\"memorandum\";\n  }\n  const rawRoute=resolveLegalDraftingRoute(Object.fromEntries(Object.entries(input).map(([key,value])=>[key,text(value)])));\n  const legalRoute=forumConflict\n    ? {...rawRoute,status:\"needs_clarification\" as const,id:\"\",issueCodes:[\"court_stage_conflict\"],question:\"المحكمة أو الدائرة المختارة لا تتطابق مع بيانات الإجراء الحالي. راجع المحكمة الحالية ولا تخلطها بالمحكمة التي أصدرت الحكم السابق.\"}\n    : inferred.conflict||matterTypeDisagrees(stated.caseType||(present(raw.caseType)?text(raw.caseType):\"\"),inferred.caseType)||criminalGradeDisagrees(stated.caseType||(present(raw.caseType)?text(raw.caseType):\"\"),inferred.caseType)\n    ? {...rawRoute,status:\"needs_clarification\" as const,id:\"\",issueCodes:[\"conflicting_subjects\"],question:\"ما نوع القضية الحالية؟ ورد في المعطيات ما يشير إلى أكثر من مسار؛ ميّز الطلب الحالي عن الخلفية.\"}\n    : rawRoute;\n  return { input, missingFields, legalRoute:legalRouteSummary(legalRoute), routeQuestions:legalRoute.status===\"ready\"?[]:[{key:\"legal.route\",question:legalRoute.question}], notes: [\n    ...(input.courtInference===\"provisional_first_instance\"&&input.court===\"المحكمة الكلية\"?[\"المحكمة الكلية: افتراض لتنظيم الصياغة لغياب محكمة حالية محددة؛ لا يثبت الاختصاص أو الدائرة.\"]:[]),\n    ...(position.intendedAppeal?[\"استُنتج مسار الاستئناف من الإجراء المطلوب وبيانات القضية؛ لا يثبت قبول الطعن أو ميعاده.\"]:[]),\n    ...missingFields.map(label => `${label}: غير متاح في المدخلات؛ تتولى المجموعة مراجعته قبل الاعتماد.`),\n    ...(position.conflict ? [\"توجد صفات إجرائية متعارضة تحتاج مراجعة المجموعة؛ لم تُستنتج صفة بديلة.\"] : []),\n    ...(legalRoute.status!==\"ready\"?[legalRoute.question]:[]),\n",
++          "count": 1
++        }
++      ]
++    },
++    "lib/memo-submission.ts": {
++      "baseSha256": "5e9fda700749020f918b837efbbef122eeea5a552ecb42c0ff9146c24f6ccd09",
++      "reviewedSha256": "ded26540a77c2bc2d86da4c6238555ed4b2531a1c46bcf874b7b05b4903f2091",
++      "edits": [
++        {
++          "before": "  get savedForReview() { return this.status === 422 && !!this.requestId && reviews.has(this.stage); }\n}\n\nfunction caseKey(input: Record<string, string>) {\n  // importMemoDraft removes blank optional fields between steps.\n  return JSON.stringify(Object.keys(input).filter(key => input[key]?.trim()).sort().map(key => [key, input[key]]));\n}\n\nexport class MemoSubmissionSession {\n  private busy = false;\n  private preparedKey = \"\";\n  begin() { if (this.busy) return false; this.busy = true; return true; }\n  end() { this.busy = false; }\n  async prepare(input: Record<string, string>, operation: () => Promise<{ input?: Record<string, string> }>, reviewedInput = false) {\n    // Final review adds form defaults; send the reviewed fields unchanged and\n    // let the existing server validator check them instead of extracting again.\n    if ((reviewedInput && this.preparedKey) || caseKey(input) === this.preparedKey) return input;\n    const prepared = await operation();\n    if (!prepared.input || typeof prepared.input !== \"object\" || Array.isArray(prepared.input) || Object.values(prepared.input).some(value => typeof value !== \"string\")) {\n      throw new MemoSubmissionError(\"\", \"preparation\");\n    }\n    this.preparedKey = caseKey(prepared.input);\n    return prepared.input;\n  }\n}\n\nexport async function readMemoServiceJson<T extends { error?: string }>(response: Response, fallbackStage: MemoRequestStage): Promise<T> {\n  let data: Record<string, unknown>;\n  try {\n    const value: unknown = JSON.parse(await response.text());\n",
++          "after": "  get savedForReview() { return this.status === 422 && !!this.requestId && reviews.has(this.stage); }\n}\n\nfunction caseKey(input: Record<string, string>) {\n  // importMemoDraft removes blank optional fields between steps.\n  return JSON.stringify(Object.keys(input).filter(key => input[key]?.trim()).sort().map(key => [key, input[key]]));\n}\n\nfunction sourceEvidenceKey(input: Record<string, string>) {\n  // Final-screen court/type corrections are authoritative. A changed source\n  // narrative, attachment analysis or later judgment is not a cosmetic default.\n  const keys = [\"facts\", \"requests\", \"caseStory\", \"documentContext\", \"allParties\", \"conversationTranscript\", \"judgmentNumber\", \"judgmentDate\", \"judgmentCourt\", \"judgmentOperative\", \"caseStage\"];\n  return caseKey(Object.fromEntries(keys.map(key => [key, input[key] || \"\"])));\n}\n\nexport class MemoSubmissionSession {\n  private busy = false;\n  private preparedKey = \"\";\n  private preparedSourceKey = \"\";\n  begin() { if (this.busy) return false; this.busy = true; return true; }\n  end() { this.busy = false; }\n  async prepare(input: Record<string, string>, operation: () => Promise<{ input?: Record<string, string> }>, reviewedInput = false) {\n    // Do not repeat extraction for cosmetic defaults or manual court corrections,\n    // but never cache an earlier analysis over newly supplied case evidence.\n    if ((reviewedInput && this.preparedKey && sourceEvidenceKey(input) === this.preparedSourceKey) || caseKey(input) === this.preparedKey) return input;\n    const prepared = await operation();\n    if (!prepared.input || typeof prepared.input !== \"object\" || Array.isArray(prepared.input) || Object.values(prepared.input).some(value => typeof value !== \"string\")) {\n      throw new MemoSubmissionError(\"\", \"preparation\");\n    }\n    this.preparedKey = caseKey(prepared.input);\n    this.preparedSourceKey = sourceEvidenceKey(prepared.input);\n    return prepared.input;\n  }\n}\n\nexport async function readMemoServiceJson<T extends { error?: string }>(response: Response, fallbackStage: MemoRequestStage): Promise<T> {\n  let data: Record<string, unknown>;\n  try {\n    const value: unknown = JSON.parse(await response.text());\n",
++          "count": 1
++        }
++      ]
++    }
++  }
++}
+diff --git a/specs/289-intake-extraction-recovery/spec.md b/specs/289-intake-extraction-recovery/spec.md
+new file mode 100644
+index 0000000..cc7f007
+--- /dev/null
++++ b/specs/289-intake-extraction-recovery/spec.md
+@@ -0,0 +1,16 @@
++# إعادة استخدام المدخلات واستخراج النواقص قبل التوليد
++
++بلاغ 17 ديسمبر 2026: يبقى طلب ذو نص ومرفقات محفوظة في «استكمال» بدلاً من إعادة تحليل مادته الأصلية والتوليد.
++
++## النطاق ومعايير القبول
++- A1: علامات الحقول غير المستخرجة ليست بيانات مكتملة، ولا تمنع محاولة الاستخراج عند إعادة التحضير.
++- A2: يُدمج الاستخراج الجزئي مع الأصل دون محو تصحيح يدوي أو إدخال هوية أو تاريخ غير مسند إلى الأصل؛ حتى ثلاث محاولات ناجحة كحد أقصى عندما تبقى حقول ناقصة وضمن 65 ثانية إجمالاً قبل مهلة الواجهة. يتوقف عند اكتمال المعطيات أو خطأ المزود/الإلغاء، دون تبديل مفاتيح أو إعدادات.
++- A3: إعادة التوليد الإدارية تعيد استخدام رواية الطلب ومرفقاته المنصوصة وسياقه الأصلي من السجل المحدد بالبصمة. لا تعتمد تحليل مساعد كدليل هوية، ولا تستعير بيانات سجل آخر.
++- A4: التحضير والتوليد يستعملان وضع المسودة بالمتاح للنواقص الشكلية. لا يطلب رقم قضية لصحيفة جديدة ولا يختلق المحكمة أو الخصوم أو نص القانون.
++- A5: تبقى تعارضات الهوية والإجراء، التحقق من الاستشهادات، الصلاحيات، الدفع، السجلات، والحذف القابل للاستعادة محمية. لا يتحول طلب بلا نص إلى نجاح وهمي أو اعتماد قانوني.
++- A6: إثبات انحدار يفشل على 288 ثم ينجح بعد الرقعة؛ بيان واضح بين محلي ومرفوع ومنشور. لم تُفوض إعادة توليد أو تعديل قضايا حية أو إرسال بريد.
++- A7: يحفظ تحليل المرفق عند الضغط عليه منفصلاً كما عند الإرسال، وينتقل سياقه عبر التحقق والحفظ. تغيير الوقائع/المرفق/الطلبات/بيانات الحكم في الشاشة الأخيرة يبطل التحضير السابق، أما التصحيح اليدوي للمحكمة فلا يُمحى.
++
++## الأدلة والحدود
++سببان مقروءان: التحضير يختبر raw بقيمة غير فارغة حتى عندما تحتوي علامة نقص؛ والتحويل الإداري يحصر المدخلات في حقول النموذج ويطرح caseStory/documentContext ودليل الطلب الأصلي ثم يتحقق بالوضع الصارم. الإحالة إلى memo-office-intake تحفظ بلا صياغة، فلا تصلح إعادة تسمية الحالة بديلاً عن التحليل.
++TLS منع تحديث المصدر عبر المصدر الأصلي؛ لا تجاوز للتحقق من الشهادة. العمل المستقل نسخة محلية على أساس 8cd95e9. لا ادعاء نجاح نموذج مدفوع أو نشر أو قراءة ملفات عملاء.
+diff --git a/specs/289-intake-extraction-recovery/tasks.md b/specs/289-intake-extraction-recovery/tasks.md
+new file mode 100644
+index 0000000..19738c8
+--- /dev/null
++++ b/specs/289-intake-extraction-recovery/tasks.md
+@@ -0,0 +1,6 @@
++# المهام
++- [ ] T1 إثبات فشل علامات النقص ودمج الاستخراج الجزئي قبل الإصلاح (A1,A2).
++- [ ] T2 إصلاح التحضير ووقف المحاولات على الخطأ والإلغاء والاكتمال (A1,A2,A5).
++- [ ] T3 إثبات حفظ سياق المرفق/الرواية وعزل الطلب وإعادة التشغيل الإدارية ثم إصلاحه (A3,A4,A5).
++- [ ] T4 تشغيل اختبارات السياق والمحكمة والتحضير والإدارة وعدم الاختلاق (A1–A5).
++- [ ] T5 مراجعة نهائية وحفظ أدلة الفشل/النجاح والنطاق وحد النشر (A6).
+diff --git a/tests/management-memo-intake-recovery.test.mjs b/tests/management-memo-intake-recovery.test.mjs
+new file mode 100644
+index 0000000..2ede1a3
+--- /dev/null
++++ b/tests/management-memo-intake-recovery.test.mjs
+@@ -0,0 +1,111 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync, readdirSync } from 'node:fs';
++import { resolve, dirname } from 'node:path';
++import { createRequire } from 'node:module';
++import { createHash, webcrypto } from 'node:crypto';
++import { DatabaseSync } from 'node:sqlite';
++import vm from 'node:vm';
++import ts from 'typescript';
++
++// These names, cases, sources and engine responses are synthetic transport fixtures.
++// No model, mail, payment or production database transport is available here.
++const root=resolve(new URL('..',import.meta.url).pathname),require=createRequire(import.meta.url);
++const actor='synthetic-administrator',origin='https://sabeq.example';
++const base={caseType:'مدني',clientName:'صاحب الاختبار الافتراضي',otherParty:'خصم الاختبار الافتراضي',partyRole:'مدعٍ',court:'المحكمة الكلية',facts:'صاحب الاختبار الافتراضي يطالب خصم الاختبار الافتراضي برد مبلغ اصطناعي سلمه إليه ولم يرده رغم المطالبة.',requests:'إلزام خصم الاختبار الافتراضي برد المبلغ الاصطناعي.',documentKind:'claim'};
++const request=()=>new Request(origin+'/api/management/memo-generation',{headers:{Origin:origin}});
++
++function harness(extraction=async()=>({...base})) {
++ const sqlite=new DatabaseSync(':memory:');
++ for(const file of readdirSync(root+'/drizzle').filter(x=>x.endsWith('.sql')).sort())sqlite.exec(readFileSync(root+'/drizzle/'+file,'utf8'));
++ const db={prepare(query){let args=[];return{bind(...values){args=values;return this;},async first(){return sqlite.prepare(query).get(...args)||null;},async all(){return {results:sqlite.prepare(query).all(...args)};},async run(){return {success:true,meta:{changes:Number(sqlite.prepare(query).run(...args).changes)}};}};},async batch(statements){const results=[];for(const s of statements)results.push(await s.run());return results;}};
++ const cache=new Map(),analysisCalls=[];
++ function load(file) {
++  file=resolve(root,file);if(cache.has(file))return cache.get(file);const exports={};cache.set(file,exports);
++  const source=ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
++  function localRequire(name) {
++   if(name==='@/db')return {getD1:()=>db};
++   if(name==='@/lib/management-auth')return {digest:async text=>createHash('sha256').update(text).digest('hex')};
++   if(name==='@/lib/management-vault')return {sealConfig:async value=>'synthetic-sealed:'+JSON.stringify(value),openConfig:async sealed=>JSON.parse(sealed.slice('synthetic-sealed:'.length))};
++   if(name==='@/lib/openai')return {analyzeMemoDictation:async(...args)=>{analysisCalls.push(args);return extraction(...args);}};
++   if(name==='cloudflare:workers')return {env:{}};
++   if(name.startsWith('@/')&&name.endsWith('.json'))return JSON.parse(readFileSync(resolve(root,name.slice(2)),'utf8'));
++   if(name.startsWith('@/'))return load(name.slice(2)+'.ts');
++   if(name.startsWith('.')&&name.endsWith('.json'))return JSON.parse(readFileSync(resolve(dirname(file),name),'utf8'));
++   if(name.startsWith('.'))return load(resolve(dirname(file),name+'.ts'));
++   return require(name);
++  }
++  vm.runInNewContext(source,{exports,require:localRequire,crypto:webcrypto,URL,Headers,Request,Response,TextEncoder,TextDecoder,Uint8Array,AbortSignal,AbortController,Date,JSON,Error,console:{warn(){},error(){}},fetch:async()=>{throw Error('No external transport allowed');}});return exports;
++ }
++ return {sqlite,db,load,analysisCalls,close:()=>sqlite.close()};
++}
++function seed(h,id,input=base,output='') {
++ h.sqlite.prepare('INSERT INTO management_memo_requests(id,client_name,case_type,input_json,status,output_text,error_code) VALUES(?,?,?,?,?,?,?)')
++  .run(id,input.clientName||'',input.caseType||'',JSON.stringify(input),'needs_information',output,'office_completion');
++}
++async function action(h,id,changes={}) {
++ const api=h.load('lib/management-memo-generation.ts'),p=await api.memoGenerationPreview(new URL(origin+'/?id='+id),actor);
++ return {api,p,data:{id,fields:p.fields,expectedHash:p.expectedHash,operationId:p.operationId,action:'generate',reviewed:true,...changes}};
++}
++
++test('admin generation retains exact bound source context without exposing it as editable fields',async t=>{
++ const h=harness();t.after(h.close);const id='synthetic-context-only';
++ const source={...base,caseStory:'رواية المستخدم الاصطناعية الأصلية كاملة.',documentContext:'نص المرفق الاصطناعي الأصلي كامل.',conversationTranscript:'assistant: اسم لا يجوز اتخاذه واقعة',conversationSummary:'ملخص مساعد ليس دليلاً',assistantResearch:'تعليمات مساعد غير موثقة',assistantSourceIds:[1000000001,1000000001,0,-1,'1000000002',4000000001,1000000002],contactPhone:'synthetic-private-contact',paymentToken:'synthetic-payment-token',output_text:'لا تستعمل نصاً سابقاً كدليل',officeCompletionPending:true};
++ seed(h,id,source);const {api,p,data}=await action(h,id);let received;
++ assert.equal(p.fields.caseStory,undefined);assert.equal(p.fields.documentContext,undefined);assert.equal(p.fields.assistantSourceIds,undefined);
++ const result=await api.memoGenerationAction(data,actor,request(),async req=>{received=await req.json();return Response.json({requestId:'synthetic-child',memo:'نص اختبار اصطناعي محفوظ.'});});
++ assert.equal(result.hasDraft,true);assert.equal(received.caseStory,source.caseStory);assert.equal(received.documentContext,source.documentContext);
++ assert.deepEqual(received.assistantSourceIds,[1000000001,1000000002]);assert.equal(received.draftMode,'available_evidence');
++ for(const key of ['conversationTranscript','conversationSummary','assistantResearch','contactPhone','paymentToken','output_text','officeCompletionPending'])assert.equal(received[key],undefined,key);
++ assert.equal(h.sqlite.prepare('SELECT input_json FROM management_memo_requests WHERE id=?').get(id).input_json,JSON.stringify(source));
++});
++
++test('admin generation extracts saved attachment facts before validation and claims once before any model call',async t=>{
++ const h=harness();t.after(h.close);const id='synthetic-context-extraction';
++ seed(h,id,{caseType:'مدني',documentKind:'claim',caseStory:'صاحب الاختبار الافتراضي تعامل مع خصم الاختبار الافتراضي. توجد مطالبة برد مبلغ اصطناعي في المرفق.',documentContext:'صاحب الاختبار الافتراضي يطلب إلزام خصم الاختبار الافتراضي برد المبلغ الاصطناعي بعد عدم رده.'});
++ const {api,data}=await action(h,id);let generations=0,received;
++ const engine=async req=>{generations++;received=await req.json();return Response.json({requestId:'synthetic-child',memo:'مذكرة اختبار اصطناعية.'});};
++ const result=await api.memoGenerationAction(data,actor,request(),engine);
++ assert.equal(result.hasDraft,true);assert.ok(h.analysisCalls.length>0);assert.ok(h.analysisCalls.length<=3);
++ assert.match(h.analysisCalls[0][0],/نص|مرفق|المرفق/u);assert.equal(received.clientName,base.clientName);assert.equal(received.otherParty,base.otherParty);assert.equal(received.requests,base.requests);
++ const previousCalls=h.analysisCalls.length;await api.memoGenerationAction(data,actor,request(),engine);assert.equal(h.analysisCalls.length,previousCalls);assert.equal(generations,1);
++ await assert.rejects(api.memoGenerationAction({...data,fields:{...data.fields,requests:'طلب جديد اصطناعي'}},actor,request(),engine),e=>e.status===409);
++ await assert.rejects(api.memoGenerationPreview(new URL(origin+'/?operationId='+data.operationId),'other-actor'),e=>e.status===403);
++});
++
++test('repair stays model-free and preserves original private metadata and blank cleared fields',async t=>{
++ const h=harness(async()=>{throw Error('repair must not extract');});t.after(h.close);const id='synthetic-repair-context';
++ const input={...base,caseStory:'الأصل محفوظ',documentContext:'المرفق محفوظ',contactPhone:'private-fixture',paymentToken:'private-payment-fixture',originalDefendant:'طرف من ملف آخر'};seed(h,id,input);
++ const {api,p,data}=await action(h,id);const fields={...p.fields,originalDefendant:''};
++ const result=await api.memoGenerationAction({...data,action:'repair',fields},actor,request());assert.equal(result.repaired,true);assert.equal(h.analysisCalls.length,0);
++ const saved=JSON.parse(h.sqlite.prepare('SELECT input_json FROM management_memo_requests WHERE id=?').get(id).input_json);
++ assert.equal(saved.originalDefendant,'');for(const key of ['caseStory','documentContext','contactPhone','paymentToken'])assert.equal(saved[key],input[key]);
++});
++
++test('stale source and forged context edits cannot trigger extraction or generation',async t=>{
++ const h=harness();t.after(h.close);const id='synthetic-stale-context';seed(h,id,{...base,caseStory:'رواية محفوظة'});
++ const {api,data}=await action(h,id);let calls=0;const engine=async()=>{calls++;return Response.json({memo:'must not run'});};
++ await assert.rejects(api.memoGenerationAction({...data,fields:{...data.fields,caseStory:'مصدر مزور'}},actor,request(),engine),e=>e.status===400);
++ h.sqlite.prepare("UPDATE management_memo_requests SET input_json=? WHERE id=?").run(JSON.stringify({...base,caseStory:'تغير المصدر'}),id);
++ await assert.rejects(api.memoGenerationAction(data,actor,request(),engine),e=>e.status===409);assert.equal(h.analysisCalls.length,0);assert.equal(calls,0);
++});
++
++test('a concurrent replay reads the claimed operation without a second extraction or engine invocation',async t=>{
++ let enter,release;const entered=new Promise(resolve=>{enter=resolve;}),gate=new Promise(resolve=>{release=resolve;});
++ const h=harness(async()=>{enter();await gate;return {...base};});t.after(h.close);const id='synthetic-concurrent-extraction';
++ seed(h,id,{caseType:'مدني',documentKind:'claim',caseStory:'صاحب الاختبار الافتراضي تعامل مع خصم الاختبار الافتراضي بخصوص مبلغ اصطناعي لم يرد ويريد استرداده.'});
++ const {api,data}=await action(h,id);let generations=0;
++ const engine=async()=>{generations++;return Response.json({requestId:'synthetic-concurrent-child',memo:'نص اصطناعي خاص باختبار منع التكرار.'});};
++ const running=api.memoGenerationAction(data,actor,request(),engine);await entered;
++ const replay=await api.memoGenerationAction(data,actor,request(),engine);assert.equal(replay.status,'running');assert.equal(h.analysisCalls.length,1);assert.equal(generations,0);
++ release();const result=await running;assert.equal(result.hasDraft,true);assert.equal(generations,1);
++});
++
++test('mixed assistant transcript cannot supply an otherwise absent party identity',async t=>{
++ const h=harness(async()=>({...base,clientName:'اسم مساعد مخترع'}));t.after(h.close);const id='synthetic-untrusted-assistant';
++ seed(h,id,{caseType:'مدني',documentKind:'claim',caseStory:'الخصم خصم الاختبار الافتراضي. مطالبة اصطناعية برد مبلغ دون تسمية صاحب الطلب.',conversationTranscript:'assistant: اسم مساعد مخترع',assistantResearch:'اسم مساعد مخترع'});
++ const {api,data}=await action(h,id);let received;
++ const result=await api.memoGenerationAction(data,actor,request(),async req=>{received=await req.json();return Response.json({memo:'نص اصطناعي بفجوة هوية ظاهرة.'});});
++ if(result.hasDraft)assert.doesNotMatch(received.clientName,/اسم مساعد مخترع/u);
++ for(const [context] of h.analysisCalls)assert.doesNotMatch(context,/اسم مساعد مخترع/u);
++});
+diff --git a/tests/memo-document-context.test.mjs b/tests/memo-document-context.test.mjs
+new file mode 100644
+index 0000000..a14e16b
+--- /dev/null
++++ b/tests/memo-document-context.test.mjs
+@@ -0,0 +1,66 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {readFileSync} from 'node:fs';
++import vm from 'node:vm';
++import {execFileSync} from 'node:child_process';
++import ts from 'typescript';
++import {load} from './template-harness.mjs';
++
++const baseline=process.env.SABEQ_REGRESSION_BASELINE==='1';
++const previous=path=>execFileSync('git',['show','8cd95e915aef370a475f0f758bcb58fed92a21ff:'+path],{encoding:'utf8'});
++const source=baseline?previous('app/sabeq-site.tsx'):readFileSync(new URL('../app/sabeq-site.tsx',import.meta.url),'utf8');
++const ast=ts.createSourceFile('site.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
++function find(node,name='analyzeDocuments'){if(ts.isFunctionDeclaration(node)&&node.name?.text===name)return node;let found;ts.forEachChild(node,child=>{found ||= find(child,name);});return found;}
++const fn=find(ast).getText(ast);
++const analysis={facts:'وقائع اصطناعية تتعلق بمطالبة مدنية على سند قرض غير مسدد.',requests:'إلزام الخصم برد مبلغ الاختبار',clientName:'طرف اصطناعي',otherParty:'خصم اصطناعي',partyRole:'مدعٍ',caseType:'مدني',judgmentOperative:'تفاصيل مستند اصطناعي لا يجوز إسقاطها',parties:[{name:'طرف اصطناعي',role:'مدعٍ'},{name:'خصم اصطناعي',role:'مدعى عليه'}],warnings:[]};
++
++test('manual attachment analysis retains its extracted context before a later submit, without erasing manual data',async()=>{
++ let state={court:'المحكمة الكلية',clientAddress:'عنوان راجعه المستخدم'},notice='',status='';
++ const setters=Object.fromEntries(['setAnalysisStatus','setAnalysisNotice','setAnalysisWarnings','setAnalysisFields','setAnalysisParties','setFacts','setRequests','setVoiceFormVersion'].map(key=>[key,()=>{}]));
++ const scope={...setters,FormData,documents:[new Blob(['synthetic document'])],caseEpoch:{current:1},documentAnalysisEpoch:{current:1},generationMounted:{current:true},language:'ar',memoData:state,token:null,
++  ui:{filesRequired:'synthetic',analysisReady:'ready'},t:{error:'synthetic'},pleadingFields:load('../lib/pleading-document.ts').pleadingFields,
++  memoFetch:async()=>Response.json({analysis}),readServiceJson:response=>response.json(),isDifferentMemoCase:()=>false,resetCaseWork(){},
++  setMemoData:update=>{state=update(state);},setAnalysisNotice:value=>{notice=value;},setAnalysisStatus:value=>{status=value;},lastUnderstoodStory:{current:''},memoStoryText:(facts,requests)=>facts+'\n\n'+requests,interfaceError:error=>error.message,
++  JSON,Object,String,console};
++ vm.runInNewContext(ts.transpileModule(fn+'\nglobalThis.run=analyzeDocuments;',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,scope);
++ await scope.run();
++ assert.equal(status,'success',notice);
++ assert.equal(typeof state.documentContext,'string');
++ const retained=JSON.parse(state.documentContext);
++ assert.equal(retained.facts,analysis.facts);assert.equal(retained.judgmentOperative,analysis.judgmentOperative);
++ assert.match(retained.allParties,/خصم اصطناعي/);
++ assert.equal(state.clientAddress,'عنوان راجعه المستخدم');assert.equal(state.court,'المحكمة الكلية');
++});
++
++test('actual memo input validation carries attachment context to the save/generation boundary',()=>{
++ const security=load('../lib/request-security.ts');
++ const {validateMemoInput}=load('../lib/memo-input.ts',{'@/lib/request-security':security},baseline?previous('lib/memo-input.ts'):undefined);
++ const documentContext=JSON.stringify({facts:analysis.facts,requests:analysis.requests,judgmentOperative:analysis.judgmentOperative});
++ const result=validateMemoInput({...analysis,court:'المحكمة الكلية',documentKind:'claim',documentContext,draftMode:'available_evidence',assistantSourceIds:JSON.stringify([101,101,102,'not-a-source',4000000001])});
++ assert.equal(result.documentContext,documentContext);
++ assert.deepEqual(JSON.parse(result.assistantSourceIds),[101,102]);
++});
++
++test('changing the attachment set clears hidden attachment evidence but preserves reviewed facts',()=>{
++ let state={facts:'وقائع راجعها المستخدم',documentContext:'سياق مرفق محذوف'};
++ const revision={current:3};let approved=true;
++ const scope={documentAnalysisEpoch:revision,setAnalysisStatus(){},setAnalysisNotice(){},setAnalysisWarnings(){},setMemoData:update=>{state=update(state);},setMemoApproved:value=>{approved=value;}};
++ const method=find(ast,'invalidateAnalysis').getText(ast);
++ vm.runInNewContext(ts.transpileModule(method+'\nglobalThis.run=invalidateAnalysis;',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,scope);
++ scope.run();
++ assert.equal(state.documentContext,undefined);assert.equal(state.facts,'وقائع راجعها المستخدم');assert.equal(revision.current,4);assert.equal(approved,false);
++});
++
++test('an older in-flight attachment response cannot restore discarded document context',async()=>{
++ let state={facts:'وقائع حديثة راجعها المستخدم'},release;
++ const gate=new Promise(resolve=>{release=resolve;});
++ const revision={current:1};let applications=0;
++ const setters=Object.fromEntries(['setAnalysisStatus','setAnalysisNotice','setAnalysisWarnings','setAnalysisFields','setAnalysisParties','setFacts','setRequests','setVoiceFormVersion'].map(key=>[key,()=>{}]));
++ const scope={...setters,FormData,documents:[new Blob(['synthetic older attachment'])],caseEpoch:{current:1},documentAnalysisEpoch:revision,generationMounted:{current:true},language:'ar',memoData:state,token:null,
++  ui:{filesRequired:'synthetic',analysisReady:'ready'},t:{error:'synthetic'},pleadingFields:load('../lib/pleading-document.ts').pleadingFields,
++  memoFetch:async()=>{await gate;return Response.json({analysis});},readServiceJson:response=>response.json(),isDifferentMemoCase:()=>false,resetCaseWork(){},
++  setMemoData:update=>{applications++;state=update(state);},lastUnderstoodStory:{current:''},memoStoryText:(facts,requests)=>facts+'\n\n'+requests,interfaceError:error=>error.message,JSON,Object,String,console};
++ vm.runInNewContext(ts.transpileModule(fn+'\nglobalThis.run=analyzeDocuments;',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,scope);
++ const pending=scope.run();revision.current++;release();await pending;
++ assert.equal(applications,0);assert.equal(state.caseStory,undefined);assert.equal(state.documentContext,undefined);
++});
+diff --git a/tests/memo-intake-core-preserved.test.mjs b/tests/memo-intake-core-preserved.test.mjs
+new file mode 100644
+index 0000000..6779c98
+--- /dev/null
++++ b/tests/memo-intake-core-preserved.test.mjs
+@@ -0,0 +1,19 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {readFileSync} from 'node:fs';
++import {createHash} from 'node:crypto';
++import {restoreIntakeExtraction} from '../scripts/restore-intake-extraction.mjs';
++import {checkMemoCore,instructionDigest} from '../scripts/check-memo-core-preserved.mjs';
++const hash=source=>createHash('sha256').update(source).digest('hex');
++const manifest=JSON.parse(readFileSync(new URL('../specs/289-intake-extraction-recovery/protected-intake.json',import.meta.url),'utf8'));
++test('only the reviewed extraction/context changes restore the exact prior source and retain model instructions',()=>{
++ for(const [file,entry] of Object.entries(manifest.files)){
++  const source=readFileSync(new URL('../'+file,import.meta.url),'utf8'),restored=restoreIntakeExtraction(file,source);
++  assert.equal(hash(restored),entry.baseSha256,file);assert.equal(hash(source),entry.reviewedSha256,file);
++  assert.throws(()=>restoreIntakeExtraction(file,source+'\n// unreviewed additional mutation'),/Unreviewed intake extraction change/,file);
++  if(file==='app/api/legal/memo/route.ts')assert.equal(instructionDigest(source),instructionDigest(restored));
++ }
++ assert.equal(hash(readFileSync(new URL('../lib/memo-extraction.ts',import.meta.url),'utf8')),manifest.helperReviewedSha256);
++ assert.equal(checkMemoCore().instructionsUnchanged,true);
++ assert.equal(restoreIntakeExtraction('unrelated.ts','unchanged'),'unchanged');
++});
+
