@@ -1,0 +1,753 @@
+diff --git a/lib/chat-memo-bridge.ts b/lib/chat-memo-bridge.ts
+index b493bad..5cb0eca 100644
+--- a/lib/chat-memo-bridge.ts
++++ b/lib/chat-memo-bridge.ts
+@@ -32,14 +32,19 @@ export function requireChatOwner(request: Request, runtime = env as unknown as {
+   return { userId, email };
+ }
+ const textSchema = { type: "string" };
++function requireTestOwner(actor:{userId:string;email:string}){
++  const owner=(env as unknown as {SABEQ_CHAT_OWNER_EMAIL?:string}).SABEQ_CHAT_OWNER_EMAIL?.trim().toLowerCase();
++  if(!owner||actor.email?.trim().toLowerCase()!==owner||!actor.userId)throw new RequestError("هذا الاختبار خاص بمالك سابق.",403);
++  return actor;
++}
+ export const chatMemoTools = [
+-  { name: "sabeq_memo_review_reminders", description: "Owner only. Manage office reminders for saved drafts awaiting human review. Run checks scheduled eligibility. At the owner's request, send_now with the exact requestId sends a content-free reminder immediately for that one saved, unreviewed draft, using the same approved addresses and deduplication as run. Configure privately stores exactly three approved addresses. Does not approve or modify a memo.", inputSchema: { type: "object", additionalProperties: false, required: ["action"], properties: { action: { type: "string", enum: ["configure", "status", "run", "send_now"] }, requestId: { ...textSchema, description: "Exact saved memo request ID; required only for send_now." }, recipients: { type: "array", minItems: 3, maxItems: 3, items: textSchema } } }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true } },
++  { name: "sabeq_memo_review_reminders", description: "Owner only. Manage office reminders for saved drafts awaiting human review. Run checks scheduled eligibility. At the owner's request, send_now with the exact requestId sends a content-free reminder immediately for that one saved, unreviewed draft, using the same approved addresses and deduplication as run. Configure privately stores exactly three approved addresses. For an owner-test- ID only, send_now sends one content-free completion notice to the verified owner or exactly one explicitly supplied currently approved address; it never uses the office recipient list. Does not approve or modify a memo.", inputSchema: { type: "object", additionalProperties: false, required: ["action"], properties: { action: { type: "string", enum: ["configure", "status", "run", "send_now"] }, requestId: { ...textSchema, description: "Exact saved memo request ID; required only for send_now." }, recipients: { type: "array", minItems: 1, maxItems: 3, items: textSchema } } }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true } },
+   { name: "sabeq_recover_stale_memo", description: "Owner-authorized recovery of an empty running memo abandoned for at least 24 hours. Read recovery.expectedHash first. Does not generate, overwrite saved text, charge payment or send mail; preserves the original in history.", inputSchema: { type: "object", additionalProperties: false, required: ["requestId", "expectedHash", "reason"], properties: { requestId: textSchema, expectedHash: textSchema, reason: textSchema } }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
+   { name: "sabeq_review_meta_draft", description: "Send an exact existing memo plus its original case inputs and rechecked bound sources to the configured Meta reviewer with the owner's existing model-cost approval, at the owner's request. Read snapshotHash first. Stores a private review candidate with provenance; never replaces the court text or approves filing. No unapproved paid model, model fallback or settings changes. Reports provider/source/concurrency failure without claiming review success.", inputSchema: { type: "object", additionalProperties: false, required: ["requestId", "expectedHash"], properties: { requestId: textSchema, expectedHash: textSchema } }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true } },
+   { name: "sabeq_search_legal_sources", description: "Search Sabeq's bound uploaded Kuwaiti legal library and reviewed judgments. Returns exact passages and verification limits, not legal conclusions. Use these sources when drafting in the conversation; do not invent authorities.", inputSchema: { type: "object", additionalProperties: false, required: ["query"], properties: { query: textSchema, caseFacts: textSchema } }, annotations: { readOnlyHint: true, openWorldHint: false } },
+-  { name: "sabeq_read_memo_request", description: "Read one existing Sabeq memo request by its exact ID, including its original case inputs, saved draft and review status. Owner only.", inputSchema: { type: "object", additionalProperties: false, required: ["requestId"], properties: { requestId: textSchema, historyOffset: { type: "integer", minimum: 0 } } }, annotations: { readOnlyHint: true, openWorldHint: false } },
++  { name: "sabeq_read_memo_request", description: "Read one existing Sabeq memo request by its exact ID, including its original case inputs, saved draft and review status. Owner only. Exact owner-test- IDs read the creator-only isolated test, not the original case.", inputSchema: { type: "object", additionalProperties: false, required: ["requestId"], properties: { requestId: textSchema, historyOffset: { type: "integer", minimum: 0 } } }, annotations: { readOnlyHint: true, openWorldHint: false } },
+   { name: "sabeq_remove_memo_email", description: "Remove only the contact email from one exact chat-assisted Sabeq draft at the owner's explicit request. Preserves the memorandum, case inputs, journal, accounts and recovery settings. Owner only; cannot modify website client requests.", inputSchema: { type: "object", additionalProperties: false, required: ["requestId"], properties: { requestId: textSchema } }, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false } },
+-  { name: "sabeq_save_chat_draft", description: "Save a private Sabeq conversation draft for office review. For an explicitly owner-authored full text, caseData.mode=owner_manual_text, existingRequestId and expectedHash from the latest read select one paused request; optional court fills only an empty court. In that mode grounds is the complete text and sourceIds must be empty: no source verification is claimed and legal review remains required. Omit requestId for a NEW draft; supply an exact existing chat requestId to preserve its facts and save a guarded revision with full history. Original facts and requested relief are preserved by the server. Source IDs must come from Sabeq search and markers م1, م2 follow that array order. The server re-reads sources and blocks unverified citations. Does not approve a filing, destroy saved history, charge payment or send email. Requires the user's instruction to save. To repair an existing empty failed website request in place, provide caseData.repairExistingRequestId, repairExpectedHash from the read tool and repairReason. Identity and requested relief stay fixed; original inputs are retained privately.", inputSchema: { type: "object", additionalProperties: false, required: ["caseData", "grounds", "sourceIds"], properties: { requestId: { ...textSchema, description: "Optional exact existing chat-assisted request ID. The server rejects changed case inputs or source order and preserves the previous text." }, caseData: { type: "object", additionalProperties: { type: "string" }, description: "Approved case fields: caseType, clientName, otherParty, court, partyRole, facts, requests, documentKind and optional case details. Never infer missing identities. existingRequestId may carry the exact saved chat request ID for clients using this case-field map; it cannot change case facts. For explicitly authorized empty-request repair only, repairExistingRequestId selects the existing request, repairExpectedHash must come from its latest read, and repairReason records the reviewed correction. Never guess ambiguous facts." }, grounds: { ...textSchema, description: memoDraftingStyleInstructions }, sourceIds: { type: "array", maxItems: 12, items: { type: "integer", minimum: 1 } } } }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
++  { name: "sabeq_save_chat_draft", description: "Save a private Sabeq conversation draft for office review. To create an isolated private test, caseData.mode=owner_test_copy with clientName (at least two identifying name tokens), or sourceRequestId and expectedHash from its latest read; grounds must be empty and sourceIds empty. Then read its exact owner-test- ID and complete it using caseData.mode=owner_test_save, testId, expectedHash, grounds and checked sourceIds. Test copies never change the source or enter shared notifications. For an explicitly owner-authored full text, caseData.mode=owner_manual_text, existingRequestId and expectedHash from the latest read select one paused request; optional court fills only an empty court. In that mode grounds is the complete text and sourceIds must be empty: no source verification is claimed and legal review remains required. Omit requestId for a NEW draft; supply an exact existing chat requestId to preserve its facts and save a guarded revision with full history. Original facts and requested relief are preserved by the server. Source IDs must come from Sabeq search and markers م1, م2 follow that array order. The server re-reads sources and blocks unverified citations. Does not approve a filing, destroy saved history, charge payment or send email. Requires the user's instruction to save. To repair an existing empty failed website request in place, provide caseData.repairExistingRequestId, repairExpectedHash from the read tool and repairReason. Identity and requested relief stay fixed; original inputs are retained privately.", inputSchema: { type: "object", additionalProperties: false, required: ["caseData", "grounds", "sourceIds"], properties: { requestId: { ...textSchema, description: "Optional exact existing chat-assisted request ID. The server rejects changed case inputs or source order and preserves the previous text." }, caseData: { type: "object", additionalProperties: { type: "string" }, description: "Approved case fields: caseType, clientName, otherParty, court, partyRole, facts, requests, documentKind and optional case details. Never infer missing identities. existingRequestId may carry the exact saved chat request ID for clients using this case-field map; it cannot change case facts. For explicitly authorized empty-request repair only, repairExistingRequestId selects the existing request, repairExpectedHash must come from its latest read, and repairReason records the reviewed correction. Never guess ambiguous facts." }, grounds: { ...textSchema, description: memoDraftingStyleInstructions }, sourceIds: { type: "array", maxItems: 12, items: { type: "integer", minimum: 1 } } } }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
+ ] as const;
+ 
+ async function selectedEvidence(value: unknown) {
+@@ -56,6 +61,13 @@ function sourceCard(source: LegalEvidence, index: number) {
+   return { marker: `م${index + 1}`, sourceId: source.chunkId, title: source.title, reference: source.reference || "", text: source.text, sourceUrl: source.sourceUrl || null, verification: source.verification || null, corpus: source.corpus || null, judgment: source.judgment || null, statutory: draftStatutoryText(source) };
+ }
+ export async function chatMemoTool(name: string, args: Record<string, unknown>, actor: { userId: string; email: string }) {
++  // A test namespace never falls through to the shared case/reminder queues,
++  // including malformed test IDs. These operations retain owner authentication.
++  if(name==="sabeq_read_memo_request"&&typeof args.requestId==="string"&&args.requestId.toLowerCase().startsWith("owner-test-"))return (await import("./owner-memo-test")).readOwnerMemoTest(args.requestId,requireTestOwner(actor));
++  if(name==="sabeq_memo_review_reminders"&&typeof args.requestId==="string"&&args.requestId.toLowerCase().startsWith("owner-test-")){
++    if(args.action!=="send_now"||Object.keys(args).some(key=>!["action","requestId","recipients"].includes(key)))throw new RequestError("استخدم إرسالاً منفرداً صريحاً لاختبار المالك.");
++    return (await import("./owner-test-notice")).sendOwnerTestNotice({requestId:args.requestId,...(args.recipients!==undefined?{recipients:args.recipients}:{})},requireTestOwner(actor));
++  }
+   if (name === "sabeq_memo_review_reminders") return (await import("./memo-review-reminders")).memoReviewReminderAction(args, actor.userId);
+   if (name === "sabeq_recover_stale_memo") return recoverStaleMemo({ id: args.requestId, expectedHash: args.expectedHash, reason: args.reason }, actor.userId);
+   if (name === "sabeq_review_meta_draft") {
+@@ -115,6 +127,16 @@ export async function chatMemoTool(name: string, args: Record<string, unknown>,
+   if (name === "sabeq_save_chat_draft") {
+     if (!args.caseData || typeof args.caseData !== "object" || Array.isArray(args.caseData) || Object.values(args.caseData).some(v => typeof v !== "string")) throw new RequestError("بيانات القضية غير صحيحة.");
+     const raw = args.caseData as Record<string, string>;
++    if(raw.mode?.startsWith("owner_test_")){
++      requireTestOwner(actor);
++      if(args.requestId!==undefined)throw new RequestError("اختبار المالك نسخة مستقلة ولا يعدّل طلباً أصلياً.");
++      if(raw.mode==="owner_test_copy"){
++        if(args.grounds!==""||!Array.isArray(args.sourceIds)||args.sourceIds.length)throw new RequestError("نسخ الاختبار يأخذ البيانات من المصدر فقط.");
++        return (await import("./owner-memo-test")).createOwnerMemoTest(raw,actor);
++      }
++      if(raw.mode==="owner_test_save")return (await import("./owner-memo-test")).completeOwnerMemoTest(raw,args.grounds,args.sourceIds,actor);
++      throw new RequestError("وضع اختبار المالك غير معروف.");
++    }
+     if(raw.mode==="owner_manual_text"){
+       const owner=(env as unknown as {SABEQ_CHAT_OWNER_EMAIL?:string}).SABEQ_CHAT_OWNER_EMAIL?.trim().toLowerCase();
+       if(!owner||actor.email?.trim().toLowerCase()!==owner||!actor.userId)throw new RequestError("هذا الحفظ خاص بمالك سابق.",403);
+diff --git a/scripts/check-dashboard-quality.mjs b/scripts/check-dashboard-quality.mjs
+index 18db960..50e9fff 100644
+--- a/scripts/check-dashboard-quality.mjs
++++ b/scripts/check-dashboard-quality.mjs
+@@ -3,6 +3,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
+ import path from 'node:path';
+ 
+ export const dashboardChecks=[
++ {id:'owner-isolated-memo-test',files:['tests/owner-memo-test.test.mjs','tests/owner-test-notice.test.mjs','tests/owner-notification-guard.test.mjs','tests/chat-memo-bridge.test.mjs']},
+  {id:'court-inference',files:['tests/court-inference.test.mjs','tests/nonblocking-draft.test.mjs','tests/memo-cycle-acceptance.test.mjs']},
+  {id:'memo-submission-recovery',files:['tests/memo-public-receipt.test.mjs','tests/memo-intake-resilience.test.mjs','tests/memo-office-core-preserved.test.mjs','tests/memo-core-preserved.test.mjs','tests/memo-submission.test.mjs','tests/memo-ledger-recovery.test.mjs','tests/interface-language.test.mjs','tests/memo-substance-quality.test.mjs']},
+  {id:'case-context',files:['tests/project-context.test.mjs','tests/dashboard-quality.test.mjs','tests/case-context-isolation.test.mjs','tests/assistant-classification.test.mjs']},
+diff --git a/lib/owner-memo-test.ts b/lib/owner-memo-test.ts
+new file mode 100644
+index 0000000..f6db401
+--- /dev/null
++++ b/lib/owner-memo-test.ts
+@@ -0,0 +1,130 @@
++import { getD1 } from "@/db";
++import { cleanString, cleanMultiline, cleanEmail, RequestError } from "./request-security";
++import { memoSnapshotHash } from "./memo-request-repair";
++import { prepareMemoDraft } from "./memo-preparation";
++import { validateMemoInput } from "./memo-input";
++import { readHandoffEvidence, type LegalEvidence } from "./legal-search";
++import { draftStatutoryText } from "./statutory-text";
++import { scopeEvidenceToFacts, prepareBoundDraft } from "./bound-draft";
++import { reviewLegalCitations } from "./legal-citation-review";
++import { reviewMemoSubstance } from "./memo-substance-quality";
++import { reviewLegalRouteContent } from "./legal-drafting-routes";
++import { loadApprovedTemplate } from "./approved-templates";
++import { selectDraftingReference } from "./memorandum-reference-style";
++import { buildPleadingDocument, pleadingText, pleadingFields, type PleadingContent } from "./pleading-document";
++import { splitMemoResearchInstruction } from "./memo-research-instructions";
++
++export type OwnerTestActor = { userId: string; email: string };
++export type OwnerMemoTestRow = {
++  id:string; owner_id:string; source_request_id:string; source_snapshot_hash:string;
++  input_json:string; output_text:string; document_json:string; source_ids_json:string;
++  state:"draft"|"completed"; revision:number; output_hash:string; recipient:string;
++  notice_status:"not_requested"|"sending"|"accepted"|"failed"|"uncertain";
++  notice_attempts:number; notice_first_attempt_at:number|null; notice_lease_until:number;
++  provider_id:string; notice_error:string; created_at:string; updated_at:string;
++};
++type SourceRow={id:string;client_name:string;input_json:string;output_text:string;status:string;error_code:string;updated_at:string;created_at:string};
++export const isOwnerMemoTestId = (id:unknown):id is string => typeof id==="string"&&/^owner-test-[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(id);
++export async function ownerTestDigest(value:string){return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value))),n=>n.toString(16).padStart(2,"0")).join("");}
++function actorId(actor:OwnerTestActor){
++  if(!actor?.userId?.trim()||!actor.email?.trim())throw new RequestError("هذا الاختبار خاص بالمالك المسجل.",403);
++  cleanEmail(actor.email);return actor.userId;
++}
++async function store(){
++  const db=getD1();
++  // Deliberately not a normal memo/outbox row: no shared case, dashboard,
++  // journal, Gmail or three-recipient reminder trigger can see this test.
++  await db.prepare(`CREATE TABLE IF NOT EXISTS owner_memo_tests (
++    id TEXT PRIMARY KEY,owner_id TEXT NOT NULL,source_request_id TEXT NOT NULL,
++    source_snapshot_hash TEXT NOT NULL,input_json TEXT NOT NULL,
++    output_text TEXT NOT NULL DEFAULT '',document_json TEXT NOT NULL DEFAULT '',source_ids_json TEXT NOT NULL DEFAULT '[]',
++    state TEXT NOT NULL DEFAULT 'draft' CHECK(state IN('draft','completed')),revision INTEGER NOT NULL DEFAULT 0,
++    output_hash TEXT NOT NULL DEFAULT '',recipient TEXT NOT NULL DEFAULT '',
++    notice_status TEXT NOT NULL DEFAULT 'not_requested' CHECK(notice_status IN('not_requested','sending','accepted','failed','uncertain')),
++    notice_attempts INTEGER NOT NULL DEFAULT 0,notice_first_attempt_at INTEGER,notice_lease_until INTEGER NOT NULL DEFAULT 0,
++    provider_id TEXT NOT NULL DEFAULT '',notice_error TEXT NOT NULL DEFAULT '',
++    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
++  )`).run();return db;
++}
++export async function getOwnerMemoTest(id:unknown,actor:OwnerTestActor):Promise<OwnerMemoTestRow>{
++  const owner=actorId(actor);if(!isOwnerMemoTestId(id))throw new RequestError("معرف اختبار المذكرة غير صحيح.",400);
++  const row=await (await store()).prepare("SELECT * FROM owner_memo_tests WHERE id=? AND owner_id=?").bind(id,owner).first<OwnerMemoTestRow>();
++  if(!row)throw new RequestError("اختبار المذكرة غير موجود لهذا المالك.",404);return row;
++}
++async function snapshot(row:OwnerMemoTestRow){return ownerTestDigest(JSON.stringify([row.id,row.source_snapshot_hash,row.revision,row.input_json,row.output_text,row.document_json]));}
++function ownKeys(raw:Record<string,string>,allowed:string[]){if(Object.keys(raw).some(key=>!allowed.includes(key)))throw new RequestError("حقول اختبار المذكرة غير صحيحة.");}
++const nameKey=(name:string)=>name.normalize("NFKC").replace(/[\u064b-\u065fـ]/gu,"").replace(/[أإآٱ]/gu,"ا").replace(/ى/gu,"ي").replace(/\s+/gu," ").trim();
++const copyFields=new Set(["caseType","clientName","otherParty","court","courtCircuit","courtInference","caseNumber","partyRole","allParties","facts","requests","legalIssues","caseStory","documentContext","conversationTranscript","conversationSummary","assistantResearch","documentKind","caseStage","draftMode",...Object.keys(pleadingFields)]);
++export async function createOwnerMemoTest(raw:Record<string,string>,actor:OwnerTestActor){
++  const owner=actorId(actor);ownKeys(raw,["mode","clientName","sourceRequestId","expectedHash"]);const db=await store();
++  let source:SourceRow|null=null;
++  const columns="id,client_name,input_json,output_text,status,error_code,updated_at,created_at";
++  if(raw.sourceRequestId){
++    const id=cleanString(raw.sourceRequestId,"معرف الطلب الأصلي",{min:8,max:100});if(!/^[A-Za-z0-9_-]+$/u.test(id))throw new RequestError("معرف المصدر غير صحيح.");
++    source=await db.prepare("SELECT "+columns+" FROM management_memo_requests WHERE id=?").bind(id).first<SourceRow>();
++    if(!source)throw new RequestError("الطلب الأصلي غير موجود.",404);
++    if(raw.expectedHash!==await memoSnapshotHash(source))throw new RequestError("اقرأ أحدث نسخة من الطلب الأصلي قبل نسخه.",409);
++  }else{
++    const name=cleanString(raw.clientName,"اسم صاحب الطلب",{min:5,max:160}),tokens=nameKey(name).split(" ");
++    if(tokens.length<2||tokens.some(token=>token.length<2))throw new RequestError("حدد اسم صاحب الطلب بما يميزه دون تخمين.");
++    const escaped=tokens.map(token=>"%"+token.replace(/[\\%_]/gu,"\\$&")+"%");
++    const candidates=await db.prepare("SELECT "+columns+" FROM management_memo_requests WHERE "+tokens.map(()=>"client_name LIKE ? ESCAPE '\\'").join(" AND ")+" ORDER BY datetime(created_at) DESC,id DESC LIMIT 21").bind(...escaped).all<SourceRow>();
++    if(!candidates.results.length)throw new RequestError("لم يوجد طلب محفوظ مطابق للاسم المحدد.",404);
++    if(candidates.results.length>20||new Set(candidates.results.map((row:SourceRow)=>nameKey(row.client_name))).size!==1)throw new RequestError("تطابق الاسم مع أكثر من هوية؛ حدد الطلب الأصلي بمعرفه.",409);
++    source=candidates.results[0];
++  }
++  if(!source)throw new RequestError("الطلب الأصلي غير موجود.",404);
++  let input:Record<string,unknown>;try{input=JSON.parse(source.input_json);}catch{throw new RequestError("تعذرت قراءة بيانات الطلب الأصلي؛ بقي الأصل دون تغيير.",422);}
++  if(!input||typeof input!=="object"||Array.isArray(input))throw new RequestError("بيانات المصدر ليست ملف قضية صالحاً.",422);
++  // Copy legal material, never a customer's mail/phone, payment capability,
++  // entitlement, previous model review or administrative instruction object.
++  input=Object.fromEntries(Object.entries(input).filter(([key,value])=>copyFields.has(key)&&typeof value==="string"));
++  const id="owner-test-"+crypto.randomUUID(),hash=await memoSnapshotHash(source);
++  const write=await db.prepare(`INSERT INTO owner_memo_tests(id,owner_id,source_request_id,source_snapshot_hash,input_json)
++    SELECT ?,?,?,?,? FROM management_memo_requests WHERE id=? AND input_json IS ? AND output_text IS ? AND status IS ? AND error_code IS ? AND updated_at IS ?`)
++    .bind(id,owner,source.id,hash,JSON.stringify(input),source.id,source.input_json,source.output_text,source.status,source.error_code,source.updated_at).run();
++  if(write.meta.changes!==1)throw new RequestError("تغير الطلب أثناء النسخ؛ لم تُنشأ نسخة من بيانات متعارضة.",409);
++  return readOwnerMemoTest(id,actor);
++}
++export async function readOwnerMemoTest(id:unknown,actor:OwnerTestActor){
++  const row=await getOwnerMemoTest(id,actor);
++  const accepted=row.notice_status==="accepted"&&/^[A-Za-z0-9_-]{8,100}$/u.test(row.provider_id)&&row.state==="completed"&&Boolean(row.output_text.trim())&&await ownerTestDigest(row.output_text)===row.output_hash;
++  return {requestId:row.id,recordKind:"private_owner_test",sourceRequestId:row.source_request_id,sourceSnapshotHash:row.source_snapshot_hash,
++    caseData:JSON.parse(row.input_json),draft:row.output_text,document:row.document_json?JSON.parse(row.document_json):null,
++    sourceIds:JSON.parse(row.source_ids_json),status:row.state,revision:row.revision,snapshotHash:await snapshot(row),
++    sourceUnchangedByTest:true,createsPayment:false,automaticModelReview:false,humanReviewRequired:true,
++    notification:{status:row.notice_status==="accepted"&&!accepted?"uncertain":row.notice_status,recipientCount:row.recipient?1:0,providerAccepted:accepted,providerId:accepted?row.provider_id:null,errorCode:row.notice_status==="accepted"&&!accepted?"stored_receipt_invalid":row.notice_error||null,deliveryVerified:false},
++    notice:"نسخة اختبار خاصة بالمالك منفصلة عن الأصل وطابور المكتب؛ اكتمال الصياغة لا يسجل اعتماداً قضائياً أو وصول بريد."};
++}
++async function checkedSources(value:unknown):Promise<LegalEvidence[]>{
++  if(!Array.isArray(value)||value.length<1||value.length>12||value.some(id=>!Number.isSafeInteger(id)||id<=0)||new Set(value).size!==value.length)throw new RequestError("اختر أسانيد فعلية من مكتبة سابق لهذا الاختبار.",422);
++  return Promise.all(value.map(async id=>{const source=(await readHandoffEvidence([id])).find(item=>item.chunkId===id);
++    if(!source||source.corpus?.draftingEligible===false||!source.judgment&&!draftStatutoryText(source))throw new RequestError("أحد الأسانيد غير متاح للتحقق.",422);return source;}));
++}
++export async function completeOwnerMemoTest(raw:Record<string,string>,groundsValue:unknown,sourceIds:unknown,actor:OwnerTestActor){
++  ownKeys(raw,["mode","testId","expectedHash"]);const row=await getOwnerMemoTest(raw.testId,actor);
++  if(row.notice_status!=="not_requested"||raw.expectedHash!==await snapshot(row))throw new RequestError("تغير الاختبار أو بدأ إشعاره؛ اقرأ نسخته الحالية قبل تعديلها.",409);
++  const original=JSON.parse(row.input_json),prepared=prepareMemoDraft(original),checked=validateMemoInput(prepared.input);
++  const {legalRoute,extraFields,preparationNotes:_notes,...caseData}=checked;
++  const requestParts=splitMemoResearchInstruction(checked.requests);
++  const input={...extraFields,...caseData,requests:requestParts.courtRequests};
++  const evidence=await checkedSources(sourceIds),scoped=scopeEvidenceToFacts(evidence,checked.facts+" "+checked.requests+" "+checked.caseType);
++  if(scoped.length!==evidence.length)throw new RequestError("أحد الأسانيد خارج موضوع القضية.",422);
++  const grounds=cleanMultiline(groundsValue,"أسانيد ودفوع الاختبار",{min:80,max:50000});
++  const content:PleadingContent=prepareBoundDraft({facts:checked.facts,requests:requestParts.courtRequests,grounds,fields:extraFields,factualNotes:[],legalResearchNotes:"اختبار خاص صيغ بمساعدة المحادثة ولم يخضع لمراجعة OpenAI/Meta الآلية."},input,evidence);
++  const citations=reviewLegalCitations(content.grounds+"\n"+content.requests,evidence,{courtDocument:true,requireArticleText:true,requireJudgmentAnalogy:true});
++  if(!citations.ok)throw new RequestError("لم تجتز الأسانيد التحقق: "+[...new Set(citations.issues.map(issue=>issue.code))].join(", "),422);
++  const substance=reviewMemoSubstance(input,content,{requireStatutoryText:evidence.some(source=>Boolean(source.corpus&&!source.judgment))});
++  if(!substance.ok)throw new RequestError("تحتاج دفوع الاختبار استكمالاً: "+substance.issues.map(issue=>issue.code).join(", "),422);
++  if(!reviewLegalRouteContent(legalRoute,content,input).ok)throw new RequestError("صيغة الاختبار أو طلباته لا تطابق القضية.",422);
++  const template=await loadApprovedTemplate(legalRoute.kind==="appeal"?"appeal":"claim"),reference=selectDraftingReference(legalRoute,template.referenceStyle,input);
++  const document=buildPleadingDocument(template.info,template.definition,legalRoute.kind,input,content,reference.memorandumTitle),memo=pleadingText(document);
++  if(memo.length>140000)throw new RequestError("نص الاختبار أكبر من سعة الحفظ.",413);
++  const documentJson=JSON.stringify(document);
++  if(new TextEncoder().encode(row.input_json+memo+documentJson).byteLength>1_800_000)throw new RequestError("نسخة الاختبار الكاملة أكبر من سعة السجل الآمنة؛ بقيت المدخلات محفوظة.",413);
++  const hash=await ownerTestDigest(memo);
++  const write=await (await store()).prepare("UPDATE owner_memo_tests SET output_text=?,document_json=?,source_ids_json=?,output_hash=?,state='completed',revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=? AND revision=? AND input_json=? AND output_text=? AND document_json=? AND notice_status='not_requested'")
++    .bind(memo,documentJson,JSON.stringify(sourceIds),hash,row.id,actor.userId,row.revision,row.input_json,row.output_text,row.document_json).run();
++  if(write.meta.changes!==1)throw new RequestError("تغير الاختبار أثناء الحفظ؛ لم تُستبدل نسخة مختلفة.",409);
++  return readOwnerMemoTest(row.id,actor);
++}
+diff --git a/lib/owner-test-notice.ts b/lib/owner-test-notice.ts
+new file mode 100644
+index 0000000..d1b710b
+--- /dev/null
++++ b/lib/owner-test-notice.ts
+@@ -0,0 +1,136 @@
++import { getD1 } from "@/db";
++import { digest } from "@/lib/management-auth";
++import { integrationConfig } from "@/lib/management-integrations";
++import { EmailDeliveryError, sendNotificationEmail } from "@/lib/email";
++import { cleanEmail, RequestError } from "@/lib/request-security";
++import { verificationEmailDelivery } from "@/lib/verification-email-settings";
++import { getOwnerMemoTest } from "./owner-memo-test";
++
++type Actor = { userId: string; email: string };
++type TestRow = Awaited<ReturnType<typeof getOwnerMemoTest>>;
++const senderAddress = "noreply@sabeq.legal";
++const retryWindow = 23 * 3600;
++const maxAttempts = 3;
++const noticeStates = ["not_requested", "sending", "accepted", "failed", "uncertain"];
++const validProviderId = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9_-]{8,100}$/.test(value);
++
++function receipt(row: TestRow) {
++  const accepted = row.notice_status === "accepted";
++  if (!noticeStates.includes(row.notice_status) || accepted && !validProviderId(row.provider_id)) {
++    throw new RequestError("تعذر تأكيد إيصال تنبيه الاختبار؛ لم يسجل قبول جديد.", 409);
++  }
++  return {
++    requestId: row.id,
++    status: row.notice_status,
++    providerAccepted: accepted,
++    providerId: accepted ? row.provider_id : null,
++    recipientCount: 1,
++    sender: senderAddress,
++    deliveryVerified: false,
++    attempts: row.notice_attempts,
++    ...(row.notice_error ? { error: row.notice_error } : {}),
++  };
++}
++
++async function destination(args: Record<string, unknown>, actor: Actor) {
++  if (!actor.userId || typeof actor.email !== "string") throw new RequestError("يلزم حساب المالك الموثق لإرسال تنبيه الاختبار.", 403);
++  const ownerEmail = cleanEmail(actor.email).toLowerCase();
++  if (args.recipients === undefined) return ownerEmail;
++  if (!Array.isArray(args.recipients) || args.recipients.length !== 1 || typeof args.recipients[0] !== "string") {
++    throw new RequestError("تنبيه الاختبار يقبل مستلماً واحداً فقط، دون مستلمين احتياطيين.");
++  }
++  const recipient = cleanEmail(args.recipients[0]).toLowerCase();
++  if (recipient === ownerEmail) return recipient;
++  const configurations = await Promise.all([
++    integrationConfig<{ recipients?: unknown }>("notification-email"),
++    integrationConfig<{ recipients?: unknown }>("memo-review-reminders"),
++  ]);
++  const approved = configurations.some(config => Array.isArray(config?.recipients)
++    && config.recipients.some(value => typeof value === "string" && value.trim().toLowerCase() === recipient));
++  if (!approved) throw new RequestError("المستلم المحدد ليس حساب المالك ولا عنوان مكتب معتمداً حالياً؛ لم يرسل التنبيه.", 403);
++  return recipient;
++}
++
++export async function sendOwnerTestNotice(args: Record<string, unknown>, actor: Actor, now = Math.floor(Date.now() / 1000)) {
++  if (Object.keys(args).some(key => key !== "requestId" && key !== "recipients")
++    || typeof args.requestId !== "string"
++    || !/^owner-test-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(args.requestId)
++    || !Number.isSafeInteger(now) || now < 0) throw new RequestError("حقول تنبيه اختبار المالك غير صحيحة.");
++  const row = await getOwnerMemoTest(args.requestId, actor);
++  if (row.owner_id !== actor.userId) throw new RequestError("اختبار المذكرة غير متاح لهذا الحساب.", 403);
++  if (row.state !== "completed" || !row.output_text.trim() || !/^[a-f0-9]{64}$/.test(row.output_hash)
++    || await digest(row.output_text) !== row.output_hash) {
++    throw new RequestError("لم تكتمل نسخة الاختبار أو تغير نصها؛ لم يرسل تنبيه نجاح.", 409);
++  }
++  const recipient = await destination(args, actor);
++  if (row.recipient && row.recipient !== recipient) throw new RequestError("ثبت مستلم هذا الاختبار سابقاً؛ لا يمكن تغيير وجهة التنبيه أو توسيعها.", 409);
++  const db = getD1();
++  const latest = async () => {
++    const current = await getOwnerMemoTest(row.id, actor);
++    if (current.output_hash !== row.output_hash || current.output_text !== row.output_text || current.state !== "completed") {
++      throw new RequestError("تغيرت نسخة الاختبار أثناء التنبيه؛ لم يلحق إيصال بنص مختلف.", 409);
++    }
++    if (current.recipient && current.recipient !== recipient) {
++      throw new RequestError("ثبت مستلم مختلف أثناء الطلب؛ لم يرسل تنبيه إلى الوجهة المطلوبة.", 409);
++    }
++    return current;
++  };
++  if (row.notice_status === "accepted" || row.notice_status === "uncertain") return receipt(row);
++  if (row.notice_status === "sending") {
++    if (row.notice_lease_until <= now) {
++      await db.prepare("UPDATE owner_memo_tests SET notice_status='uncertain',notice_error='expired_sending_lease',notice_lease_until=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=? AND output_hash=? AND notice_status='sending' AND notice_attempts=? AND notice_lease_until<=?")
++        .bind(row.id, actor.userId, row.output_hash, row.notice_attempts, now).run();
++    }
++    return receipt(await latest());
++  }
++  if (!["not_requested", "failed"].includes(row.notice_status) || !Number.isSafeInteger(row.notice_attempts) || row.notice_attempts < 0) {
++    throw new RequestError("حالة تنبيه الاختبار غير صالحة للإرسال.", 409);
++  }
++  if (row.notice_attempts >= maxAttempts || row.notice_first_attempt_at !== null && now - row.notice_first_attempt_at >= retryWindow) {
++    const reason = row.notice_attempts >= maxAttempts ? "attempt_limit_reached" : "idempotency_window_expired";
++    await db.prepare("UPDATE owner_memo_tests SET notice_error=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=? AND output_hash=? AND notice_status=? AND notice_attempts=?")
++      .bind(reason, row.id, actor.userId, row.output_hash, row.notice_status, row.notice_attempts).run();
++    return receipt(await latest());
++  }
++  const sender = await verificationEmailDelivery();
++  if (!sender.apiKey || sender.fromEmail !== senderAddress) {
++    throw new RequestError("مرسل تنبيه الاختبار يجب أن يكون noreply@sabeq.legal بإعداد إرسال صالح؛ لم تتغير الإعدادات.", 409);
++  }
++  const attempt = row.notice_attempts + 1;
++  const claim = await db.prepare("UPDATE owner_memo_tests SET recipient=?,notice_status='sending',notice_attempts=notice_attempts+1,notice_first_attempt_at=COALESCE(notice_first_attempt_at,?),notice_lease_until=?,notice_error='',updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=? AND state='completed' AND output_hash=? AND output_text=? AND notice_status=? AND notice_attempts=? AND notice_attempts<? AND notice_lease_until<=? AND (recipient='' OR recipient=?) AND (notice_first_attempt_at IS NULL OR notice_first_attempt_at>?)")
++    .bind(recipient, now, now + 60, row.id, actor.userId, row.output_hash, row.output_text, row.notice_status, row.notice_attempts, maxAttempts, now, recipient, now - retryWindow).run();
++  if (claim.meta.changes !== 1) return receipt(await latest());
++  const message = {
++    from: senderAddress,
++    to: [recipient],
++    subject: "سابق القانونية — اكتملت مذكرة الاختبار الافتراضية",
++    text: "اكتمل إنشاء وحفظ نسخة الاختبار الافتراضية في سابق.\nهذا إشعار منفرد موجّه إليك وحدك، ولا يتضمن أسماء الأطراف أو وقائع القضية أو نصوصها أو روابطها.",
++  };
++  const idempotencyKey = "sabeq:owner-test:" + await digest(row.id + "\n" + row.output_hash);
++  let providerId: string;
++  try {
++    // Recheck an office allowlist after the lease, not only before competing for it.
++    try { await destination(args, actor); }
++    catch { throw new EmailDeliveryError("configuration", "recipient_no_longer_approved"); }
++    providerId = await sendNotificationEmail(message, idempotencyKey);
++    if (!validProviderId(providerId)) throw new EmailDeliveryError("delivery", "invalid_receipt", true);
++  } catch (error) {
++    const uncertain = error instanceof EmailDeliveryError ? error.uncertain : true;
++    const reason = error instanceof EmailDeliveryError && /^[a-z0-9_]{1,80}$/.test(error.reason) ? error.reason : "delivery_unconfirmed";
++    await db.prepare("UPDATE owner_memo_tests SET notice_status=?,notice_error=?,notice_lease_until=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=? AND output_hash=? AND recipient=? AND notice_status='sending' AND notice_attempts=?")
++      .bind(uncertain ? "uncertain" : "failed", reason, row.id, actor.userId, row.output_hash, recipient, attempt).run();
++    return receipt(await latest());
++  }
++  try {
++    await db.prepare("UPDATE owner_memo_tests SET notice_status='accepted',provider_id=?,notice_error='',notice_lease_until=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=? AND state='completed' AND output_hash=? AND output_text=? AND recipient=? AND notice_status IN ('sending','uncertain') AND notice_attempts=?")
++      .bind(providerId, row.id, actor.userId, row.output_hash, row.output_text, recipient, attempt).run();
++  } catch {
++    // A provider receipt without a durable receipt is not a recorded success.
++    try {
++      await db.prepare("UPDATE owner_memo_tests SET notice_status='uncertain',notice_error='receipt_persistence_unconfirmed',notice_lease_until=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=? AND output_hash=? AND recipient=? AND notice_status='sending' AND notice_attempts=?")
++        .bind(row.id, actor.userId, row.output_hash, recipient, attempt).run();
++    } catch { /* Leave the claimed lease for explicit reconciliation, never resend. */ }
++    throw new RequestError("أعاد المزود إيصالاً لكن لم يتأكد حفظه؛ لا تعِد الإرسال تلقائياً.", 502);
++  }
++  return receipt(await latest());
++}
+diff --git a/specs/286-owner-isolated-memo-test/spec.md b/specs/286-owner-isolated-memo-test/spec.md
+new file mode 100644
+index 0000000..8c361b5
+--- /dev/null
++++ b/specs/286-owner-isolated-memo-test/spec.md
+@@ -0,0 +1,19 @@
++# Owner-isolated memorandum test
++
++The owner requests a separate completed test based on the latest request for one named client, followed by a system-email notification to that owner alone. Never change the original case or global notification settings.
++
++## Boundaries
++
++- Reuse the existing authenticated owner MCP boundary. Do not add a public write endpoint, reuse credentials from another account, weaken approval, or create a payment.
++- Store test snapshots and their delivery state in a separate private `owner_memo_tests` table, not the normal case ledger, journal, dashboard event queue, Gmail vault, or three-recipient email outbox.
++- Copy one exact source or the newest request matching all supplied name tokens; reject ambiguous different client identities. The source snapshot is immutable and creation is guarded against a concurrent source edit.
++- The test writer is chat-assisted. Reuse server-side input, source, citation, substance, route and approved-template checks; do not claim OpenAI/Meta API review, court approval, or actual inbox delivery.
++- A separate explicit send operation admits exactly one confirmed owner/approved address, fixed `noreply@sabeq.legal`, immutable recipient binding, stable idempotency and an atomic lease. No fallback to office recipients.
++
++## Acceptance
++
++1. Creating, completing and reading a test never updates the original or makes a normal reminder eligible.
++2. Unknown test IDs and a different actor fail closed; incomplete/changed drafts cannot be announced as completed.
++3. Exact facts and authorized relief come from the saved snapshot; unverified citations and thin grounds are rejected without losing that snapshot.
++4. Duplicate/concurrent sends cannot produce another accepted notice; uncertain provider results remain uncertain. A different sender or recipient cannot silently substitute.
++5. Only synthetic data enters source control/tests. Live case input remains private in server storage and tool-session context.
+diff --git a/specs/286-owner-isolated-memo-test/plan.md b/specs/286-owner-isolated-memo-test/plan.md
+new file mode 100644
+index 0000000..cbe69cd
+--- /dev/null
++++ b/specs/286-owner-isolated-memo-test/plan.md
+@@ -0,0 +1,5 @@
++# Plan
++
++Add an owner-only test-store module, reuse existing save/read/reminder tool contracts with explicit test modes/ID dispatch, and add a dedicated one-recipient notification module. The normal case pipeline and its three-recipient configuration stay unchanged. A separate table avoids all existing case-ledger and reminder triggers by construction. Preserve the public Site audience and existing substantive model instructions.
++
++Validate using real SQLite migrations, current three-recipient settings, regression tests for the owner boundary, concurrent source/save/delivery operations, unchanged source/queue/payment tables, source checks, and the existing release build. Publish only the native server edit; the public frontend does not change. Then create and complete one private test using the latest named source through authenticated MCP and send only after resolving the requested owner's address.
+diff --git a/specs/286-owner-isolated-memo-test/tasks.md b/specs/286-owner-isolated-memo-test/tasks.md
+new file mode 100644
+index 0000000..72768a6
+--- /dev/null
++++ b/specs/286-owner-isolated-memo-test/tasks.md
+@@ -0,0 +1,8 @@
++# Tasks
++
++- Add private schema, authenticated source-copy/read/completion operations with optimistic guards.
++- Route explicit owner test modes and IDs through existing MCP tools; preserve normal reminder behavior.
++- Add fixed-sender, one-recipient notification with a dedicated lease/idempotency state and no global queue writes.
++- Test isolation, source preservation, citations/substance, invalid scopes and duplicate/uncertain sends with synthetic fixtures.
++- Run applicable core/release checks and publish the native change without changing audience or unrelated frontend/project files.
++- Resolve the requested owner address, create a private copy of the latest named request, draft from its actual facts and bound sources, verify/save it and perform one content-free notification; distinguish provider acceptance from inbox delivery.
+diff --git a/tests/owner-memo-test.test.mjs b/tests/owner-memo-test.test.mjs
+new file mode 100644
+index 0000000..3e1d13a
+--- /dev/null
++++ b/tests/owner-memo-test.test.mjs
+@@ -0,0 +1,165 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {readFileSync} from 'node:fs';
++import {emailHarness} from './fixtures/user-email-harness.mjs';
++import {templateHarness} from './template-harness.mjs';
++const actor={userId:'synthetic-owner',email:'owner@example.test'};
++const facts={clientName:'مالك افتراضي',otherParty:'خصم اصطناعي',partyRole:'مدعٍ',caseType:'مدني',documentKind:'claim',facts:'عينة اصطناعية كاملة لطلب قرض لا تمثل قضية حقيقية، أقرض الطرف الأول الثاني مبلغا لم يرده.',requests:'أطلب رد القرض المذكور في هذه العينة الاصطناعية.',court:'المحكمة الكلية',draftMode:'available_evidence'};
++function setup(input=facts){const h=emailHarness();h.runtime.SABEQ_CHAT_OWNER_EMAIL=actor.email;h.sqlite.prepare("INSERT INTO management_memo_requests(id,client_name,email,case_type,case_number,input_json,output_text,status,error_code,origin) VALUES(?,?,'','مدني','',?,'','failed','synthetic','website')").run('synthetic-source',input.clientName,JSON.stringify(input));return h;}
++test('explicit owner-test copy mode clones the latest saved case without requiring the owner to retype it',async()=>{
++ const h=setup();try{
++  const before=h.sqlite.prepare('SELECT * FROM management_memo_requests WHERE id=?').get('synthetic-source');
++  const journal=h.sqlite.prepare('SELECT COUNT(*) n FROM management_memo_journal').get().n;
++  const events=h.sqlite.prepare('SELECT COUNT(*) n FROM management_events').get().n;
++  const api=h.load('lib/chat-memo-bridge.ts');
++  const result=await api.chatMemoTool('sabeq_save_chat_draft',{caseData:{mode:'owner_test_copy',clientName:facts.clientName},grounds:'',sourceIds:[]},actor);
++  assert.equal(result.recordKind,'private_owner_test');assert.match(result.requestId,/^owner-test-/);assert.equal(result.status,'draft');
++  assert.equal(result.caseData.facts,facts.facts);assert.equal(result.sourceRequestId,'synthetic-source');
++  assert.deepEqual(h.sqlite.prepare('SELECT * FROM management_memo_requests WHERE id=?').get('synthetic-source'),before);
++  assert.equal(h.sqlite.prepare('SELECT COUNT(*) n FROM management_memo_requests').get().n,1);
++  assert.equal(h.sqlite.prepare('SELECT COUNT(*) n FROM management_memo_journal').get().n,journal);
++  assert.equal(h.sqlite.prepare('SELECT COUNT(*) n FROM management_events').get().n,events);
++  assert.equal(h.sqlite.prepare('SELECT COUNT(*) n FROM notification_email_deliveries').get().n,0);assert.equal(h.network.length,0);
++ }finally{h.close();}
++});
++
++// The persons, authority and provider data are artificial. Only corpus retrieval
++// is substituted; the citation/substance/route/template/document checks are real.
++const loan=JSON.parse(readFileSync(new URL('./fixtures/synthetic-loan.json',import.meta.url),'utf8'));
++const artificialSource={chunkId:101,documentId:1,title:'قانون اختباري غير حقيقي',lawNumber:98765,lawYear:2000,text:'نص اصطناعي مخصص لفحص الربط ولا يمثل تشريعاً حقيقياً.',corpus:{scope:'bound_file_only',sourceId:'user-legislation-source',sourceSha256:'8ffeac9838d7101a6776ca689b06ad08401d69850c27969b3b9959a1c40660bd',articleIdentityUnique:true,articleNumber:'12',lawIdentity:{number:98765,year:2000}}};
++const grounds=`1- الدفع الاصطناعي في حدود المطالبة الوهمية
++تتمسك عينة الاختبار بحدود المبلغ الأصلي والسداد الجزئي المذكور في الوقائع، وتطلب فحص أصل الإقرار ومقدار كل دفعة وصلتها بالدين محل الاختبار دون افتراض ثبوت أي مستند غير مقروء. ويستند اختبار البرمجيات فقط إلى المصدر الاصطناعي 【م1】. ويقتضي التطبيق فصل أصل الالتزام المزعوم عن مقدار الرصيد، ثم مقابلة كل واقعة بما ورد فعلاً في المدخلات الاصطناعية.
++وقد يثار في الاختبار أن وصف الدفعات لا يكفي وحده لتحديد أثرها أو تخصيصها، وأن المطالبة قد تشمل عنصراً آخر لم يظهر في الوصف. وهذا اعتراض افتراضي للاختبار لا ينسب إلى خصم حقيقي، ويستلزم التحقق من تسلسل الوقائع وحدود المستند المتاح قبل بناء النتيجة.
++والرد في حدود العينة أن المراجعة المنظمة تبدأ بمطابقة تاريخ كل دفعة ومتلقيها وغرضها بالمبلغ المطالب به، ثم تستبعد أي نتيجة لا يثبتها المدخل. ويظل الجزء غير المدعوم محل منازعة مستقلة، مع الحفاظ على الطلب الأصلي وعدم إنشاء إقرار أو طلب جديد. كما يبين هذا التطبيق أثر الواقعة في الطلب بدلاً من الاكتفاء بتحفظ عام أو تكرار صيغة إنشائية.`;
++const protectedTables=['management_memo_requests','management_memo_journal','management_memo_revisions','management_events','notification_email_deliveries','sadad_payments','management_vault'];
++const protectedSnapshot=h=>protectedTables.map(name=>h.sqlite.prepare(`SELECT * FROM ${name} ORDER BY rowid`).all());
++async function completionFixture(t,input=loan){
++ const h=setup(input),templates=templateHarness();t.after(()=>{h.close();templates.cleanup();});
++ await h.configure({recipients:['one@example.test','two@example.test','three@example.test'],notifyUsers:true});
++ await h.load('lib/memo-review-reminders.ts').memoReviewReminderAction({action:'configure',recipients:['one@example.test','two@example.test','three@example.test']},actor.userId,1_800_000_000);
++ const reads=[];
++ h.load('lib/legal-search.ts').readHandoffEvidence=async ids=>{reads.push([...ids]);return ids[0]===101?[artificialSource]:[];};
++ h.load('lib/approved-templates.ts').loadApprovedTemplate=templates.templates.loadApprovedTemplate;
++ const api=h.load('lib/owner-memo-test.ts');
++ const copy=()=>api.createOwnerMemoTest({mode:'owner_test_copy',clientName:input.clientName},actor);
++ return{h,templates,api,copy,reads};
++}
++const complete=(api,copy,text=grounds,sourceIds=[101])=>api.completeOwnerMemoTest({mode:'owner_test_save',testId:copy.requestId,expectedHash:copy.snapshotHash},text,sourceIds,actor);
++
++test('a real bounded completion persists the exact approved document privately without changing the original case or shared systems',async t=>{
++ const {h,templates,api,copy,reads}=await completionFixture(t),before=protectedSnapshot(h),created=await copy();
++ const completed=await complete(api,created);
++ assert.equal(completed.status,'completed');assert.equal(completed.revision,1);assert.notEqual(completed.snapshotHash,created.snapshotHash);
++ assert.equal(completed.caseData.facts,loan.facts);assert.equal(completed.caseData.requests,loan.requests);
++ assert.equal(completed.sourceRequestId,'synthetic-source');assert.deepEqual(Array.from(completed.sourceIds),[101]);
++ assert.ok(completed.draft.includes(loan.clientName));assert.ok(completed.draft.includes(loan.otherParty));assert.ok(completed.draft.includes(artificialSource.text));
++ assert.equal(h.load('lib/pleading-document.ts').pleadingText(completed.document),completed.draft);
++ assert.ok(templates.writes>0,'the actual approved template fixture must have stored its checked source');
++ assert.deepEqual(reads,[[101]]);assert.equal(completed.automaticModelReview,false);assert.equal(completed.humanReviewRequired,true);
++ assert.equal(completed.notification.status,'not_requested');assert.equal(completed.notification.providerAccepted,false);
++ const row=h.sqlite.prepare('SELECT * FROM owner_memo_tests WHERE id=?').get(completed.requestId);
++ assert.equal(row.output_text,completed.draft);assert.equal(row.document_json,JSON.stringify(completed.document));assert.equal(row.output_hash,await api.ownerTestDigest(completed.draft));
++ assert.deepEqual(protectedSnapshot(h),before,'copy and completion must leave source rows, journals, events, global outbox, payments and settings exactly unchanged');
++ assert.equal(h.network.length,0);
++ assert.equal((await h.load('lib/memo-review-reminders.ts').memoReviewReminderAction({action:'run'},actor.userId,1_800_010_000)).sent,0);
++ assert.equal(h.network.length,0);
++});
++
++test('legal source, citation and substantive-quality failures never save a partial completed test',async t=>{
++ const {h,api,copy}=await completionFixture(t),created=await copy(),before=protectedSnapshot(h);
++ const original=h.sqlite.prepare('SELECT * FROM owner_memo_tests WHERE id=?').get(created.requestId);
++ const invalid=[
++  {name:'missing sources',ids:[]}, {name:'unreadable source ID',ids:[999]}, {name:'duplicate source ID',ids:[101,101]},
++  {name:'invented statutory citation',text:grounds+' وتنص المادة 9999 من القانون رقم 98765 لسنة 2000 【م1】.'},
++  {name:'weak grounds',text:'1- دفع مختصر: منازعة عامة في المطالبة دون تطبيق مفصل على الوقائع، ودون عرض اعتراض مستقل أو رد مسبب يبين أثره في الطلب. 【م1】'},
++ ];
++ for(const item of invalid){
++  await assert.rejects(()=>complete(api,created,item.text??grounds,item.ids??[101]),error=>error.status===422,item.name);
++  assert.deepEqual(h.sqlite.prepare('SELECT * FROM owner_memo_tests WHERE id=?').get(created.requestId),original,item.name+' must preserve the draft row');
++ }
++ assert.deepEqual(protectedSnapshot(h),before);assert.equal(h.network.length,0);
++});
++
++test('copy preserves legal pleading fields but excludes contact, payment capability and administrative metadata',async t=>{
++ const sensitive={...loan,clientAddress:'عنوان قانوني اصطناعي',paymentToken:'synthetic-payment-capability',paymentId:'synthetic-payment-id',contactEmail:'private-contact@example.test',contactPhone:'90000000',adminMetadata:'private administration',adminInstruction:'private administration instruction',ownerMetaReview:{status:'accepted'},ownerRepair:{actorId:'other'},entitlement:{id:'private'},extraUnknown:'private extra'};
++ const h=setup(sensitive);t.after(()=>h.close());const before=protectedSnapshot(h),api=h.load('lib/owner-memo-test.ts');
++ const copied=await api.createOwnerMemoTest({mode:'owner_test_copy',clientName:loan.clientName},actor);
++ for(const key of ['paymentToken','paymentId','contactEmail','contactPhone','adminMetadata','adminInstruction','ownerMetaReview','ownerRepair','entitlement','extraUnknown'])assert.equal(Object.hasOwn(copied.caseData,key),false,key);
++ assert.equal(copied.caseData.clientAddress,sensitive.clientAddress);assert.equal(copied.caseData.facts,loan.facts);assert.equal(copied.caseData.requests,loan.requests);
++ const stored=h.sqlite.prepare('SELECT input_json FROM owner_memo_tests WHERE id=?').get(copied.requestId).input_json;
++ assert.doesNotMatch(stored,/synthetic-payment|private-contact|90000000|private administration|private extra/);
++ assert.deepEqual(protectedSnapshot(h),before);assert.equal(h.network.length,0);
++});
++
++test('name selection chooses the latest saved request for one identity and rejects ambiguous canonical identities',async t=>{
++ const h=setup();t.after(()=>h.close());const api=h.load('lib/owner-memo-test.ts');
++ h.sqlite.prepare("UPDATE management_memo_requests SET created_at='2026-01-01 00:00:00' WHERE id='synthetic-source'").run();
++ const latest={...facts,caseNumber:'SYNTHETIC-LATEST',facts:facts.facts+' هذه النسخة الأحدث.'};
++ h.sqlite.prepare("INSERT INTO management_memo_requests(id,client_name,case_type,input_json,status,created_at) VALUES(?,?,'مدني',?,'failed','2026-02-01 00:00:00')").run('synthetic-latest',facts.clientName,JSON.stringify(latest));
++ const before=protectedSnapshot(h),selected=await api.createOwnerMemoTest({mode:'owner_test_copy',clientName:facts.clientName},actor);
++ assert.equal(selected.sourceRequestId,'synthetic-latest');assert.equal(selected.caseData.facts,latest.facts);assert.deepEqual(protectedSnapshot(h),before);
++ h.sqlite.prepare("INSERT INTO management_memo_requests(id,client_name,case_type,input_json,status) VALUES('synthetic-ambiguous',?,'مدني',?,'failed')").run(facts.clientName+' آخر',JSON.stringify({...facts,clientName:facts.clientName+' آخر'}));
++ const count=h.sqlite.prepare('SELECT COUNT(*) n FROM owner_memo_tests').get().n,ambiguousBefore=protectedSnapshot(h);
++ await assert.rejects(()=>api.createOwnerMemoTest({mode:'owner_test_copy',clientName:facts.clientName},actor),error=>error.status===409);
++ assert.equal(h.sqlite.prepare('SELECT COUNT(*) n FROM owner_memo_tests').get().n,count);assert.deepEqual(protectedSnapshot(h),ambiguousBefore);assert.equal(h.network.length,0);
++});
++
++test('explicit source selection rejects a stale source hash without copying or changing the source',async t=>{
++ const h=setup();t.after(()=>h.close());const api=h.load('lib/owner-memo-test.ts'),source=h.sqlite.prepare("SELECT * FROM management_memo_requests WHERE id='synthetic-source'").get();
++ const expectedHash=await h.load('lib/memo-request-repair.ts').memoSnapshotHash(source);
++ h.sqlite.prepare("UPDATE management_memo_requests SET output_text='concurrent synthetic source text' WHERE id='synthetic-source'").run();
++ const before=protectedSnapshot(h);
++ await assert.rejects(()=>api.createOwnerMemoTest({mode:'owner_test_copy',sourceRequestId:source.id,expectedHash},actor),error=>error.status===409);
++ assert.equal(h.sqlite.prepare('SELECT COUNT(*) n FROM owner_memo_tests').get().n,0);assert.deepEqual(protectedSnapshot(h),before);assert.equal(h.network.length,0);
++});
++
++test('copy CAS refuses a source changed after selection rather than archiving mixed versions',async t=>{
++ const h=setup();t.after(()=>h.close());const api=h.load('lib/owner-memo-test.ts'),prepare=h.db.prepare.bind(h.db);let raced=false;
++ h.db.prepare=sql=>{
++  const statement=prepare(sql);
++  if(sql.startsWith('INSERT INTO owner_memo_tests(')){
++   const run=statement.run.bind(statement);statement.run=async()=>{
++    raced=true;h.sqlite.prepare("UPDATE management_memo_requests SET output_text='competing source revision' WHERE id='synthetic-source'").run();return run();
++   };
++  }
++  return statement;
++ };
++ const journal=h.sqlite.prepare('SELECT COUNT(*) n FROM management_memo_journal').get().n,events=h.sqlite.prepare('SELECT COUNT(*) n FROM management_events').get().n;
++ await assert.rejects(()=>api.createOwnerMemoTest({mode:'owner_test_copy',clientName:facts.clientName},actor),error=>error.status===409);
++ assert.equal(raced,true);assert.equal(h.sqlite.prepare('SELECT COUNT(*) n FROM owner_memo_tests').get().n,0);
++ assert.equal(h.sqlite.prepare("SELECT output_text FROM management_memo_requests WHERE id='synthetic-source'").get().output_text,'competing source revision');
++ assert.equal(h.sqlite.prepare('SELECT COUNT(*) n FROM management_memo_journal').get().n,journal+1);assert.equal(h.sqlite.prepare('SELECT COUNT(*) n FROM management_events').get().n,events+1);
++ assert.equal(h.sqlite.prepare('SELECT COUNT(*) n FROM notification_email_deliveries').get().n,0);assert.equal(h.network.length,0);
++});
++
++test('stale and concurrent saves preserve the winning private version and do not mutate the source',async t=>{
++ const {h,api,copy}=await completionFixture(t),created=await copy(),before=protectedSnapshot(h);
++ const results=await Promise.allSettled([complete(api,created),complete(api,created)]);
++ assert.equal(results.filter(result=>result.status==='fulfilled').length,1);assert.equal(results.filter(result=>result.status==='rejected'&&result.reason.status===409).length,1);
++ const saved=await api.readOwnerMemoTest(created.requestId,actor);assert.equal(saved.status,'completed');assert.equal(saved.revision,1);
++ const row=h.sqlite.prepare('SELECT * FROM owner_memo_tests WHERE id=?').get(created.requestId);
++ await assert.rejects(()=>complete(api,created),error=>error.status===409);
++ assert.deepEqual(h.sqlite.prepare('SELECT * FROM owner_memo_tests WHERE id=?').get(created.requestId),row);
++ assert.deepEqual(protectedSnapshot(h),before);assert.equal(h.network.length,0);
++});
++
++test('another authenticated owner identity cannot read or complete a creator-private test',async t=>{
++ const {h,api,copy}=await completionFixture(t),created=await copy(),other={...actor,userId:'different-synthetic-owner'},before=protectedSnapshot(h);
++ await assert.rejects(()=>api.readOwnerMemoTest(created.requestId,other),error=>error.status===404);
++ await assert.rejects(()=>api.completeOwnerMemoTest({mode:'owner_test_save',testId:created.requestId,expectedHash:created.snapshotHash},grounds,[101],other),error=>error.status===404);
++ await assert.rejects(()=>h.load('lib/chat-memo-bridge.ts').chatMemoTool('sabeq_read_memo_request',{requestId:created.requestId},other),error=>error.status===404);
++ assert.equal(h.sqlite.prepare('SELECT state FROM owner_memo_tests WHERE id=?').get(created.requestId).state,'draft');assert.deepEqual(protectedSnapshot(h),before);assert.equal(h.network.length,0);
++});
++
++test('reserved test prefixes never fall through to normal memo reads or three-recipient sends',async t=>{
++ const {h}=await completionFixture(t),bridge=h.load('lib/chat-memo-bridge.ts');
++ const reserved=['owner-test-malformed','owner-test-00000000-0000-4000-8000-000000000099'];
++ for(const id of reserved)h.sqlite.prepare("INSERT INTO management_memo_requests(id,client_name,case_type,input_json,output_text,status) VALUES(?,?,'مدني',?,'normal synthetic draft','needs_review')").run(id,facts.clientName,JSON.stringify(facts));
++ const before=protectedSnapshot(h);
++ for(const requestId of reserved){
++  await assert.rejects(()=>bridge.chatMemoTool('sabeq_read_memo_request',{requestId},actor),error=>[400,404].includes(error.status));
++  await assert.rejects(()=>bridge.chatMemoTool('sabeq_memo_review_reminders',{action:'send_now',requestId},actor),error=>[400,404].includes(error.status));
++  await assert.rejects(()=>bridge.chatMemoTool('sabeq_memo_review_reminders',{action:'run',requestId},actor),error=>error.status===400);
++ }
++ assert.deepEqual(protectedSnapshot(h),before);assert.equal(h.network.length,0);assert.equal(h.sqlite.prepare('SELECT COUNT(*) n FROM notification_email_deliveries').get().n,0);
++});
+diff --git a/tests/owner-test-notice.test.mjs b/tests/owner-test-notice.test.mjs
+new file mode 100644
+index 0000000..8d018ca
+--- /dev/null
++++ b/tests/owner-test-notice.test.mjs
+@@ -0,0 +1,155 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {createHash} from 'node:crypto';
++import {emailHarness} from './fixtures/user-email-harness.mjs';
++
++const actor={userId:'synthetic-owner-id',email:'owner@example.test'};
++const now=1_800_000_000;
++const privateOutput='نص مذكرة اصطناعية خاص لا يدخل رسالة البريد.';
++const hash=value=>createHash('sha256').update(value).digest('hex');
++async function fixture(t,overrides={}){
++ const h=emailHarness();t.after(()=>h.close());h.runtime.SABEQ_CHAT_OWNER_EMAIL=actor.email;
++ await h.configure({recipients:['office-one@example.test','office-two@example.test','office-three@example.test'],notifyUsers:true});
++ h.sqlite.prepare("INSERT INTO management_memo_requests(id,client_name,case_type,input_json,output_text,status,origin) VALUES('synthetic-source','اسم خاص اصطناعي','مدني',?,'original synthetic memorandum','reviewed','synthetic')")
++  .run(JSON.stringify({clientName:'اسم خاص اصطناعي',facts:'وقائع خاصة اصطناعية',requests:'طلب خاص اصطناعي'}));
++ const clone=await h.load('lib/owner-memo-test.ts').createOwnerMemoTest({mode:'owner_test_copy',clientName:'اسم خاص'},actor),id=clone.requestId;
++ h.sqlite.prepare("UPDATE owner_memo_tests SET output_text=?,document_json='{}',source_ids_json='[]',state='completed',revision=1,output_hash=? WHERE id=?")
++  .run(privateOutput,hash(privateOutput),id);
++ for(const [key,value] of Object.entries(overrides))h.sqlite.prepare(`UPDATE owner_memo_tests SET ${key}=? WHERE id=?`).run(value,id);
++ const send=(args={},as=actor,time=now)=>h.load('lib/owner-test-notice.ts').sendOwnerTestNotice({requestId:id,...args},as,time);
++ const row=()=>h.sqlite.prepare('SELECT * FROM owner_memo_tests WHERE id=?').get(id);
++ return{h,id,send,row};
++}
++
++test('owner test notice sends one content-free noreply message and concurrent/repeated calls are deduplicated',async t=>{
++ const {h,id,send,row}=await fixture(t);
++ await h.load('lib/memo-review-reminders.ts').memoReviewReminderAction({action:'configure',recipients:['office-one@example.test','office-two@example.test','office-three@example.test']},actor.userId,now);
++ const tables=['management_memo_requests','management_memo_journal','management_events','notification_email_deliveries','management_vault','sadad_payments'];
++ const snapshots=()=>tables.map(name=>h.sqlite.prepare(`SELECT * FROM ${name} ORDER BY rowid`).all());
++ const before=snapshots();
++ const results=await Promise.all([send(),send()]);
++ const accepted=await send();
++ assert.equal(h.network.length,1);
++ const message=JSON.parse(h.network[0].init.body);
++ assert.equal(message.from,'noreply@sabeq.legal');assert.deepEqual(message.to,[actor.email]);
++ assert.deepEqual(Object.keys(message).sort(),['from','subject','text','to']);
++ assert.doesNotMatch(JSON.stringify(message),/اسم خاص|وقائع خاصة|طلب خاص|نص مذكرة|https?:/);
++ assert.equal(accepted.status,'accepted');assert.equal(accepted.providerAccepted,true);assert.equal(accepted.recipientCount,1);assert.equal(accepted.deliveryVerified,false);
++ assert.equal(accepted.providerId,'synthetic-provider-id');assert.equal(row().notice_attempts,1);assert.equal(row().recipient,actor.email);
++ assert.ok(results.every(result=>['sending','accepted'].includes(result.status)));
++ assert.doesNotMatch(JSON.stringify(accepted),/owner@example.test/);
++ assert.deepEqual(snapshots(),before,'the private notice must not change normal memos, global outbox, vault settings, triggers or payments');
++ assert.equal((await h.load('lib/memo-review-reminders.ts').memoReviewReminderAction({action:'send_now',requestId:id},actor.userId,now)).sent,0);
++ assert.equal((await h.load('lib/memo-review-reminders.ts').memoReviewReminderAction({action:'run'},actor.userId,now+7200)).sent,0);
++ assert.equal(h.network.length,1);
++});
++
++test('test notice rejects forged destinations, extra envelope fields, other owners and incomplete/corrupt copies',async t=>{
++ const cases=[
++  {args:{recipients:[]}}, {args:{recipients:['one@example.test','two@example.test']}},
++  {args:{recipients:['unapproved@example.test']}}, {args:{recipients:'owner@example.test'}},
++  {args:{from:'noreply@sabeq.legal'}}, {args:{cc:['office-one@example.test']}}, {args:{action:'send_now'}},
++  {as:{userId:'different-owner',email:'other@example.test'}},
++  {row:{state:'draft'}}, {row:{output_text:''}}, {row:{output_hash:'f'.repeat(64)}},
++ ];
++ for(const item of cases){
++  await t.test(JSON.stringify(item),async sub=>{
++   const {h,send,row}=await fixture(sub,item.row);
++   await assert.rejects(()=>send(item.args,item.as));
++   assert.equal(h.network.length,0);assert.equal(row().notice_attempts,0);assert.equal(row().notice_status,'not_requested');
++   assert.equal(h.sqlite.prepare('SELECT COUNT(*) AS n FROM notification_email_deliveries').get().n,0);
++  });
++ }
++});
++
++test('an explicit currently approved office address is pinned and cannot later be widened or replaced',async t=>{
++ const {h,send,row}=await fixture(t);
++ const first=await send({recipients:['OFFICE-ONE@example.test']});
++ assert.equal(first.status,'accepted');assert.equal(row().recipient,'office-one@example.test');
++ assert.deepEqual(JSON.parse(h.network[0].init.body).to,['office-one@example.test']);
++ await assert.rejects(()=>send({recipients:['office-two@example.test']}));
++ assert.equal((await send({recipients:['office-one@example.test']})).status,'accepted');assert.equal(h.network.length,1);
++});
++
++test('the current reminder allowlist is admitted without changing its three-recipient contract',async t=>{
++ const {h,send}=await fixture(t);
++ await h.load('lib/memo-review-reminders.ts').memoReviewReminderAction({action:'configure',recipients:['reminder-one@example.test','reminder-two@example.test','reminder-three@example.test']},actor.userId,now);
++ assert.equal((await send({recipients:['reminder-two@example.test']})).status,'accepted');
++ assert.deepEqual(JSON.parse(h.network[0].init.body).to,['reminder-two@example.test']);assert.equal(h.network.length,1);
++});
++
++test('a changed or missing noreply sender fails closed before claiming or sending',async t=>{
++ for(const fromEmail of ['another@sabeq.legal',''])await t.test(fromEmail||'missing',async sub=>{
++  const {h,send,row}=await fixture(sub);
++  await h.load('lib/management-integrations.ts').saveIntegration('verification-email',{fromEmail,apiKey:'re_synthetic_notifications_fixture_only'},actor.userId);
++  await assert.rejects(()=>send());assert.equal(h.network.length,0);assert.equal(row().notice_attempts,0);
++ });
++});
++
++test('definite failures have at most three attempts with one stable key and no resend outside 23 hours',async t=>{
++ const {h,send,row}=await fixture(t);h.setTransport(async()=>Response.json({message:'synthetic rejection'},{status:403}));
++ for(let attempt=0;attempt<4;attempt++){
++  const result=await send({},actor,now+attempt);assert.equal(result.status,'failed');assert.equal(result.providerAccepted,false);
++ }
++ assert.equal(h.network.length,3);assert.equal(row().notice_attempts,3);
++ assert.equal(new Set(h.network.map(call=>call.init.headers['Idempotency-Key'])).size,1);
++ assert.equal(new Set(h.network.map(call=>call.init.body)).size,1);
++ const later=await fixture(t);later.h.setTransport(async()=>Response.json({message:'synthetic rejection'},{status:403}));
++ await later.send();const result=await later.send({},actor,now+23*3600);
++ assert.equal(result.status,'failed');assert.equal(later.h.network.length,1);assert.equal(later.row().notice_attempts,1);
++});
++
++test('uncertain provider outcomes and expired sending leases are never retried automatically',async t=>{
++ const {h,send,row}=await fixture(t);h.setTransport(async()=>{throw Error('synthetic transport uncertainty');});
++ assert.equal((await send()).status,'uncertain');assert.equal(row().notice_status,'uncertain');
++ assert.equal((await send({},actor,now+1)).status,'uncertain');assert.equal((await send({},actor,now+24*3600)).status,'uncertain');
++ assert.equal(h.network.length,1);assert.equal(row().provider_id,'');
++ const stale=await fixture(t,{recipient:actor.email,notice_status:'sending',notice_attempts:1,notice_first_attempt_at:now-100,notice_lease_until:now-1});
++ assert.equal((await stale.send()).status,'uncertain');assert.equal(stale.h.network.length,0);assert.equal(stale.row().notice_status,'uncertain');
++});
++
++test('an office destination removed after a definite failure is not retried or replaced',async t=>{
++ const {h,send,row}=await fixture(t);h.setTransport(async()=>Response.json({message:'synthetic rejection'},{status:403}));
++ await send({recipients:['office-one@example.test']});
++ await h.load('lib/notification-email.ts').notificationEmailAction({action:'save',enabled:true,notifyUsers:false,recipients:['replacement@example.test'],events:{userCreated:true,memoCreated:true,memoUpdated:true}},actor.userId);
++ await assert.rejects(()=>send({recipients:['office-one@example.test']}));
++ await assert.rejects(()=>send({recipients:['replacement@example.test']}));
++ assert.equal(h.network.length,1);assert.equal(row().notice_attempts,1);assert.equal(row().recipient,'office-one@example.test');
++});
++
++test('concurrent requests for different destinations cannot report another recipient as their own success',async t=>{
++ const {h,send,row}=await fixture(t);
++ const results=await Promise.allSettled([send(),send({recipients:['office-one@example.test']})]);
++ assert.equal(h.network.length,1);assert.equal(results.filter(result=>result.status==='rejected').length,1);
++ assert.equal(row().recipient,JSON.parse(h.network[0].init.body).to[0]);assert.equal(row().notice_attempts,1);
++});
++
++test('an invalid provider receipt or failed receipt persistence never claims provider acceptance or resends',async t=>{
++ await t.test('invalid provider receipt',async sub=>{
++  const {h,send,row}=await fixture(sub);h.setTransport(async()=>Response.json({missing:'provider id'}));
++  const result=await send();assert.equal(result.status,'uncertain');assert.equal(result.providerAccepted,false);assert.equal(result.providerId,null);
++  assert.equal(row().provider_id,'');await send();assert.equal(h.network.length,1);
++ });
++ await t.test('receipt persistence failure',async sub=>{
++  const {h,send,row}=await fixture(sub),prepare=h.db.prepare.bind(h.db);
++  h.db.prepare=sql=>{
++   const statement=prepare(sql);
++   if(sql.startsWith("UPDATE owner_memo_tests SET notice_status='accepted'"))statement.run=async()=>{throw Error('synthetic receipt persistence failure');};
++   return statement;
++  };
++  await assert.rejects(()=>send(),error=>error.status===502);
++  assert.equal(row().notice_status,'uncertain');assert.equal(row().provider_id,'');
++  assert.equal((await send()).providerAccepted,false);assert.equal(h.network.length,1);
++ });
++});
++
++test('a changed output cannot receive the earlier output receipt or trigger a second send',async t=>{
++ const {h,id,send,row}=await fixture(t);
++ h.setTransport(async()=>{
++  h.sqlite.prepare('UPDATE owner_memo_tests SET output_text=?,output_hash=? WHERE id=?').run('changed synthetic output',hash('changed synthetic output'),id);
++  return Response.json({id:'synthetic-provider-id'});
++ });
++ await assert.rejects(()=>send(),error=>error.status===409);
++ assert.notEqual(row().notice_status,'accepted');assert.equal(row().provider_id,'');
++ assert.equal((await send({},actor,now+100)).status,'uncertain');assert.equal(h.network.length,1);
++});
+diff --git a/tests/owner-notification-guard.test.mjs b/tests/owner-notification-guard.test.mjs
+new file mode 100644
+index 0000000..83f481f
+--- /dev/null
++++ b/tests/owner-notification-guard.test.mjs
+@@ -0,0 +1,17 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {emailHarness} from './fixtures/user-email-harness.mjs';
++
++test('normal send_now rejects a single-recipient override without widening delivery to the three approved addresses',async t=>{
++ const h=emailHarness();t.after(()=>h.close());await h.configure();
++ const {memoReviewReminderAction:act}=h.load('lib/memo-review-reminders.ts');
++ const actor='office@example.test',recipients=['one@example.test','two@example.test','three@example.test'],now=1_800_000_000;
++ await act({action:'configure',recipients},actor,now);
++ const id='fixture-single-override';
++ h.sqlite.prepare("INSERT INTO management_memo_requests (id,status,output_text,client_name,case_type,input_json) VALUES(?,'needs_review',?,'synthetic','synthetic','{}')").run(id,'Synthetic saved draft; never deliver this body.');
++ h.sqlite.prepare("UPDATE management_memo_journal SET created_at=datetime(?,'unixepoch') WHERE request_id=?").run(now,id);
++ const before=h.network.length;
++ await assert.rejects(()=>act({action:'send_now',requestId:id,recipients:['owner@example.test']},actor,now),error=>error.status===400);
++ assert.equal(h.network.length,before,'a rejected single-address override must make zero provider calls');
++ assert.equal(h.sqlite.prepare('SELECT COUNT(*) AS n FROM notification_email_deliveries WHERE record_id=?').get(id).n,0,'a rejected override must not enqueue any of the three approved recipients');
++});
