@@ -1,0 +1,17 @@
+const fs=require('node:fs'),assert=require('node:assert/strict'),vm=require('node:vm');
+const js=fs.readFileSync(__dirname+'/Dar.html','utf8').split('<script nonce="__DAR_KEY__">')[1].split('</script>')[0];
+new vm.Script(js);
+const src=js.slice(js.indexOf('const example='),js.indexOf('const test='))+js.slice(js.indexOf('function extract('),js.indexOf('async function api'));
+const ctx=vm.createContext({});
+const out=vm.runInContext(src+'\nextract(example)',ctx);
+console.log(out);
+assert.equal(out.length,4);
+assert.equal(out[0][0],'قرار · موعد');
+assert.equal(out[1][0],'مهمة · موعد');
+assert.equal(out[2][0],'مهمة · موعد · مبلغ');
+assert.equal(out[3][0],'للمتابعة');
+assert.equal(ctx.extract('السعر 14.50 دينار. التفاصيل لاحقا.').length,2);
+assert.equal(ctx.extract('السعر 14.50 دينار.')[0][0],'مبلغ');
+assert.equal(ctx.extract('  ').length,0);
+assert.equal(ctx.extract('ملاحظات جانبية')[0][0],'ملاحظة');
+console.log('9 checks passed');
