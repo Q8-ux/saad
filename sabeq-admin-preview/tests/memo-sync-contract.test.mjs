@@ -7,7 +7,14 @@ import {readFileSync} from 'node:fs';
 const js=readFileSync(new URL('../admin.js',import.meta.url),'utf8');
 test('admin memo section reads protected shared database rather than Bolt',()=>{
   assert.match(js,/const API = SERVICE \+ '\/api\/management\/';/);
-  assert.match(js,/api\('memos\?'\+memoParams\(\)\)/);
+  const loaderStart=js.indexOf('  async function loadMemoList(workspace) {');
+  const loaderEnd=js.indexOf('  async function load() {',loaderStart);
+  assert.ok(loaderStart>=0&&loaderEnd>loaderStart,'the memo section must use its guarded list loader');
+  const loader=js.slice(loaderStart,loaderEnd);
+  assert.match(loader,/const params=memoParams\(\),session=token,account=manager;/);
+  assert.match(loader,/const path='memos\?'\+params;/);
+  assert.match(loader,/data=await api\(path\)/);
+  assert.match(js,/if\(section==='memos'\)\{await loadMemoList\(content\(\)\);return;\}/);
   assert.doesNotMatch(js,/const (?:API|SERVICE)\s*=\s*['"][^'"]*bolt\.host/);
 });
 test('memo records expose source and manual sync without inventing records',()=>{

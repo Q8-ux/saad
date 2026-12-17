@@ -76,3 +76,19 @@ html:has(dialog.memo-detail[open]){overflow:hidden}
 @media(max-width:480px){.memo-action-grid{grid-template-columns:minmax(0,1fr)}.memo-row-action{min-width:112px;padding-inline:10px}}
 
 .memo-office-needs{border-inline-start:4px solid var(--accent,#17677a);background:var(--paper,#f4f8f9);padding:18px}.memo-office-needs li{margin-block:10px}
+/* Exact per-request selection; never a whole-filter or hidden-page action. */
+.memo-selection-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;padding:18px 20px;margin-block-end:20px;border:1px solid var(--line);border-radius:10px;background:var(--paper)}
+.memo-selection-toolbar>span{font-size:17px;font-weight:600;min-inline-size:0}
+.memo-selection-toolbar .actions{margin-inline-start:auto}
+.memo-selection-toolbar small{flex-basis:100%;font-size:14px;line-height:1.9;color:var(--muted);overflow-wrap:anywhere}
+.memo-selection-column{inline-size:84px;min-inline-size:72px;padding-inline:12px;text-align:center}
+.memo-select-control{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-inline-size:44px;min-block-size:44px;cursor:pointer;font-size:14px;line-height:1.6}
+.memo-select-control input{inline-size:22px;block-size:22px;min-block-size:0;max-inline-size:none;flex:0 0 22px;margin:0;padding:0;accent-color:var(--teal);cursor:pointer}
+.memo-select-control:has(input:disabled){cursor:default}
+.memo-select-control input:disabled{cursor:default}
+.memo-read-only{display:block;font-size:13px;line-height:1.8;color:var(--muted);max-inline-size:90px}
+.memo-trash-confirm-list{padding-inline-start:24px;line-height:2}
+.memo-trash-confirm-list li{overflow-wrap:anywhere;margin-block-end:8px}
+.memo-trash-confirm-list bdi{display:block;color:var(--muted);font-size:14px}
+#memo-trash-operation-status{white-space:pre-wrap;overflow-wrap:anywhere;font-size:17px;line-height:1.9}
+@media(max-width:600px){.memo-selection-toolbar{padding:16px;align-items:stretch}.memo-selection-toolbar .actions{inline-size:100%;margin-inline-start:0}.memo-selection-toolbar .actions button{flex:1;min-inline-size:130px}.memo-selection-column{padding-inline:8px;min-inline-size:64px}.memo-select-control{flex-direction:column;gap:3px}.memo-trash-confirm-list{padding-inline-start:20px}}
