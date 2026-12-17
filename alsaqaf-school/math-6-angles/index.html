@@ -1,0 +1,829 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f8f7ef">
+<title>سبورتي | الزوايا · رياضيات الصف السادس</title>
+<style>
+@font-face{font-family:Cairo;src:url(../science-whiteboard/assets/fonts/cairo-arabic-400-normal.woff2);font-weight:400;font-display:swap}
+@font-face{font-family:Cairo;src:url(../science-whiteboard/assets/fonts/cairo-arabic-700-normal.woff2);font-weight:700;font-display:swap}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{font-family:Cairo,Tahoma,Arial,sans-serif;color:#183c35;background:#f7f6ee;--g:#116551;--line:#dce2d9;--sun:#ffce56;--shadow:0 3px 0 #243e3010}
+body,h1,h2,p{margin:0}body{min-height:100dvh;background:radial-gradient(#7989751c 1px,transparent 1.3px) 0 0/20px 20px}
+button,input{font:inherit;color:inherit}button{cursor:pointer;min-height:44px;display:inline-flex;gap:8px;align-items:center;justify-content:center;font-weight:700;line-height:1.4;border:0;border-radius:12px;background:none;padding:6px 12px;transition:background-color .15s,transform .15s}button:active:not(:disabled){transform:translateY(2px)}button:disabled{opacity:.38;cursor:default}button:focus-visible,input:focus-visible,canvas:focus-visible{outline:3px solid #ed9f29;outline-offset:2px}
+@media(hover:hover){button:hover:not(:disabled){background-color:#e9f1e9}.board button:hover:not(:disabled){background-color:#ffffff26}.next:hover:not(:disabled){background-color:#ffdb70}}
+svg{width:23px;height:23px;flex:none;display:block}button svg{pointer-events:none}
+[hidden]{display:none!important}
+header{background:#fffef9;border-bottom:1px solid var(--line)}
+.head,.layout{max-width:1400px;margin:auto;padding-inline:clamp(18px,4vw,64px);display:flex;align-items:center}
+.head{height:84px;gap:15px}
+.logo{width:51px;height:54px;transform:rotate(4deg)}
+h1{font-size:29px;font-weight:700;letter-spacing:-1px;line-height:1.2;color:#124e40}
+.subject{font-size:16px;border-right:1px solid #d2dbd1;padding-inline-start:18px;font-weight:700;color:#51685e}
+.space{flex:1}
+.head button{border:1px solid var(--line);background:white;font-size:14px}
+.head .icon{width:45px;padding:0}
+.saved{font-size:13px;color:#507268;display:flex;gap:6px;align-items:center;margin-left:6px}
+.saved svg{width:19px}
+.layout{align-items:flex-start;gap:25px;padding-block:28px}
+main{flex:1;min-width:0}
+aside,.toolbar,dialog{background:#fff;border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow)}
+aside{width:clamp(255px,22vw,298px);padding:20px 16px 22px;flex:none}
+.sectionHead,.pageLabel,.navRow,.bottom,.tools,.toolbar,.top,.group,.progressLabel,.bar,.words,.dialogHead{display:flex;align-items:center}
+.sectionHead{gap:10px;padding:0 6px 16px;border-bottom:1px solid #e9ede6}
+h2{font-size:20px;line-height:1.6}
+.pageLabel{font-size:14px;font-weight:700;color:#5c7369;gap:6px;margin:17px 8px 8px}
+.pageLabel svg{width:18px}
+.navRow{width:100%;min-height:55px;padding:9px 10px;margin-top:4px;gap:11px;font-size:15px;text-align:right;border:1px solid transparent}
+.navRow.active{background:#e1f3eb;color:#095842;border-color:#aedbc9}
+.navRow .symbol{width:34px;height:34px;display:grid;place-items:center;color:#364c46;background:var(--bg);border-radius:10px;flex:none}
+.navRow .symbol svg{width:21px}
+.count{font:700 12px Cairo,Tahoma;color:#688078;direction:rtl;white-space:nowrap}
+.active .count{color:#0a634e}
+.progress{border-top:1px solid #e6ece4;margin:20px 6px 0;padding-top:17px}
+.progressLabel{font-size:14px;font-weight:700;justify-content:space-between}
+.bar{height:9px;border-radius:6px;overflow:hidden;background:#eaf0eb;margin-top:10px}
+#fill{height:100%;background:#25876b;border-radius:inherit;transition:width .2s}
+.toolbar{padding:10px 13px;margin-bottom:18px;justify-content:space-between;gap:6px;border-radius:17px}
+.group{gap:3px}
+.toolbar button{font-size:14px;min-width:42px;padding:7px 9px;border-radius:10px}
+.toolbar .tools button svg{width:27px;height:27px}
+.toolbar .tools button[aria-pressed=true]{background:#145e4d;color:white}
+.toolbar .tools{gap:4px}
+.sep{height:29px;width:1px;background:var(--line)}
+.toolbar .swatch{padding:0;min-width:36px}
+.swatch i{width:25px;height:25px;background:var(--c);border-radius:100%;border:1px solid #243d422e;box-shadow:inset 0 -2px 0 #0001}
+.swatch.selected i{outline:2px solid #175e50;outline-offset:3px}
+.toolbar .history button{padding:5px;min-width:38px}
+#clear{color:#ac4b3b}
+#width{padding:4px}#width i{display:block;border-radius:100%;background:currentColor}
+.frame{position:relative;padding:13px;border-radius:23px;background:repeating-linear-gradient(0deg,#ffffff0b 0 2px,#9b50100a 3px 5px),linear-gradient(110deg,#d9a56e,#f8ce91 28%,#dca76b 86%,#ebbc83);box-shadow:0 4px 0 #b47f49,0 11px 22px #57391621,inset 0 0 0 1px #bf8753,inset 0 2px 2px #fff9}
+.board{background:radial-gradient(ellipse at 52% 27%,#246252,#194f44 65%,#16453d);isolation:isolate;position:relative;color:#fffdf1;display:flex;flex-direction:column;align-items:stretch;min-height:clamp(472px,calc(100dvh - 360px),660px);padding:20px clamp(20px,3vw,46px) 30px;border-radius:13px;box-shadow:inset 0 3px 9px #0c2a26a0,0 1px 1px #fff9;overflow:hidden}
+.grain{width:100%;height:100%;position:absolute;inset:0;opacity:.105;pointer-events:none;z-index:-1}
+.top{justify-content:space-between;font-size:15px;font-weight:700;gap:10px;color:#fff}
+.top button{min-height:40px;background:#ffffff0c;border:1px solid #ffffff47;font-size:14px}
+.top button[aria-pressed=true]{background:#fff1bc;color:#274b40}
+.qno{display:flex;align-items:center;gap:9px}
+.qno:before{content:'';width:9px;height:9px;border-radius:50%;background:var(--sun)}
+.step{color:#c9ded7;font-size:13px;font-weight:400}
+.prompt{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;justify-content:center;flex:auto;min-height:166px;padding-block:20px 15px}
+.doodle{position:absolute;pointer-events:none;z-index:-1;opacity:.92}
+.plane{left:-2%;width:19%;height:85%;top:0}
+.plant{right:-2%;height:80%;width:16%;bottom:5%}
+#ask{font-family:"Trebuchet MS",Nunito,Arial,sans-serif;font-size:clamp(26px,2.6vw,40px);line-height:1.4;font-weight:700;text-wrap:balance;width:71%;color:#fffef4;letter-spacing:-.45px}
+#ask.long{font-size:clamp(23px,2.05vw,33px);width:71%}
+#ask u{display:inline-block;min-width:3em;border-bottom:2px dashed #ffda75;text-decoration:none;color:#ffdb78}
+#translation{margin:8px auto 0;font-size:clamp(16px,1.45vw,22px);font-weight:400;width:76%;color:#d2ede1;line-height:1.7}
+#listen{border-radius:50%;min-width:40px;min-height:40px;vertical-align:middle;padding:0;color:#fff4b8;background:#ffffff13;margin-left:10px;border:1px solid #ffffff33}
+.words{justify-content:center;flex-wrap:wrap;gap:9px;margin:2px auto 14px}
+.words button{color:#f9fffe;padding:7px 17px;border:1px solid #acd2c2;font:700 19px "Trebuchet MS",Arial}
+.words .picked{background:#ffdc7e!important;border-color:#ffdc7e;color:#173c33}
+.answerZone{position:relative;direction:ltr;border:1.6px dashed #d2f5e373;border-radius:15px;background:#0d312623;overflow:hidden;margin-bottom:12px}
+.answerZone:before,.answerZone:after{content:"";width:92%;position:absolute;left:4%;border-bottom:1px dashed #eefbf732;pointer-events:none;top:43%}
+.answerZone:after{top:75%;border-bottom:1px solid #eefbf764}
+#ink{width:100%;aspect-ratio:4.65;display:block;touch-action:none;cursor:crosshair;position:relative;z-index:1}
+#ink.erase{cursor:cell}
+#typeIn,.written,#hint{position:absolute;inset:0;border:0;background:none;display:flex;justify-content:center;align-items:center;text-align:center;width:100%;gap:8px;padding:6px 10px;font-size:17px;color:#bdd8cd;pointer-events:none}
+#typeIn,.written{font:700 clamp(22px,2.7vw,40px) "Trebuchet MS",Arial;color:#fffdf2;overflow-wrap:anywhere;white-space:pre-wrap}
+#typeIn{pointer-events:auto;z-index:2;resize:none;outline-offset:-4px;line-height:1.25;padding-top:3%}
+#typeIn::placeholder{font:400 17px Cairo,Tahoma;color:#cfdfd9}
+#solution{background:#fff4c8;color:#27493b;border-radius:12px;text-align:center;padding:10px;margin-bottom:13px;font-size:16px}
+#solution b{font:700 22px Arial}#solution small{display:block;font-size:13px}
+.chalk{position:absolute;bottom:8px;left:7%;height:24px;width:126px;pointer-events:none}
+.bottom{margin-top:24px;justify-content:space-between;gap:8px}
+.bottom button,dialog .action{font-size:16px;min-height:50px;padding:10px 23px;background:#fff;border:1px solid #d6dfd6;box-shadow:var(--shadow)}
+.bottom .next,dialog .action{background:var(--sun);border-color:#edb73a;box-shadow:0 3px 0 #dba436;min-width:125px}
+.bottom .next svg,.bottom #prev svg{width:20px}
+.bottom #reveal{color:#1c5b49}
+#reveal[aria-pressed=true]{background:#ffefba}
+#menu,#closeMenu,.shade{display:none}
+dialog{max-width:min(450px,92vw);width:420px;padding:24px;color:inherit}
+dialog::backdrop,.shade{background:#0b261f80}
+.dialogHead{justify-content:space-between}dialog p{margin-block:12px;line-height:1.8}dialog .action{width:100%}dialog .danger{color:white;background:#9a3c2a;border-color:#9a3c2a;box-shadow:none}dialog .item{display:flex;width:100%;justify-content:start;margin-top:8px;padding:10px;background:#f1f6f0}
+#toast{position:fixed;bottom:25px;left:50%;transform:translateX(-50%);border-radius:12px;color:white;background:#153c35;padding:11px 19px;text-align:center;z-index:8;width:max-content;max-width:92%}
+#printArea{display:none}
+@media(max-width:1160px){.tools span{display:none}.layout{gap:18px}.layout,.head{padding-inline:24px}.toolbar .tools button{width:46px}}
+@media(max-width:990px){
+aside{display:none}#menu,#closeMenu{display:flex}
+body.open{overflow:hidden}body.open aside{display:block;position:fixed;right:0;top:0;width:min(330px,92vw);height:100dvh;overflow-y:auto;z-index:6;border-radius:18px 0 0 18px}
+body.open .shade{display:block;position:fixed;inset:0;z-index:5}
+.head{height:75px;gap:10px}.layout{padding-block:20px}.board{min-height:clamp(485px,calc(100dvh - 320px),740px)}.tools span{display:inline}.toolbar .tools button{width:auto}.saved span{display:none}#ask{font-size:clamp(25px,4vw,34px)}
+}
+@media(max-width:760px){
+.layout,.head{padding-inline:12px}.tools span,.subject,.head .extra,#full{display:none}.head button{padding:4px 9px}.head{height:67px;gap:7px}.logo{width:40px;height:43px}h1{font-size:23px}.toolbar .history button{min-width:34px}.toolbar{padding:6px}.board{padding:14px 18px 25px}.layout{padding-block:14px}.frame{padding:9px;border-radius:18px}
+.top{font-size:14px}.top button{padding:5px 9px}.bottom button,.bottom .next{padding:8px 13px;min-width:auto;font-size:15px;gap:5px}.bottom{margin-top:18px}
+}
+@media(max-width:620px){
+.toolbar{flex-wrap:wrap;gap:2px 6px;margin-bottom:12px;padding:6px 9px 4px}.toolbar .tools{width:100%;border-bottom:1px solid #edf0e9;padding-bottom:5px}.tools span{display:inline}.tools button{flex:1}.toolbar .tools button svg{width:23px;height:23px}.sep{display:none}.group{gap:0}.toolbar .swatch{min-width:34px}.swatch i{width:22px;height:22px}.toolbar .history button{min-width:37px}.toolbar #width{min-width:36px}.board{padding:12px 12px 23px;min-height:clamp(428px,calc(100dvh - 300px),630px)}.top button{font-size:12px;gap:4px}.top button svg{width:18px}.qno{gap:5px}.step{display:none}.prompt{padding-block:67px 49px;min-height:145px}.plane{width:22%;height:60px;top:6px}.plant{height:54px;bottom:0;width:14%}#ask,#ask.long{font-size:23px;width:98%;line-height:1.45}#ask.long{font-size:20px}#translation{font-size:15px;width:88%;margin-top:5px}#listen{min-height:35px;min-width:35px;margin-left:5px}#listen svg{width:19px}
+#ink{aspect-ratio:2.25}.words{gap:6px}.words button{font-size:17px;min-height:41px;padding:6px 12px}.bottom button,.bottom .next{font-size:14px;min-height:47px;padding:6px 10px;gap:4px}.bottom svg{width:19px}.chalk{width:95px;bottom:5px}.answerZone{margin-bottom:9px}
+}
+@media(max-width:370px){.layout,.head{padding-inline:6px}.toolbar .swatch,.toolbar .history button,.toolbar #width{min-width:31px}.tools button{padding:5px!important}.bottom button,.bottom .next{padding:6px 7px;font-size:13px}.bottom{gap:3px}.saved{display:none}.head button{font-size:13px}.bottom #reveal svg{display:none}.board{padding-inline:9px}}
+@media print{body{background:white}body>*:not(#printArea){display:none!important}#printArea{display:block;color:black}#printArea article{break-inside:avoid;margin:12px 0;border-bottom:1px solid #bbb}#printArea img{max-width:100%;max-height:120px;display:block}#printArea h3{font:700 17px Arial}#printArea p{overflow-wrap:anywhere;white-space:pre-wrap}}
+.written{overflow:auto;pointer-events:none;align-items:safe center}
+@media(max-width:620px){.step{display:block;font-size:11px;max-width:38vw;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.qno{display:block;line-height:1.55}.qno:before{display:none}.board{min-height:clamp(432px,calc(100dvh - 307px),600px)}}
+@media(min-width:991px) and (max-height:790px){.layout{padding-block:16px}.board{min-height:430px}.bottom{margin-top:20px}.head{height:74px}}
+.subject{display:flex;align-items:center;gap:10px}
+.subject strong{font-size:20px;color:var(--g)}
+.sectionHead h2{font-size:18px}
+.pageLabel{margin:13px 8px 6px;font-size:13px}
+.navRow{font-size:14px;gap:8px;padding:7px;min-height:51px}
+.navRow .symbol{width:30px;height:30px}
+.count{font-size:11px}
+aside{padding:17px 13px}
+#ref{display:flex;margin:14px 5px 0;align-items:center;gap:9px;font-size:13px;color:#17634d;text-decoration:underline;text-underline-offset:5px;font-weight:bold}
+#ref svg{width:18px}
+.board{padding:17px clamp(16px,2.3vw,36px) 24px}
+#lab{margin-inline-start:auto}
+#learn,#learn:hover:not(:disabled){background:#ffdc7a;color:#1d4438;border:1px solid #ffe29d}
+#learn[aria-expanded=true]{background:#fff4d1}
+#learn svg{color:#264f3c}
+.question,.study,.lessonHead,.player,#labTabs,#labTools,#labRead{display:flex;align-items:center;justify-content:center}
+.question{margin:14px 0 6px;gap:10px}
+#ask{font:700 clamp(21px,2.05vw,31px)/1.65 Cairo,Tahoma,sans-serif;width:auto;letter-spacing:normal;text-align:center}
+#listen{margin:0}
+.speaking{color:#183e34!important;background:#ffdd81!important}
+.study{flex:1;gap:3%;min-height:235px;padding:6px 0 15px;direction:ltr}
+#fig{width:54%;min-width:0;align-self:stretch;display:grid;place-items:center;
+background:radial-gradient(#b6ead326 1px,transparent 1.5px) center/17px 17px;
+border-radius:14px}
+.geometry{width:100%;height:auto;max-height:280px;display:block;direction:ltr;overflow:visible}
+.geometry text{font-family:Cairo,'DejaVu Sans',Arial,sans-serif}
+#choices,#lesson{flex:1;text-align:center;direction:rtl;min-width:0}
+.pickText{color:#e3f3eb;margin-bottom:12px;font-size:15px}
+.words{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 auto;width:96%}
+.words button{border:1px solid #9fcdbe;background:#ffffff0b;font:700 20px/1.5 Cairo,Tahoma,sans-serif;min-height:54px;padding:5px;direction:ltr}
+.words.longOptions{display:flex;flex-direction:column}
+.words.longOptions button{font-size:16px;width:100%;min-height:43px;direction:rtl}
+#ink{aspect-ratio:7.4}
+#hint{font-size:15px}
+.written,#typeIn{direction:rtl;font:700 clamp(19px,2.3vw,30px)/1.35 Cairo,Tahoma,sans-serif}
+#typeIn{padding-top:2%}
+#feedback{font-size:15px;background:#ffe5ba;color:#733b23;font-weight:bold;padding:7px 12px;margin-bottom:10px;border-radius:10px;text-align:center}
+#feedback.good{background:#d2f7d6;color:#104e3a}
+#solution span{display:block}#solution b{margin-inline:5px}
+.math{display:block;font-weight:700;font-size:21px;line-height:1.65}
+#lesson{background:#082c2566;padding:8px 14px;border:1px solid #9ad7bb55;border-radius:15px}
+.lessonHead{justify-content:space-between;color:#ffdf87}
+#note{font-size:16px;min-height:68px;line-height:1.85}
+#proof{margin-block:5px;color:#ffdf87}
+.player{gap:5px;margin-top:9px}
+.player button,#mute{color:#fff;background:#ffffff13;border:1px solid #ffffff30;min-width:39px;padding:4px 8px;font-size:13px}
+.player svg,#mute svg{width:17px}#speed{color:var(--sun)}
+#try{color:#d2ede1;text-decoration:underline;text-underline-offset:5px;font-size:14px}
+.bottom button{padding:8px 18px}
+.bottom #check{background:#176451;color:white;border-color:#176451}
+.bottom #check:hover:not(:disabled){background:#104c3e}
+#actions{display:flex;gap:9px}
+dialog.wide{width:610px;max-width:96vw;padding:20px;max-height:94dvh}
+#labTabs{gap:7px;flex-wrap:wrap;margin:10px 0}
+#labTabs button{font-size:14px;border:1px solid var(--line)}
+#labTabs [aria-pressed=true]{color:white;background:#155744}
+#labFig{background:#164e42;padding:9px;border-radius:14px;touch-action:none;cursor:grab;direction:ltr}
+#labFig:active{cursor:grabbing}
+#labTools{margin-top:9px;gap:12px}
+#labTools button{background:#e3f2e9;font:700 23px Arial;width:45px}
+#slide{width:58%;min-width:50px;height:40px;accent-color:#15634e}
+#labRead{flex-wrap:wrap;margin-top:8px;justify-content:space-evenly;gap:8px}
+#labCalc,#labNum{color:#11644c;font-weight:700;font-size:20px}
+.wide p{font-size:14px}
+.sweep{stroke-dasharray:1;animation:trace 2.4s ease-out}
+@keyframes trace{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@media(prefers-reduced-motion:reduce){.sweep{animation:none}}
+@media(max-width:1150px){
+.navRow{font-size:13px}.navRow .symbol{width:27px;height:28px}
+#fig{width:50%}.bottom button{padding:8px 11px;font-size:14px}.bottom .next{min-width:101px}
+#lesson{padding-inline:7px}.player{gap:4px}.player button{padding:3px 6px;min-width:36px}
+}
+@media(max-width:990px){.navRow{font-size:16px}.subject{font-size:13px}#fig{width:52%}}
+@media(max-width:760px){.subject{display:none}.qno{display:block;line-height:1.6}.qno:before{display:none}.step{display:block;font-size:12px}.top{gap:6px}.top button{font-size:13px;padding:6px}.bottom .next{min-width:auto}.bottom{gap:5px}#actions{gap:6px}#fig{width:48%}.player{flex-wrap:wrap}}
+@media(max-width:620px){
+ .board{padding:11px 11px 21px}
+ .top button{gap:4px;font-size:12px;min-height:40px;padding:6px 9px}
+ .top .qno{font-size:13px}
+ .top .step{max-width:100%;font-size:11px}
+ .question{margin:9px 0 0}
+ #ask{font-size:19px}
+ .study{flex-direction:column;gap:8px;padding:5px 0 12px}
+ #fig{width:100%;align-self:center;min-height:137px;flex:1;max-height:230px}
+ #fig .geometry{max-height:clamp(155px,23dvh,219px)}
+ #choices,#lesson{width:100%;flex:0 0 auto}
+ .pickText{font-size:12px;margin:0 0 6px}
+ .words{width:100%;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+ .words button{min-height:43px;font-size:16px;padding:4px 2px}
+ .words.longOptions{display:flex;flex-direction:row;flex-wrap:wrap}
+ .words.longOptions button{width:auto;flex:1 1 45%;font-size:13px}
+ .words.longOptions button:last-child:nth-child(odd){flex-basis:100%}
+ #ink{aspect-ratio:3.1}
+ #hint{font-size:13px}
+ #note{font-size:15px;min-height:0}
+ #lesson{padding:6px 11px 0}
+ .bottom button,.bottom .next{font-size:13px;min-height:45px;padding:6px 9px}
+ .bottom button svg{display:none}
+ .bottom{margin-top:15px}
+ #labTabs{gap:4px}#labTabs button{padding:5px 8px;font-size:13px}
+ dialog.wide{padding:12px}
+ #labTools{gap:6px}#labTools button{width:40px}
+ #labFig{padding:0}
+ #labNum,#labCalc{font-size:17px}
+}
+@media(max-width:370px){
+ .top .qno{font-size:12px}.top button{font-size:11px;padding:5px}.top #lab svg{display:none}
+ .bottom button,.bottom .next{font-size:12px;padding:6px}
+ .navRow{font-size:14px}
+ .words button{font-size:14px}
+ .bottom,#actions{gap:4px}
+}
+@media print{#printArea .printed{width:180px;height:auto;background:white;float:left;filter:grayscale(1)}.printed svg{max-height:100px}.printed text{fill:black}.printed path[stroke]{stroke:#333}.printed path[opacity]{fill:#555}.printed circle{fill:black}#printArea article{min-height:115px;clear:both}#printArea h3{font:700 16px Cairo,Tahoma}#printArea img{max-width:60%;max-height:82px}#printArea p{font-size:14px}}
+.math,#labCalc,#labNum,.geometry text,.words button.numeric{direction:ltr;unicode-bidi:bidi-override}
+#traceNum{display:block;height:70px;width:100%;max-width:210px;margin:0 auto;cursor:pointer}
+#traceNum:focus-visible{outline:2px solid #ffdb78}
+#traceNum .drawNumber{stroke-dasharray:1;stroke-dashoffset:1;animation:traceDigit var(--duration) linear var(--delay) forwards}
+@keyframes traceDigit{to{stroke-dashoffset:0}}
+@media(prefers-reduced-motion:reduce){#traceNum .drawNumber{animation:none;stroke-dashoffset:0}}
+#step{direction:rtl}.navRow{font-size:14px}
+.lessonHead button{min-height:39px}
+#bookInfo{margin:12px auto 2px;background:#eef6ed;width:100%;font-size:14px;color:#174d3e}
+#ref{justify-content:center}
+#rules p{font-size:15px;padding:0 0 10px;border-bottom:1px solid var(--line)}
+#rules p b{color:var(--g);display:block}
+#rules p:last-of-type{border:none}
+#labFig svg text{paint-order:stroke;stroke:#164e42;stroke-width:2px}
+@media(max-width:620px){#traceNum{height:53px}.question{gap:7px}#fig{max-height:190px}.words button{font-size:15px}.words.longOptions button{font-size:14px}}
+@media(max-width:375px){.navRow{font-size:13px}.words button{font-size:13px}}
+@media(min-width:991px){.layout{padding-block:20px}.head{height:76px}.board{padding-top:14px}.question{margin-top:10px}.bottom{margin-top:19px}.study{min-height:212px}.geometry{max-height:240px}.toolbar{margin-bottom:15px}}
+
+.words button:not(.numeric){direction:rtl} #labTabs button[aria-pressed=true]{background:#155744!important;color:white;transition:none}.board #learn{transition:none}.words{direction:rtl}.math{white-space:nowrap}
+@page{size:A4;margin:12mm}
+@media print{#printArea .printed{filter:none;print-color-adjust:exact;-webkit-print-color-adjust:exact}#printArea .printed path[fill="#ffda67"][opacity]{fill:#ebae12;opacity:.6}#printArea .printed path[fill="#89dcff"][opacity]{fill:#74c6f3;opacity:.45}#printArea article{padding:2px 0 9px}#printArea h3{margin:4px 0}}
+</style></head>
+<body>
+<header><div class="head">
+<svg class="logo" viewBox="0 0 56 56" aria-hidden="true"><rect x="3" y="9" width="47" height="38" rx="8" fill="#edb85f" stroke="#173e34" stroke-width="2.5"/><rect x="8" y="14" width="37" height="28" rx="4" fill="#19644f"/><path d="M15 23l2 4 4 1-4 2-2 4-1-4-4-2 4-1Z" fill="#ffdc76"/><path d="m22 37 3-10L44 5q2-2 4 0l4 4q2 2 0 4L32 35Z" fill="#ffce50" stroke="#163d35" stroke-width="2.4" stroke-linejoin="round"/><path d="m22 37 3-10 7 8Z" fill="#fff0c6" stroke="#163d35" stroke-width="2"/><path d="m40 10 8 7" stroke="#163d35" stroke-width="2"/></svg>
+<h1>سبورتي</h1><span class="subject"><strong>الزوايا</strong>رياضيات الصف السادس</span><div class="space"></div>
+<div class="saved" role="status" id="saveStatus"></div>
+<button id="menu" data-i="grid">التمارين</button>
+<button id="full" class="icon" aria-label="ملء الشاشة" title="ملء الشاشة" data-i="expand"></button>
+<button id="options" aria-label="خيارات الحفظ والطباعة" data-i="download"><span class="extra">حفظ وطباعة</span></button>
+</div></header>
+<div class="shade"></div>
+<div class="layout">
+<aside aria-label="قائمة التمارين">
+<div class="sectionHead"><span data-i="grid"></span><h2>درس الزوايا</h2><div class="space"></div><button id="closeMenu" aria-label="إغلاق التمارين" data-i="close"></button></div>
+<nav id="nav"></nav>
+<div class="progress"><div class="progressLabel" role="button" tabindex="0"><span>أجبت عن</span><span id="progressNum"></span></div><div class="bar"><div id="fill"></div></div></div>
+<button id="bookInfo" data-i="book">ملخص الدرس</button><a id="ref" href="https://elibrary.moe.edu.kw/api/File/download/book/3621#page=83" target="_blank" rel="noopener" data-i="book">كتاب الوزارة · ص ٨٣–٩٠</a></aside>
+<main>
+<div class="toolbar" aria-label="أدوات الكتابة">
+<div class="tools">
+<button data-tool="pen" data-i="pen" aria-label="القلم" title="القلم"><span>القلم</span></button>
+<button data-tool="erase" data-i="erase" aria-label="الممحاة" title="الممحاة"><span>الممحاة</span></button>
+<button data-tool="type" data-i="type" aria-label="لوحة المفاتيح" title="لوحة المفاتيح"><span>كتابة</span></button>
+</div><div class="sep"></div>
+<div id="colors" class="group"></div><div class="sep"></div>
+<div class="history group">
+<button id="undo" aria-label="تراجع" title="تراجع" data-i="undo"></button>
+<button id="redo" aria-label="إعادة" title="إعادة" data-i="redo"></button>
+<button id="clear" aria-label="مسح إجابة السؤال" title="مسح إجابة السؤال" data-i="trash"></button>
+</div></div>
+<div class="frame">
+<section class="board">
+<svg class="grain" aria-hidden="true"><filter id="noise"><feTurbulence type="fractalNoise" baseFrequency=".62" numOctaves="3" stitchTiles="stitch"/></filter><rect width="100%" height="100%" filter="url(#noise)"/></svg>
+<div class="top"><div class="qno"><span id="number"></span><span id="step" class="step"></span></div>
+<button id="lab" data-i="measure">استكشف</button><button id="learn" data-i="bulb" aria-controls="lesson" aria-expanded="false"><span>اشرح لي</span></button></div>
+<div class="question"><h2 id="ask" aria-live="polite"></h2><button id="listen" aria-label="استمع للسؤال" title="استمع للسؤال" data-i="sound"></button></div>
+<div class="study">
+<div id="fig"></div>
+<div id="choices"><div class="pickText">اختر الإجابة أو اكتبها أدناه</div><div id="words" class="words"></div></div>
+<section id="lesson" hidden>
+<div class="lessonHead"><b id="phase"></b><button id="mute" aria-label="صوت الشرح"></button></div>
+<p id="note" aria-live="polite"></p>
+<div id="proof"></div>
+<div class="player"><button id="backStep" aria-label="الخطوة السابقة" data-i="right"></button><button id="play"></button><button id="forwardStep" aria-label="الخطوة التالية" data-i="left"></button><button id="speed" title="سرعة الشرح"></button></div>
+<button id="try">جرّب الحل بنفسك</button>
+</section>
+</div>
+<div id="feedback" role="status" hidden></div>
+<div class="answerZone">
+<div id="hint" data-i="pencil">اكتب إجابتك هنا</div>
+<div class="written" id="written"></div>
+<canvas tabindex="0" id="ink" aria-label="مساحة كتابة الإجابة بالقلم أو الإصبع"></canvas>
+<textarea id="typeIn" dir="rtl" aria-label="اكتب إجابتك" placeholder="اكتب إجابتك هنا" spellcheck="false" autocomplete="off" hidden></textarea>
+</div>
+<div id="solution" hidden aria-live="polite"></div>
+<svg class="chalk" viewBox="0 0 128 24" aria-hidden="true"><rect x="0" y="8" width="54" height="13" rx="3" fill="#28332a55"/><rect x="4" y="7" width="51" height="12" rx="3" fill="#fff9e2"/><path d="M6 16h47" stroke="#d4d4c7" stroke-width="3"/><rect x="60" y="8" width="37" height="11" rx="2" fill="#ffdc77"/><path d="M62 17h34" stroke="#d2a852" stroke-width="3"/><path d="M105 18h2m7 0h6m-10-3h1" stroke="#fff8ce" stroke-width="2"/></svg>
+</section></div>
+<div class="bottom"><button id="prev" data-i="right">السابق</button><div id="actions"><button id="check" data-i="check">تحقّق</button><button id="reveal" data-i="bulb"><span>إظهار الإجابة</span></button></div><button id="next" class="next"><span>التالي</span><span data-i="left"></span></button></div>
+</main></div>
+<dialog id="modal"><div class="dialogHead"><h2 id="title"></h2><button aria-label="إغلاق" id="close" data-i="close"></button></div><div id="content"></div></dialog>
+<div id="toast" role="status" hidden></div><div id="printArea" dir="rtl"></div>
+<script>
+'use strict';
+const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)],ar=n=>String(n).replace(/\d/g,d=>'٠١٢٣٤٥٦٧٨٩'[d]);
+const original='<!doctype html>'+document.documentElement.outerHTML;
+const paths={
+ cross:'M3 5l18 14M3 19 21 5M15 9q3 3 0 6M9 9q-3 3 0 6',
+ adj:'M3 20h18M3 20V3m0 17L19 4M3 10a10 10 0 0 1 10 10',
+ straight:'M2 17h20M12 17l6-14M4 17a8 8 0 0 1 16 0',
+ corner:'M3 3v18h18M3 14h7v7m-7 0L18 6',
+ star:'M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z',
+ measure:'M2 18a10 10 0 1 1 20 0ZM12 8v3m-7 0 2 2m12-2-2 2m-8 5a3 3 0 0 1 6 0',
+ play:'M6 4l13 8-13 8Z',pause:'M7 5h2v14H7ZM15 5h2v14h-2Z',silent:'M3 9h4l5-5v16l-5-5H3ZM16 9l6 6M22 9l-6 6',
+ check:'M4 12l5 5L20 6',
+ pen:'<path fill="#ffd26b" stroke="#233f39" d="m3 21 1-6L17 2q1-1 2 0l3 3q1 1 0 2L9 20Z"/><path stroke="#233f39" fill="#fff2ca" d="m4 15 5 5-6 1Z M15 4l5 5M7 16 16 7"/>',
+ erase:'<path stroke="#254239" fill="#ffaba2" d="m3 13 10-10q1-1 2 0l7 7q1 1 0 2L13 21H9l-6-6q-1-1 0-2Z"/><path stroke="#254239" fill="#fff1da" d="m3 13 4-4 10 9-3 3H9l-6-6q-1-1 0-2Z M13 21h9"/>',
+ bulb:'<path fill="#ffdb73" d="M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9Z"/><path d="M9 20h6m-5 3h4m-2-6v-6l-2-2m2 2 2-2"/>',
+ grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+ close:'M5 5l14 14M5 19 19 5',left:'M15 5l-7 7 7 7',right:'M9 5l7 7-7 7',
+ type:'M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2ZM6 9h.3M10 9h.3M14 9h.3M18 9h.3M6 12h.3M10 12h.3M14 12h.3M18 12h.3M8 15h8',
+ lang:'M2 5h12M8 2v3m4 0Q10 14 3 17M5 9q2 4 6 6m1 6 5-13 5 13m-8-4h6',
+ undo:'M9 5l-6 6 6 6m-6-6h12q6 0 6 7',redo:'M15 5l6 6-6 6m6-6H9q-6 0-6 7',
+ trash:'M3 6h18M9 6V3h6v3M5 6l1 14q0 1 2 1h8q2 0 2-1l1-14m-9 4v7m4-7v7',
+ cloud:'M6 18a5 5 0 1 1 0-10 7 7 0 0 1 13 2 4 4 0 0 1 0 8ZM9 13l2 2 4-4',
+ expand:'M3 9V3h6M3 15v6h6m6-18h6v6m-6 12h6v-6',download:'M12 3v12m-5-5 5 5 5-5M4 15v6h16v-6',
+ book:'M12 6C8 3 5 4 2 4v15q6-2 10 1 5-3 10-1V4q-5-1-10 2v14',
+ talk:'M4 4h16q2 0 2 2v10q0 2-2 2H9l-5 4v-4q-2 0-2-2V6q0-2 2-2ZM7 9h10m-10 4h6',
+ pencil:'m3 21 1-6L17 2q1-1 2 0l3 3q1 1 0 2L9 20ZM4 15l5 5m6-16 5 5',
+ heart:'M12 21 3 12C-2 5 7-1 12 6c5-7 14-1 9 6Z',
+ body:'M15 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM3 9l9 2 9-2m-9 2v4l-5 7m5-7 5 7',
+ eye:'M2 12Q12-4 22 12 12 28 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
+ sound:'M3 9h4l5-5v16l-5-5H3ZM16 8q4 4 0 8m3-11q7 7 0 14',
+ print:'M6 8V3h12v5M6 17H3V9h18v8h-3M6 14h12v8H6Z'
+};
+function svg(k){let d=paths[k];return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+(d.startsWith('<')?d:'<path d="'+d+'"/>')+'</svg>'}
+all('[data-i]').forEach(e=>e.insertAdjacentHTML('afterbegin',svg(e.dataset.i)));
+const degree=n=>ar(n)+'°',deg=n=>degree(n),num=n=>ar(n),eq=(a,op,b,r)=>[deg(a),op,deg(b),'=',deg(r)].join(' ');
+const pair=['متقابلتان بالرأس','متجاورتان','لا هذا ولا ذاك'],family=['متتامتان','متكاملتان','غير ذلك'];
+const names=['حادة','قائمة','منفرجة','مستقيمة'];
+const angleType=a=>names[a<90?0:a===90?1:a<180?2:3];
+const Q=(kind,a,ask,ans,opts,steps,extra={})=>({kind,a,ask,ans,opts,steps,...extra});
+const opposite='عند تقاطع مستقيمين، كل زاويتين متقابلتين بالرأس لهما القياس نفسه.';
+const adjacent='الزاويتان المتجاورتان لهما رأس مشترك وضلع مشترك، ولا يتداخل داخلاهما.';
+const sup='مجموع قياسي الزاويتين المتكاملتين ١٨٠ درجة، حتى لو كانتا منفصلتين.';
+const comp='مجموع قياسي الزاويتين المتتامتين ٩٠ درجة، حتى لو كانتا منفصلتين.';
+const v=(a,opts)=>Q('cross',a,'ما قياس الزاوية س؟',a,opts,[
+'ابحث عن الزاوية المقابلة للزاوية الصفراء عند نقطة التقاطع.',opposite,'قياس الزاوية الصفراء '+ar(a)+' درجة، إذن قياس س يساويه.']);
+const sub=(total,a,opts,extra={})=>Q(total===90?'right':'line',a,extra.ask||'أوجد قياس الزاوية س.',total-a,opts,[
+ total===90?'يجتمع الجزآن داخل زاوية قائمة.':'يشكّل الضلعان الخارجيان خطًا مستقيمًا.',total===90?comp:sup,'اطرح القياس المعلوم من '+ar(total)+' درجة.'],{calc:eq(total,'−',a,total-a),...extra});
+const relation=(a,b)=>Q('separate',a,'ما العلاقة بين الزاويتين المرسومتين؟',a+b===180?family[1]:a+b===90?family[0]:family[2],family,[
+'لا يشترط أن يكون للزاويتين رأس مشترك حتى نقارن مجموع قياسيهما.','اجمع '+ar(a)+' و'+ar(b)+' لتحصل على '+ar(a+b)+' درجة.',
+ a+b===180?sup:a+b===90?comp:'المجموع لا يساوي ٩٠ درجة ولا ١٨٠ درجة.'],{b,calc:eq(a,'+',b,a+b)});
+const measure=(a,opts)=>Q('measure',a,'اقرأ المنقلة. كم درجة قياس الزاوية؟',a,opts,[
+'مركز المنقلة عند رأس الزاوية، والضلع الأفقي يمر بعلامة الصفر على اليمين.','ابدأ العد من الصفر على اليمين. المسافة بين علامتين صغيرتين تساوي خمس درجات.','اقرأ التدريج حيث يمر الضلع المائل. القياس '+ar(a)+' درجة.']);
+const split=(a,opts)=>Q('split',a,'الشعاع المنقّط ينصّف زاوية قياسها '+deg(a)+'، فما قياس س؟',a/2,opts,[
+'المنصف شعاع يخرج من الرأس ويقسم الزاوية إلى زاويتين متطابقتين.','قسّم القياس الكلي إلى قسمين متساويين.','قياس كل جزء يساوي نصف '+ar(a)+' درجة.'],{calc:deg(a)+' ÷ ٢ = '+deg(a/2)});
+const sections=[
+ ['التقابل بالرأس','cross','#ffedb6',[
+ v(60,[30,60,90,120]),
+ Q('cross',52,'ما العلاقة بين الزاويتين الملوّنتين؟',pair[0],pair,['انظر إلى المستقيمين المتقاطعين.','الزاويتان تتقابلان عند الرأس، وكل ضلع امتداد لضلع في الزاوية الأخرى.',opposite],{plain:true}),
+ v(125,[55,65,115,125]),
+ Q('cross',90,'تعامد مستقيمان. ما قياس كل زاوية عند التقاطع؟',90,[45,90,180,360],['التعامد يعني أن إحدى الزوايا قائمة.','الزاوية المقابلة لها تساويها، والزاوية المجاورة على الخط المستقيم تكملها إلى ١٨٠ درجة.','إذن تتكون أربع زوايا قائمة.'],{square:true,plain:true}),
+ v(72,[18,108,72,144])
+ ]],
+ ['الزوايا المتجاورة','adj','#dceaff',[
+ Q('join',36,'ما العلاقة بين الزاويتين الملوّنتين؟',pair[1],pair,['لاحظ أن للزاويتين رأسًا واحدًا.','الشعاع الأوسط ضلع مشترك، وكل زاوية على جانب مختلف منه.',adjacent],{total:115,plain:true}),
+ Q('join',42,'أيُّ شعاع هو الضلع المشترك بين الزاويتين؟','م ب',['م أ','م ب','م ج'],['تتبّع حدود الزاوية الصفراء أولًا، ثم الزرقاء.','كلتاهما تبدأ من الرأس م، ويلتقي اللونان عند الشعاع الأوسط.','الشعاع الذي يبدأ من م ويمر بالنقطة ب هو الضلع المشترك.'],{total:110,plain:true,labels:true}),
+ Q('nested',38,'هل الزاويتان المحددتان بالقوسين متجاورتان؟','لا',['نعم','لا'],['حدّد المنطقة بين ضلعي الزاوية الصغيرة.','تقع الزاوية الصغيرة داخل الكبيرة، فيتداخل داخلاهما.',adjacent],{total:108,plain:true}),
+ Q('join',40,'ما قياس الزاوية بين الضلعين الخارجيين؟',105,[25,95,105,115],['الزاويتان تشتركان في ضلع ولا تتداخلان.','نجمع قياسي الجزأين للحصول على قياس الزاوية الكلية.','نجمع أربعين درجة وخمسًا وستين درجة.'],{total:105,b:65,calc:eq(40,'+',65,105)}),
+ Q('join',55,'قياس الزاوية الكلية ١٣٥°. ما قياس الجزء س؟',80,[70,80,90,125],['الزاوية الكلية تجمع الجزأين الأصفر والأزرق.','اطرح قياس الجزء المعلوم من القياس الكلي.','نطرح خمسًا وخمسين من مئة وخمس وثلاثين.'],{total:135,calc:eq(135,'−',55,80)})
+ ]],
+ ['الزوايا المتكاملة','straight','#ffe1d8',[
+ sub(180,65,[25,65,105,115]),relation(125,55),sub(180,138,[42,48,52,62]),sub(180,90,[0,45,90,180]),relation(80,85)
+ ]],
+ ['الزوايا المتتامة','corner','#d7f0e4',[
+ sub(90,35,[35,45,55,145]),relation(62,28),sub(90,58,[22,32,42,122]),sub(90,45,[30,45,90,135]),relation(30,50)
+ ]],
+ ['تحديات الزوايا','star','#ebe2ff',[
+ Q('three',45,'ثلاث زوايا على خط مستقيم. ما قياس س؟',70,[55,65,70,110],['الزوايا الثلاث تشكّل معًا زاوية مستقيمة.','اجمع ٤٥ درجة و٦٥ درجة. المجموع ١١٠ درجات.','اطرح المجموع من ١٨٠ درجة.'],{b:65,calc:eq(180,'−',110,70)}),
+ Q('around',90,'احسب قياس الزاوية س حول النقطة م.',75,[65,75,85,105],['الدورة الكاملة حول نقطة تساوي ٣٦٠ درجة.','اجمع ٩٠ و١١٠ و٨٥. الناتج ٢٨٥ درجة.','اطرح مجموع الزوايا المعلومة من قياس الدورة الكاملة.'],{calc:eq(360,'−',285,75)}),
+ Q('crossSum',68,'مجموع قياسي الزاويتين الصفراوين ١٣٦°. ما قياس س؟',112,[44,68,112,136],['الزاويتان الصفراوان متقابلتان بالرأس ومتساويتان.','اقسم ١٣٦ على اثنين. قياس كل منهما ٦٨ درجة.','الزاوية س تكمل إحداهما على خط مستقيم. اطرح ٦٨ من ١٨٠.'],{calc:eq(180,'−',68,112)}),
+ Q('join',32,'ما الوصف الأدق للزاويتين ٣٢° و٥٨° في الرسم؟','متجاورتان ومتتامتان',['متجاورتان ومتتامتان','متجاورتان ومتكاملتان','متقابلتان بالرأس'],['تأكد من اشتراكهما في ضلع ورأس ومن عدم تداخل داخليهما.','اجمع اثنتين وثلاثين درجة وثمانيًا وخمسين درجة.','المجموع ٩٠ درجة. يجتمع هنا وصف المكان مع وصف مجموع القياسين.'],{total:90,b:58,calc:eq(32,'+',58,90)})
+ ]],
+ ['القياس والتنصيف','measure','#ffedbd',[
+ measure(35,[25,35,55,145]), measure(125,[55,115,125,135]),
+ Q('type',112,'حدّد نوع الزاوية المرسومة.',names[2],names,['قارن فتحة الزاوية بربع دورة.','فتحتها أكبر من الزاوية القائمة وأصغر من الزاوية المستقيمة.','كل زاوية أكبر من ٩٠ وأقل من ١٨٠ درجة هي زاوية منفرجة.']),
+ Q('type',180,'ما نوع الزاوية بين شعاعين متعاكسين؟',names[3],names,['رأس الزاوية على الخط نفسه الذي يقع عليه الشعاعان.','الانتقال من شعاع إلى الآخر يمثّل نصف دورة.','نصف الدورة يساوي ١٨٠ درجة.']),
+ split(80,[20,40,80,100]),split(120,[30,60,90,120])
+ ]]
+];
+const qs=sections.flatMap(([label,,,list],s)=>list.map((q,n)=>({...q,s,n,label})));
+const fmt=v=>typeof v==='number'?deg(v):v;
+
+const gold='#ffda67',sky='#89dcff',lime='#c5efa6',white='#fffef3',pink='#ffaaa6';
+const rad=Math.PI/180,point=(a,r)=>[Math.cos(a*rad)*r,-Math.sin(a*rad)*r];
+function diagram(q,phase=-1,lab=false){
+ let {kind:k,a,b,total,plain}=q,inside='',rays='',notes='',top=-146,bottom=35,half=213;
+ const cross=k==='cross'||k==='crossSum'||k==='around'||k==='three';
+ if(cross){bottom=134;top=-134;half=232}
+ function text(t,x,y,color=white,size=21,extra=''){
+ return '<text x="'+x+'" y="'+(y+size*.29)+'" fill="'+color+'" font-size="'+size+'" font-weight="700" text-anchor="middle" direction="ltr" '+extra+'>'+t+'</text>'
+ }
+ function line(f,t,col,width,attr=''){return '<path d="M'+f+' L'+t+'" fill="none" stroke="'+col+'" stroke-width="'+width+'" stroke-linecap="round" '+attr+'/>'}
+ function ray(ang,len=130,col=white,dotted=false,label=''){
+ const end=point(ang,len);
+ rays+=line([0,0],point(ang,len-5),col,3.4,dotted?'stroke-dasharray="6 6"':'');
+ rays+='<path d="M0 0L-13 -5L-10 0L-13 5Z" fill="'+col+'" transform="translate('+end+') rotate('+(-ang)+')"/>';
+ if(label){const [x,y]=point(ang,len+15);notes+=text(label,x,y,col,18)}
+ }
+ function arc(from,to,r,col,w,attr=''){
+ return '<path d="M'+point(from,r)+' A'+r+' '+r+' 0 0 0 '+point(to,r)+'" fill="none" stroke="'+col+'" stroke-width="'+w+'" '+attr+'/>'
+ }
+ function sector(from,to,col,label,rr=55,at=86,goal=false){
+ let emphasize=phase===0&&!goal||phase>0&&goal;
+ let attr=emphasize?'class="sweep" pathLength="1"':'';
+ inside+='<path fill="'+col+'" opacity="'+(emphasize?.35:.16)+'" d="M0 0 L'+point(from,rr)+' A'+rr+' '+rr+' 0 0 0 '+point(to,rr)+' Z"/>';
+ inside+=arc(from,to,rr,col,emphasize?5:3,attr);
+ if(label!==''&&label!=null){const [x,y]=point((from+to)/2,at);notes+=text(label,x,y,col,label==='س'?26:to-from<36?16:21)}
+ }
+ function center(withName=true){
+ rays+='<circle r="5" fill="#fffdf0" stroke="#174d42" stroke-width="1.8"/>';
+ if(withName)notes+=text('م',-5,18,white,16)
+ }
+ function ruler(){
+ inside+='<path d="M-160 0 A160 160 0 0 1 160 0Z" fill="#e0fff8" fill-opacity=".06" stroke="#c9eae1" stroke-width="1.3"/>';
+ for(let j=0;j<=180;j+=5){
+ inside+=line(point(j,j%10?152:147),point(j,160),'#c9eae1',j%10?1:1.7);
+ if(j%10===0){const [x,y]=point(j,132);inside+=text(ar(j),x,(j===180||j===0)?13:y,white,13)}
+ }
+ top=-190;bottom=35;half=205
+ }
+ const target=phase===2&&typeof q.ans==='number'?deg(q.ans):'س';
+ if(k==='cross'||k==='crossSum'){
+ let sum=k==='crossSum';
+ for(const ang of [0,a,180,a+180])ray(ang,ang%180?126:181);
+ sector(0,a,gold,plain||sum?'':deg(a),59,88);
+ sector(180,180+a,sum?gold:sky,plain||sum?'':target,59,88,true);
+ if(sum)sector(a,180,sky,target,52,85,true);
+ if(q.square)notes+=line([0,-21],[21,-21],white,2)+line([21,-21],[21,0],white,2);
+ center(false)
+ }else if(k==='around'){
+ let start=0;for(const [value,c,lab] of [[90,gold,deg(90)],[110,pink,deg(110)],[85,lime,deg(85)],[75,sky,target]]){
+ ray(start,124);sector(start,start+value,c,lab,55,89,c===sky);start+=value
+ }center(false);notes+=text('م',-13,-12,white,14)
+ }else if(k==='three'){
+ [0,45,110,180,225,290].forEach(d=>ray(d,d%180?125:170));
+ sector(0,a,gold,deg(a));sector(a,a+b,lime,deg(b));sector(a+b,180,sky,target,55,86,true);center(false)
+ }else if(k==='separate'){
+ for(const [idx,val] of [a,b].entries()){
+ let x=idx===0?-108:108;
+ if(val>90)x+=25;else x-=33;
+ let [tx,ty]=point(val/2,64);
+ inside+='<g transform="translate('+x+' 0)"><path d="M0 0L43 0 A43 43 0 0 0 '+point(val,43)+'Z" fill="'+(idx?sky:gold)+'" fill-opacity=".18"/>'+arc(0,val,43,idx?sky:gold,3,phase===0?'class="sweep" pathLength="1"':'')+line([0,0],[98,0],white,3)+line([0,0],point(val,98),white,3)+text(deg(val),tx,ty,idx?sky:gold,17)+'<circle r="4" fill="white"/></g>'
+ }
+ top=-118;bottom=22;half=207
+ }else if(k==='measure'||k==='type'||k==='lab'){
+ const use=k!=='type';if(use)ruler();
+ const len=use?174:136;
+ ray(0,len);ray(a,len,sky);
+ if(a>0)sector(0,a,gold,k==='lab'&&a>=35||k==='measure'&&phase===2?deg(a):'',50,82,true);
+ if(k==='lab')notes+='<circle cx="'+point(a,len)[0]+'" cy="'+point(a,len)[1]+'" r="9" fill="'+gold+'" stroke="#174a3c" stroke-width="2"/>';
+ center()
+ }else{
+ let end=k==='line'?180:k==='right'?90:k==='split'?a:total;
+ let mid=k==='split'?a/2:a;
+ const lbl=q.labels;
+ ray(0,163,white,false,lbl?'أ':'');ray(end,end===180?163:125,white,false,lbl?'ج':'');ray(mid,125,k==='split'?lime:white,k==='split',lbl?'ب':'');
+ if(k==='nested'){
+ inside+=arc(0,end,83,sky,4,phase===0?'class="sweep" pathLength="1"':'')+arc(0,mid,54,gold,4);
+ }else{
+ let first=plain?'':k==='split'?target:deg(a),second=plain?'':k==='split'?(phase===2?target:'س'):b?deg(b):target;
+ sector(0,mid,gold,first,50,88);sector(mid,end,sky,second,50,88,true)
+ }
+ if(k==='right'||end===90&&k==='join')notes+=line([0,-18],[18,-18],white,2)+line([18,-18],[18,0],white,2);
+ if(k==='split'){inside+=arc(0,end,107,lime,2.2);for(let t of [mid/2,mid+mid/2])notes+=line(point(t,44),point(t,56),white,2)}
+ center();if(lbl)top=-164
+ }
+ return '<svg class="geometry" role="img" aria-label="'+(lab?'منقلة تفاعلية':q.label+'، '+q.ask)+'" viewBox="'+[-half,top,half*2,bottom-top].join(' ')+'" xmlns="http://www.w3.org/2000/svg">'+inside+rays+notes+'</svg>'
+}
+let labAngle=60,labKind='lab';
+function labRender(){
+ const a=labAngle;
+ let total=labKind==='right'?90:180;
+ let end=labKind==='cross'?a:total-a;
+ let isMeasure=labKind==='lab';
+ $('#labFig').innerHTML=diagram({kind:labKind,a,ans:end},2,true);
+ $('#labNum').textContent=deg(a);
+ $('#slide').value=a;$('#slide').setAttribute('aria-valuetext',a+' درجة');
+ $('#labRule').textContent=isMeasure?'زاوية '+angleType(a):labKind==='cross'?'الزاويتان المتقابلتان متساويتان':labKind==='right'?'الزاويتان متتامتان':'الزاويتان متكاملتان';
+ $('#labCalc').textContent=isMeasure?deg(a):labKind==='cross'?deg(a)+' = '+deg(a):eq(a,'+',end,total);
+ $('#down').disabled=a===+$('#slide').min;$('#up').disabled=a===+$('#slide').max
+}
+function setAngle(v){labAngle=Math.max(+$('#slide').min,Math.min(+$('#slide').max,Math.round(v)));labRender()}
+function lab(){
+ openDialog('استكشف الزوايا','<div id="labTabs"><button data-kind="lab">المنقلة</button><button data-kind="cross">التقابل</button><button data-kind="line">التكامل</button><button data-kind="right">التتام</button></div><div id="labFig"></div><div id="labRead"><b id="labRule"></b><bdi dir="ltr" id="labCalc"></bdi></div><div id="labTools" dir="ltr"><button id="down" aria-label="أنقص درجة">−</button><input aria-label="قياس الزاوية" id="slide" type="range"><button id="up" aria-label="أضف درجة">+</button><bdi id="labNum"></bdi></div><p>اسحب الضلع العلوي أو حرّك المؤشر. استخدم علامتي الجمع والطرح لتغيير القياس درجة واحدة.</p><button class="action" id="returnLab">الرجوع للسؤال</button>');
+ modal.classList.add('wide');
+ const slider=$('#slide');
+ all('#labTabs button').forEach(b=>b.onclick=()=>{
+ labKind=b.dataset.kind;all('#labTabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));
+ slider.min=labKind==='lab'?1:labKind==='right'?20:25;slider.max=labKind==='lab'?180:labKind==='right'?70:155;
+ setAngle(labAngle)
+ });
+ $('#labTabs button[data-kind="'+labKind+'"]').click();
+ slider.oninput=()=>setAngle(+slider.value);$('#up').onclick=()=>setAngle(labAngle+1);$('#down').onclick=()=>setAngle(labAngle-1);
+ const fig=$('#labFig');
+ function move(e){
+ const svg=fig.firstElementChild,p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;
+ const xy=p.matrixTransform(svg.getScreenCTM().inverse());
+ if(Math.hypot(xy.x,xy.y)<15)return;
+ setAngle(Math.atan2(Math.max(0,-xy.y),xy.x)/rad)
+ }
+ fig.onpointerdown=e=>{fig.setPointerCapture(e.pointerId);move(e)};
+ fig.onpointermove=e=>{if(fig.hasPointerCapture(e.pointerId))move(e)};
+ $('#returnLab').onclick=()=>modal.close()
+}
+
+const key='sabourati:kw:math6:angles:v1:'+ (location.protocol==='file:'?location.pathname+':':''),empty=()=>({text:'',lines:[]}),historyStack=qs.map(()=>[[],[]]);
+function read(k,d){try{return JSON.parse(localStorage.getItem(key+k))??d}catch{return d}}
+let current=read('current',0),tool='pen',color=0,size=1,show=false,stroke=null,toastTimer;
+if(!Number.isInteger(current)||!qs[current])current=0;
+let work=qs.map((_,i)=>{const w=read(i,null);return w&&Array.isArray(w.lines)&&typeof w.text==='string'?w:empty()});
+const canvas=$('#ink'),ctx=canvas.getContext('2d'),typeIn=$('#typeIn'),modal=$('#modal');
+const colors=['#fffef1','#ffda67','#81d8ff','#ff948f'],widths=[2,3.6,6.5];
+const has=w=>!!(w.text.trim()||w.lines.some(l=>!l.erase)),answered=()=>work.filter(has).length;
+function toast(msg){$('#toast').textContent=msg;$('#toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').hidden=true,3000)}
+let failed=false;
+function save(k,v){
+ try{localStorage.setItem(key+k,JSON.stringify(v))}
+ catch{if(!failed)toast('تعذر الحفظ على الجهاز. اطبع إجاباتك قبل الإغلاق.');failed=true}
+ $('#saveStatus').innerHTML=failed?'الحفظ متوقف':svg('cloud')+'<span>محفوظ تلقائيًا</span>';
+}
+function progress(){
+ const n=answered();$('#progressNum').textContent=ar(n)+' من '+ar(qs.length);$('#fill').style.width=100*n/qs.length+'%';
+ all('.navRow').forEach((b,s)=>{
+ let list=qs.map((q,i)=>q.s===s&&has(work[i])).filter(Boolean).length;
+ b.querySelector('.count').textContent=ar(list)+' من '+ar(sections[s][3].length);
+ b.classList.toggle('active',qs[current].s===s);b.setAttribute('aria-current',qs[current].s===s?'true':'false');
+ });
+}
+function navBuild(){
+ $('#progressNum').parentNode.style.cursor='pointer';
+ $('#progressNum').parentNode.title='مراجعة الإجابات';
+ $('#progressNum').parentNode.onclick=review;$('#progressNum').parentNode.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();review()}};
+ sections.forEach(([name,icon,bg],s)=>{
+ if(s===0||s===5)$('#nav').insertAdjacentHTML('beforeend','<div class="pageLabel">'+svg('book')+(s===0?'الهندسة · الدرس ٢–٣':'مراجعة · ص ٧٤ و٨١')+'</div>');
+ const b=document.createElement('button');b.className='navRow';b.innerHTML='<span class="symbol" style="--bg:'+bg+'">'+svg(icon)+'</span>'+name+'<span class="space"></span><span class="count"></span>';
+ b.onclick=()=>{toggleMenu(false);go(qs.findIndex(q=>q.s===s))};$('#nav').append(b)
+ });
+ colors.forEach((c,i)=>{const b=document.createElement('button');b.className='swatch';b.innerHTML='<i style="--c:'+c+'"></i>';b.title=['أبيض','أصفر','أزرق','وردي'][i];b.setAttribute('aria-label',b.title);b.onclick=()=>{color=i;setTool('pen')};$('#colors').append(b)});
+ $('#colors').insertAdjacentHTML('beforeend','<button id="width" aria-label="سماكة القلم"><i></i></button>');
+ $('#width').onclick=()=>{size=(size+1)%3;setTool('pen');toast('سماكة القلم · '+['رفيع','متوسط','عريض'][size])}
+}
+function setTool(t,focus=false){
+ finish();tool=t;
+ all('[data-tool]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tool===t));
+ all('.swatch').forEach((b,i)=>{b.classList.toggle('selected',color===i);b.setAttribute('aria-pressed',color===i)});
+ $('#width i').style.width=$('#width i').style.height=[5,9,15][size]+'px';
+ $('#width').title='سماكة القلم · '+['رفيع','متوسط','عريض'][size];
+ typeIn.hidden=t!=='type';canvas.classList.toggle('erase',t==='erase');sync();
+ if(t==='type'&&focus)typeIn.focus()
+}
+function sync(){
+ const w=work[current],h=historyStack[current];
+ $('#undo').disabled=!h[0].length;$('#redo').disabled=!h[1].length;$('#clear').disabled=!has(w);
+ $('#hint').hidden=has(w)||tool==='type'||!!stroke;
+ $('#written').hidden=tool==='type';$('#written').textContent=w.text;$('#written').style.fontSize=w.text.length>55?'17px':'';
+ if(typeIn.value!==w.text)typeIn.value=w.text;
+ all('.words button').forEach(b=>{let picked=b.textContent===w.text;b.classList.toggle('picked',picked);b.setAttribute('aria-pressed',picked)});
+ progress();
+}
+function checkpoint(){
+ let [back,forward]=historyStack[current];back.push(work[current]);if(back.length>90)back.shift();forward.length=0
+}
+function apply(w,record=true){$("#feedback").hidden=true;if(record)checkpoint();work[current]=w;save(current,w);sync();draw();if(show)solution()}
+function change(redo){finish();let h=historyStack[current],from=h[+redo];if(!from.length)return;h[1-Number(redo)].push(work[current]);apply(from.pop(),false)}
+function paint(c,l,w,h,print=false){
+ c.save();c.globalCompositeOperation=l.erase?'destination-out':'source-over';c.lineJoin=c.lineCap='round';
+ c.lineWidth=l.width*Math.min(w,h*4.65);c.strokeStyle=print?'#143b36':l.color;
+ const p=l.pts;c.beginPath();c.moveTo(p[0]*w,p[1]*h);if(p.length===2)c.lineTo(p[0]*w+.1,p[1]*h);
+ for(let i=2;i<p.length;i+=2)c.lineTo(p[i]*w,p[i+1]*h);c.stroke();c.restore()
+}
+function draw(){
+ const w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);
+ work[current].lines.forEach(l=>paint(ctx,l,w,h));if(stroke)paint(ctx,stroke,w,h)
+}
+function resize(){
+ const d=Math.min(3,window.devicePixelRatio||1.5);canvas.width=Math.round(canvas.clientWidth*d);canvas.height=Math.round(canvas.clientHeight*d);draw()
+}
+function addPoint(e){
+ const r=canvas.getBoundingClientRect();stroke.pts.push(Math.round(10000*(e.clientX-r.left)/r.width)/10000,Math.round(10000*(e.clientY-r.top)/r.height)/10000);
+}
+function finish(e){
+ if(!stroke||(e&&e.pointerId!==stroke.id))return;
+ const l=stroke;stroke=null;
+ const w=work[current];let lines=w.lines.concat(l);
+ if(l.erase){
+ const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+ let ink=false;for(let i=3;i<pixels.length;i+=4)if(pixels[i]>10){ink=true;break}
+ if(!ink)lines=[];
+ }
+ apply({...w,lines})
+}
+canvas.onpointerdown=e=>{
+ if(stroke||tool==='type'||(e.button!==0&&e.button!==5))return;
+ e.preventDefault();let erase=tool==='erase'||e.button===5;
+ if(erase&&!work[current].lines.length){if(work[current].text)toast('استخدم زر المسح لحذف الإجابة المكتوبة');return}
+ canvas.setPointerCapture(e.pointerId);
+ stroke={id:e.pointerId,erase,color:colors[color],width:(erase?32:widths[size])/Math.min(canvas.clientWidth,canvas.clientHeight*4.65),pts:[]};
+ addPoint(e);$('#hint').hidden=true;draw()
+};
+canvas.onpointermove=e=>{if(stroke&&e.pointerId===stroke.id){const samples=e.getCoalescedEvents?.();(samples?.length?samples:[e]).forEach(addPoint);draw()}};
+canvas.onpointerup=e=>{if(stroke&&e.pointerId===stroke.id){addPoint(e);draw();finish(e)}};
+canvas.onpointercancel=canvas.onlostpointercapture=finish;
+window.addEventListener('pagehide',()=>finish());
+new ResizeObserver(resize).observe(canvas);
+typeIn.oninput=()=>apply({...work[current],text:typeIn.value});
+// Arabic-Indic digits are drawn in reading order. Tap the answer to replay.
+const digitPaths=[
+'M18 34 l1 1','M12 9 Q22 32 23 57',
+'M7 10 C13 31 32 23 32 10 M7 10 Q16 28 17 57',
+'M3 12 C4 26 16 24 16 12 C16 25 32 26 33 10 M3 12 Q13 36 14 57',
+'M26 8 L6 28 L28 30 L6 45 L29 57',
+'M17 16 C5 16 0 49 16 49 C38 49 31 16 17 16',
+'M5 12 H26 Q23 31 30 56',
+'M3 11 L18 57 L34 11',
+'M2 56 L18 10 L34 56',
+'M26 29 C5 35 0 10 16 10 C29 10 26 23 31 56'
+];
+function traceNumber(value){
+ const host=$('#digits');if(!host)return;
+ const digits=String(value),w=digits.length*43+24,duration=[1.65,2.45,1.1][rate];
+ host.innerHTML='<svg id="traceNum" tabindex="0" role="button" aria-label="إعادة كتابة '+ar(value)+' درجة" viewBox="0 0 '+w+' 66" fill="none" stroke-linejoin="round" stroke-linecap="round">'+
+ [...digits].map((d,i)=>'<g transform="translate('+(3+43*i)+' 0)" stroke-width="'+(d==='0'?8:5)+'"><path stroke="#ffc95544" d="'+digitPaths[d]+'"/><path class="drawNumber" stroke="#ffdc79" pathLength="1" d="'+digitPaths[d]+'" style="--duration:'+duration+'s;--delay:'+duration*i+'s"/></g>').join('')+
+ '<circle cx="'+(w-12)+'" cy="13" r="6" stroke="#ffdb77" stroke-width="3"/></svg>';
+ const replay=()=>{pause();traceNumber(value);if(voiceOn)speak(fmt(value),$('#mute'))};
+ $('#traceNum').onclick=replay;$('#traceNum').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();replay()}}
+}
+$('#bookInfo').onclick=()=>{
+ openDialog('ملخص درس الزوايا','<div id="rules"><p><b>المتقابلتان بالرأس</b>'+opposite+'</p><p><b>المتجاورتان</b>'+adjacent+' لا يلزم أن يكون مجموع قياسيهما ١٨٠ درجة.</p><p><b>المتكاملتان</b>'+sup+'</p><p><b>المتتامتان</b>'+comp+'</p><p><b>كيف أميّز العلاقة؟</b>انظر إلى موضع الزاويتين لتحدّد التقابل أو التجاور. اجمع القياسين لتختبر التتام أو التكامل. قد يجتمع وصفان في الشكل نفسه.</p><button id="exploreRules" class="action">استكشف بالرسم</button></div>');
+ $('#exploreRules').onclick=lab
+};
+const plainNumber=t=>String(t).replace(/[٠-٩]/g,c=>'٠١٢٣٤٥٦٧٨٩'.indexOf(c));
+function norm(t){
+ return plainNumber(t).trim().replace(/[°\s،؟ـ\u064B-\u0652]/g,'').replace(/درج[هة]|درجات/g,'').replace(/[أإآ]/g,'ا').replace(/^0+(?=\d)/,'')
+}
+function correct(q,w){
+ if(typeof q.ans==='number'){
+ const t=plainNumber(w.text).trim().replace(/(?:درج[هة]|درجات|°)\s*$/,'').trim().replace('٫','.');
+ return /^\d+(?:[.]\d+)?$/.test(t)&&Number(t)===q.ans
+ }
+ return norm(w.text).replace(/[.]$/,'')===norm(fmt(q.ans))
+}
+function solution(){
+ const q=qs[current],w=work[current],s=$('#solution');
+ $('#reveal span').textContent=show?'إخفاء الإجابة':'إظهار الإجابة';$('#reveal').setAttribute('aria-pressed',show);
+ s.hidden=!show;if(!show){s.replaceChildren();return}
+ const leading=w.text.trim()?(correct(q,w)?'أحسنت، إجابتك صحيحة.':'راجع إجابتك وحاول مرة أخرى.'):'قارن إجابتك بالحل.';
+ s.innerHTML=leading+' <b>الإجابة '+fmt(q.ans)+'</b>'+(q.calc?'<bdi dir="ltr" class="math">'+q.calc+'</bdi>':'')+'<span>'+q.steps[2]+'</span>'
+}
+function feedback(){
+ const w=work[current],q=qs[current],f=$('#feedback');
+ f.hidden=false;f.classList.remove('good');
+ if(!w.text.trim()){f.textContent=w.lines.length?'للمقارنة مع خط يدك اضغط «إظهار الإجابة».':'اختر إجابة أو اكتبها بلوحة المفاتيح.';return}
+ const ok=correct(q,w);f.classList.toggle('good',ok);
+ f.textContent=ok?'أحسنت! إجابتك صحيحة.':'جرّب مرة ثانية. '+q.steps[0]
+}
+let held=false,seq=0,voiceOn=read('voice',true),speeds=[5200,8000,3400],rate=0,timer=0,stepNo=-1,playing=false,said=false;
+const synth=window.speechSynthesis;
+function hush(){
+ ++seq;clearTimeout(timer);
+ if(synth)try{synth.cancel()}catch{}
+ all('.speaking').forEach(b=>b.classList.remove('speaking'))
+}
+function speak(t,btn,after,ms=0){
+ hush();const tag=seq,started=performance.now();let finished=false;
+ function end(err=false){
+ if(tag!==seq||finished)return;finished=true;clearTimeout(timer);btn?.classList.remove('speaking');
+ if(err&&!said){toast('الصوت العربي غير متاح حاليًا. فعّل صوتًا عربيًا على جهازك.');said=true}
+ if(after)timer=setTimeout(()=>{if(tag===seq)after()},Math.max(err?ms:650,ms-(performance.now()-started)))
+ }
+ if(!synth||!window.SpeechSynthesisUtterance){end(true);return}
+ try{
+ const voices=synth.getVoices(),arabic=voices.filter(v=>/^ar([-_]|$)/i.test(v.lang)),v=arabic.find(v=>/ar[-_]KW/i.test(v.lang))||arabic.find(v=>/ar[-_]SA/i.test(v.lang))||arabic[0];
+ if(voices.length&&!v){end(true);return}
+ const u=new SpeechSynthesisUtterance(plainNumber(t).replace(/°/g,' درجة ').replace(/\bس\b/g,'سين').replace(/(^|\s)س(?=\s|[.،؟]|$)/g,'$1سين').replace(/(^|\s)م(?=\s|[.،؟]|$)/g,'$1ميم'));
+ if(v)u.voice=v;u.lang=v?.lang||'ar-SA';u.rate=[.86,.74,1][rate];
+ u.onend=()=>end();u.onerror=()=>end(true);
+ btn?.classList.add('speaking');
+ timer=setTimeout(()=>end(true),Math.max(10000,t.length*220));synth.speak(u)
+ }catch{end(true)}
+}
+function icons(){
+ $('#play').innerHTML=svg(playing?'pause':'play')+(playing?'توقّف':held?'متابعة':stepNo===2?'أعد الشرح':'متابعة');
+ $('#mute').innerHTML=svg(voiceOn?'sound':'silent');
+ $('#mute').setAttribute('aria-label',voiceOn?'كتم الشرح':'تشغيل صوت الشرح');$('#mute').title=$('#mute').getAttribute('aria-label');
+ $('#speed').textContent=['بطيء','أبطأ','متوسط'][rate];
+ $('#backStep').disabled=stepNo<1;$('#forwardStep').disabled=stepNo>=2
+}
+function pause(){
+ if(playing){held=true;all('#traceNum .drawNumber,.sweep').forEach(n=>n.style.animationPlayState='paused')}
+ hush();playing=false;icons()
+}
+function closeExplain(){
+ pause();stepNo=-1;held=false;$('#lesson').hidden=true;$('#learn span').textContent='اشرح لي';$('#learn').setAttribute('aria-expanded','false');
+ $('#choices').hidden=false;$('#fig').innerHTML=diagram(qs[current])
+}
+function explain(i,auto=true){
+ hush();held=false;stepNo=i;playing=auto;
+ const q=qs[current];
+ $('#feedback').hidden=true;$('#lesson').hidden=false;$('#choices').hidden=true;
+ $('#learn span').textContent='إخفاء الشرح';$('#learn').setAttribute('aria-expanded','true');
+ $('#fig').innerHTML=diagram(q,i);
+ $('#phase').textContent=ar(i+1)+' من ٣  ·  '+['لاحظ','فكّر','تحقّق'][i];
+ $('#note').textContent=q.steps[i];$('#proof').hidden=i!==2;
+ $('#proof').innerHTML=i!==2?'':(q.calc?'<bdi class="math" dir="ltr">'+q.calc+'</bdi>':'')+(typeof q.ans==='number'?'<div id="digits"></div>':'<b>الإجابة '+fmt(q.ans)+'</b>');
+ if(i===2&&typeof q.ans==='number')traceNumber(q.ans);
+ icons();
+ if(!playing)return;
+ const next=()=>{if(!playing)return;if(i<2)explain(i+1);else{playing=false;icons()}};
+ if(voiceOn)speak(q.steps[i]+(i===2?' الإجابة، '+fmt(q.ans):''),$('#mute'),next,speeds[rate]);
+ else timer=setTimeout(next,speeds[rate])
+}
+$('#learn').onclick=()=>{if(stepNo!==-1)closeExplain();else{show=false;solution();explain(0);$('#lesson').scrollIntoView({block:'nearest'})}};
+$('#play').onclick=()=>{
+ if(playing){pause();return}
+ if(!held){explain(stepNo===2?0:stepNo);return}
+ held=false;playing=true;icons();all('#traceNum .drawNumber,.sweep').forEach(n=>n.style.animationPlayState='running');
+ const resume=()=>{if(stepNo<2)explain(stepNo+1);else{playing=false;icons()}};
+ if(voiceOn)speak(qs[current].steps[stepNo]+(stepNo===2?' الإجابة '+fmt(qs[current].ans):''),$('#mute'),resume,speeds[rate]);
+ else timer=setTimeout(resume,speeds[rate])
+};
+$('#backStep').onclick=()=>explain(stepNo-1,false);
+$('#forwardStep').onclick=()=>explain(stepNo+1,false);
+$('#mute').onclick=()=>{voiceOn=!voiceOn;save('voice',voiceOn);icons();if(playing)explain(stepNo);else if(voiceOn)speak(qs[current].steps[stepNo],$('#mute'));else hush()};
+$('#speed').onclick=()=>{rate=(rate+1)%3;icons();if(playing)explain(stepNo)};
+$('#listen').onclick=()=>{const active=$('#listen').classList.contains('speaking');pause();if(!active)speak(qs[current].ask,$('#listen'))};
+$('#lab').onclick=lab;$('#try').onclick=()=>{closeExplain();$('#choices').scrollIntoView({block:'nearest'})};
+$('#check').onclick=()=>{if(show){show=false;solution()}feedback();$('#feedback').scrollIntoView({block:'nearest'})};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});window.addEventListener('pagehide',pause);
+function go(i){
+ finish();if(!qs[i])return;
+ current=i;save('current',i);show=false;
+ const q=qs[i];closeExplain();$('#feedback').hidden=true;
+ $('#number').textContent=q.label;$('#step').textContent='السؤال '+ar(q.n+1)+' من '+ar(sections[q.s][3].length);
+ $('#ask').textContent=q.ask;$('#words').replaceChildren();
+ $('#words').className='words'+(q.opts.some(o=>typeof o==='string'&&o.length>8)?' longOptions':'');
+ q.opts.forEach(o=>{const b=document.createElement('button');b.textContent=fmt(o);if(typeof o==='number')b.className='numeric';
+ b.onclick=()=>{finish();apply({...work[current],text:work[current].text===fmt(o)?'':fmt(o)});if(work[current].text)feedback()};
+ $('#words').append(b)});
+ $('#prev').disabled=i===0;$('#next span').textContent=i===qs.length-1?'المراجعة':'التالي';
+ solution();setTool(tool==='erase'?'pen':tool);resize();if(window.scrollY>15)window.scrollTo(0,0)
+}
+modal.addEventListener('close',()=>modal.classList.remove('wide'));
+
+function openDialog(title,html){pause();if(document.body.classList.contains('open'))toggleMenu(false);$('#title').textContent=title;$('#content').innerHTML=html;if(!modal.open)modal.showModal()}
+function review(){
+ let n=answered(),next=work.findIndex(w=>!has(w));
+ openDialog('مراجعة الإجابات','<p>أجبت عن '+ar(n)+' من '+ar(qs.length)+' سؤالًا. اضغط على أي رقم لمراجعة إجابتك. اللون الأخضر يعني أنك أجبت عن السؤال.</p>'+
+ sections.map(([name,,,rows],s)=>'<b>'+name+'</b><div style="margin:4px 0 10px;display:flex;flex-wrap:wrap;gap:5px">'+rows.map((_,j)=>{let i=qs.findIndex(q=>q.s===s&&q.n===j);return '<button data-go="'+i+'" style="width:44px;background:'+(has(work[i])?'#d2efe0':'#f3f2e9')+'">'+ar(j+1)+'</button>'}).join('')+'</div>').join('')+'<button class="action" data-go="'+(next<0?0:next)+'">'+(next<0?'العودة للسؤال الأول':'متابعة الأسئلة المتبقية')+'</button>');
+ all('[data-go]').forEach(b=>b.onclick=()=>{modal.close();go(+b.dataset.go)})
+}
+function printWork(){
+ const area=$('#printArea');area.innerHTML='<h2>الزوايا · رياضيات الصف السادس</h2>';
+ qs.forEach((q,i)=>{
+ const w=work[i],a=document.createElement('article');a.innerHTML='<div class="printed">'+diagram(q)+'</div><h3>'+ar(i+1)+'. '+q.ask+'</h3><div>'+q.opts.map(fmt).join('  /  ')+'</div><p></p>';
+ a.querySelector('p').textContent=w.text||' ';
+ if(w.lines.length){
+ const paper=document.createElement('canvas');paper.width=1300;paper.height=340;
+ let c=paper.getContext('2d');w.lines.forEach(l=>paint(c,l,paper.width,paper.height,true));
+ const img=new Image();img.src=paper.toDataURL();a.append(img)
+ }
+ area.append(a)
+ });
+}
+window.onbeforeprint=printWork;window.onafterprint=()=>$('#printArea').replaceChildren();
+function toggleMenu(open){if(open)pause();
+ document.body.classList.toggle('open',open);$('#menu').setAttribute('aria-expanded',open);
+ $('main').inert=$('header').inert=open;if(open)$('#closeMenu').focus();else if($('#menu').offsetWidth)$('#menu').focus()
+}
+matchMedia('(min-width:991px)').onchange=e=>{if(e.matches)toggleMenu(false)};
+$('#menu').onclick=()=>toggleMenu(true);$('.shade').onclick=$('#closeMenu').onclick=()=>toggleMenu(false);
+$('#options').onclick=()=>{
+ openDialog('سبورتي · رياضيات الصف السادس · الزوايا','<button id="review" class="item">'+svg('grid')+'مراجعة كل الإجابات</button><button class="item" id="print">'+svg('print')+'طباعة أو حفظ الإجابات PDF</button><button id="offline" class="item">'+svg('download')+'تنزيل سبورة فارغة بدون إنترنت</button><p>تُحفظ الإجابات في هذا المتصفح على جهازك. احتفظ بنسخة مطبوعة قبل مسح بيانات المتصفح. يعتمد نطق السؤال والشرح على توفر صوت عربي في المتصفح. التمارين من إعداد سبورتي بالاستناد إلى كتاب الرياضيات للصف السادس، الكويت، الفصل الأول ٢٠٢٦–٢٠٢٧، الدرس ٢–٣، ص ٨٣–٩٠. تشمل المراجعة القياس والتنصيف من ص ٧٤ و٨١.</p>');
+ $('#review').onclick=review;
+ $('#print').onclick=()=>{modal.close();window.print()};
+ $('#offline').onclick=()=>{
+ const html=original.replace(/@font-face\{[^}]+\}/g,'');
+ const url=URL.createObjectURL(new Blob([html],{type:'text/html;charset=UTF-8'}));let a=document.createElement('a');a.href=url;a.download='Kuwait-Math6-Angles.html';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);modal.close()
+ }
+};
+$('#close').onclick=()=>modal.close();
+$('#clear').onclick=()=>{
+ openDialog('مسح إجابة السؤال؟','<p>ستُمسح إجابتك الحالية فقط، ويمكنك التراجع عن المسح.</p><button class="action danger" id="yes">مسح الإجابة</button><button id="cancel" style="width:100%;margin-top:8px">إلغاء</button>');
+ $('#yes').onclick=()=>{apply(empty());modal.close()};$('#cancel').onclick=()=>modal.close()
+};
+$('#full').hidden=!document.fullscreenEnabled;
+$('#full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{toast('تعذر فتح وضع ملء الشاشة')}};
+document.onfullscreenchange=()=>{$('#full').title=document.fullscreenElement?'الخروج من ملء الشاشة':'ملء الشاشة';$('#full').setAttribute('aria-label',$('#full').title)};
+$('#undo').onclick=()=>change(false);$('#redo').onclick=()=>change(true);
+all('[data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool,true));
+$('#prev').onclick=()=>go(current-1);
+$('#next').onclick=()=>current===qs.length-1?review():go(current+1);
+$('#reveal').onclick=()=>{if(stepNo!==-1)closeExplain();$('#feedback').hidden=true;show=!show;solution();if(show)$('#solution').scrollIntoView({block:'nearest'})};
+document.onkeydown=e=>{
+ if(e.key==='Escape'&&document.body.classList.contains('open'))toggleMenu(false);
+ if(modal.open||document.body.classList.contains('open')||e.target===typeIn)return;
+ if(e.ctrlKey||e.metaKey){if(['z','y'].includes(e.key.toLowerCase())){e.preventDefault();change(e.shiftKey||e.key.toLowerCase()==='y')}return}
+ if(e.key==='ArrowLeft')$('#next').click();if(e.key==='ArrowRight')$('#prev').click()
+};
+navBuild();go(current);
+</script></body></html>
