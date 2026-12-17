@@ -206,6 +206,59 @@ index 671065c..d6ac5d3 100644
    }
    receipt.status="completed";await writeReceipt(key,receipt);
    return publicReceipt(receipt);
+diff --git a/lib/memo-extraction.ts b/lib/memo-extraction.ts
+new file mode 100644
+index 0000000..f8b7928
+--- /dev/null
++++ b/lib/memo-extraction.ts
+@@ -0,0 +1,47 @@
++import { isMemoFieldAvailable, preparationContext, prepareMemoDraft } from "./memo-preparation";
++
++const extractionFields = ["facts", "requests", "clientName", "otherParty", "court", "partyRole", "caseType"] as const;
++export const memoExtractionBudgetMs = 65_000;
++type Extract = (context: string, pass: number, signal: AbortSignal) => Promise<Record<string, unknown>>;
++
++async function extractWithinBudget(extract: Extract, context: string, pass: number, signal: AbortSignal) {
++  signal.throwIfAborted();
++  let abort: () => void = () => {};
++  const stopped = new Promise<never>((_, reject) => {
++    abort = () => reject(signal.reason);
++    signal.addEventListener("abort", abort, { once: true });
++  });
++  try { return await Promise.race([extract(context, pass, signal), stopped]); }
++  finally { signal.removeEventListener("abort", abort); }
++}
++
++export async function prepareMemoWithExtraction(raw: Record<string, unknown>, extract: Extract, signal?: AbortSignal, options: { budgetMs?: number } = {}) {
++  signal?.throwIfAborted();
++  const deadline = AbortSignal.timeout(options.budgetMs ?? memoExtractionBudgetMs);
++  const extractionSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
++  const context = preparationContext(raw);
++  // Keep literal support fixed to the original case. A name proposed by one
++  // model pass must never become source evidence for a subsequent pass.
++  const supplemental: Record<string, unknown> = {};
++  let prepared = prepareMemoDraft(raw);
++  let attempts = 0, unavailable = false;
++  while (attempts < 3 && context.length >= 20 && extractionFields.some(key => !isMemoFieldAvailable(prepared.input[key]))) {
++    signal?.throwIfAborted();
++    if (deadline.aborted) { unavailable = true; break; }
++    let extracted: Record<string, unknown>;
++    try {
++      extracted = await extractWithinBudget(extract, context, attempts + 1, extractionSignal);
++      extractionSignal.throwIfAborted();
++    } catch (error) {
++      if (signal?.aborted || !deadline.aborted && error && typeof error === "object" && "name" in error && error.name === "AbortError") throw error;
++      unavailable = true;
++      break;
++    }
++    attempts++;
++    for (const [key, value] of Object.entries(extracted)) {
++      if (!isMemoFieldAvailable(prepared.input[key]) && isMemoFieldAvailable(value)) supplemental[key] = value;
++    }
++    prepared = prepareMemoDraft(raw, supplemental);
++  }
++  return { ...prepared, extraction: { attempts, unavailable } };
++}
 diff --git a/lib/memo-input.ts b/lib/memo-input.ts
 index 2e80425..ebf60e7 100644
 --- a/lib/memo-input.ts
@@ -362,216 +415,6 @@ index f49e327..1d2161a 100644
      source=restoreMemoTrash(file,source);
      source=restoreCorpusReaderRuntime(file,source);
      source=restoreOfficeCompletion(file,source);
-diff --git a/tests/management-memo-trash.test.mjs b/tests/management-memo-trash.test.mjs
-index 85d7265..312f01e 100644
---- a/tests/management-memo-trash.test.mjs
-+++ b/tests/management-memo-trash.test.mjs
-@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
- import {readFileSync} from 'node:fs';
- import {createHash} from 'node:crypto';
- import {restoreMemoTrash} from '../scripts/restore-memo-trash.mjs';
-+import {restoreIntakeExtraction} from '../scripts/restore-intake-extraction.mjs';
- import {emailHarness} from './fixtures/user-email-harness.mjs';
- const manager={email:'administrator@example.test',role:'administrator'};
- const seed=(h,id,status='needs_review',text='مذكرة اصطناعية محفوظة للاختبار، لا تمثل قضية أو بيانات شخص حقيقي.')=>{
-@@ -169,7 +170,7 @@ test('Gmail preserves a real accepted receipt when the reviewer marks a nondelet
- test('protected-source exceptions admit only the exact reviewed trash guards and restore each immutable baseline',()=>{
-  const manifest=JSON.parse(readFileSync(new URL('../specs/288-selected-memo-trash/protected-trash.json',import.meta.url),'utf8'));
-  for(const [file,entry] of Object.entries(manifest.files)){
--  const source=readFileSync(new URL('../'+file,import.meta.url),'utf8'),restored=restoreMemoTrash(file,source);
-+  const source=restoreIntakeExtraction(file,readFileSync(new URL('../'+file,import.meta.url),'utf8')),restored=restoreMemoTrash(file,source);
-   assert.equal(createHash('sha256').update(restored).digest('hex'),entry.baseSha256,file);
-   assert.throws(()=>restoreMemoTrash(file,source+'\n// unexpected extra edit\n'),/Unreviewed/,file);
-  }
-diff --git a/tests/memo-office-core-preserved.test.mjs b/tests/memo-office-core-preserved.test.mjs
-index 1f20dd2..9d3cba2 100644
---- a/tests/memo-office-core-preserved.test.mjs
-+++ b/tests/memo-office-core-preserved.test.mjs
-@@ -4,11 +4,12 @@ import {readFileSync} from 'node:fs';
- import {createHash} from 'node:crypto';
- import {restoreOfficeCompletion} from '../scripts/restore-office-completion.mjs';
- import {restoreMemoTrash} from '../scripts/restore-memo-trash.mjs';
-+import {restoreIntakeExtraction} from '../scripts/restore-intake-extraction.mjs';
- import {checkMemoCore} from '../scripts/check-memo-core-preserved.mjs';
- const manifest=JSON.parse(readFileSync(new URL('../specs/271-office-completion/protected-office-completion.json',import.meta.url),'utf8'));
- test('only the exact reviewed intake and office completion changes restore the existing protected engine',()=>{
-  for(const [file,entry] of Object.entries(manifest.files)){
--  const source=readFileSync(new URL('../'+file,import.meta.url),'utf8');
-+  const source=restoreIntakeExtraction(file,readFileSync(new URL('../'+file,import.meta.url),'utf8'));
-   assert.equal(createHash('sha256').update(restoreOfficeCompletion(file,restoreMemoTrash(file,source))).digest('hex'),entry.baseSha256);
-   assert.throws(()=>restoreOfficeCompletion(file,restoreMemoTrash(file,source+'\n// unreviewed mutation')),/Unreviewed (?:selected memo trash )?change/);
-  }
-diff --git a/tests/memo-preparation.test.mjs b/tests/memo-preparation.test.mjs
-index 028876d..2b17cc4 100644
---- a/tests/memo-preparation.test.mjs
-+++ b/tests/memo-preparation.test.mjs
-@@ -31,3 +31,15 @@ test('shared intake prioritizes the current case, keeps prior judgment separate,
-  assert.equal(input.clientName,'الطرف الاختباري');assert.equal(input.partyRole,'متهم');
-  assert.equal(input.judgmentNumber,'٢٤/٢٠٢٤');assert.match(input.otherParty,/غير مذكور/);
- });
-+test('automatic selections and saved gaps share one absent-field predicate without discarding bracketed facts',()=>{
-+ const {isMemoFieldAvailable}=load('memo-preparation');
-+ for(const value of ['',null,undefined,'auto','Automatic','تحديد تلقائي','غير محدد','[اسم مقدم المذكرة غير مذكور في المدخلات]'])assert.equal(isMemoFieldAvailable(value),false);
-+ for(const value of ['المحكمة الكلية','[وقائع الدعوى] نص كاف غير مذكور في عنوان آخر','اسم راجعه المستخدم'])assert.equal(isMemoFieldAvailable(value),true);
-+});
-+test('model supplied party lines retain supported names and roles but cannot introduce an absent identity',()=>{
-+ const raw={facts:'عينة اصطناعية: عميل الاختبار سلّم خصم الاختبار قرضاً ولم يسترده، ويطلب رده وفق المستند.'};
-+ const result=prepareMemoDraft(raw,{allParties:'عميل الاختبار — مدعٍ\nشخص اقترحه النموذج — مدعى عليه\nالمدعى عليه: خصم الاختبار\nالخصم: اسم آخر اخترعه النموذج'});
-+ assert.match(result.input.allParties,/عميل الاختبار — مدعٍ/);assert.match(result.input.allParties,/المدعى عليه: خصم الاختبار/);assert.doesNotMatch(result.input.allParties,/اقترحه النموذج|اخترعه النموذج/);
-+ const reviewed='طرف راجعه المستخدم — مدعٍ\nخصم راجعه المستخدم — مدعى عليه';
-+ assert.equal(prepareMemoDraft({...raw,allParties:reviewed},{allParties:'اسم اقترحه النموذج — مدع'}).input.allParties,reviewed);
-+});
-diff --git a/tests/memo-submission.test.mjs b/tests/memo-submission.test.mjs
-index 9c4066a..40b86ab 100644
---- a/tests/memo-submission.test.mjs
-+++ b/tests/memo-submission.test.mjs
-@@ -43,6 +43,18 @@ test('a final screen without an earlier prepared case still performs the require
-   assert.equal(calls,1);
- });
- 
-+test('new source evidence on the final screen invalidates preparation without erasing manual court corrections',async()=>{
-+  for(const [key,value] of Object.entries({facts:'وقائع اصطناعية جديدة بعد المراجعة',requests:'طلبات اصطناعية معدلة',caseStory:'رواية أصلية اصطناعية جديدة',documentContext:'مرفق اصطناعي جديد يتضمن الحكم',allParties:'أطراف اصطناعية إضافية',judgmentOperative:'حكم اصطناعي لاحق أول درجة'})) {
-+    const session=new MemoSubmissionSession();let calls=0;
-+    const prepared=await session.prepare({facts:'وقائع اصطناعية أصلية'},async()=>({input:{facts:'وقائع اصطناعية أصلية',requests:'طلبات اصطناعية',draftMode:'available_evidence'}}));
-+    const reviewed={...prepared,[key]:value,court:'محكمة راجعها المستخدم'};
-+    const submitted=await session.prepare(reviewed,async()=>{calls++;return{input:{...reviewed,analysisRefreshed:'1'}};},true);
-+    assert.equal(calls,1,`${key} must reprepare changed evidence, even after a previous review`);
-+    assert.equal(submitted.court,reviewed.court);
-+    assert.equal(submitted[key],value);
-+  }
-+});
-+
- test('a synchronous guard blocks duplicate clicks before React renders and can be released on every exit',()=>{
-   const session=new MemoSubmissionSession();assert.equal(session.begin(),true);assert.equal(session.begin(),false);
-   session.end();assert.equal(session.begin(),true);session.end();
-diff --git a/tests/prepare-memo-route.test.mjs b/tests/prepare-memo-route.test.mjs
-index 1b0d897..8890539 100644
---- a/tests/prepare-memo-route.test.mjs
-+++ b/tests/prepare-memo-route.test.mjs
-@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
- import {readFileSync} from "node:fs";
- import vm from "node:vm";
- import ts from "typescript";
--function load(relative,dependencies){const exports={};vm.runInNewContext(ts.transpileModule(readFileSync(new URL(relative,import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:name=>name.endsWith("/assistant-input")?load("../lib/assistant-input.ts",{}):name.endsWith("/document-classification")?load("../lib/document-classification.ts",{}):name.endsWith("/legal-drafting-routes")?load("../lib/legal-drafting-routes.ts",{}):dependencies[name],Response,Request,console:{warn:()=>{}},Object,String});return exports;}
-+function load(relative,dependencies){const exports={};vm.runInNewContext(ts.transpileModule(readFileSync(new URL(relative,import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:name=>name.endsWith("/assistant-input")?load("../lib/assistant-input.ts",{}):name.endsWith("/document-classification")?load("../lib/document-classification.ts",{}):name.endsWith("/legal-drafting-routes")?load("../lib/legal-drafting-routes.ts",{}):name.endsWith("/memo-extraction")?load("../lib/memo-extraction.ts",{"./memo-preparation":preparation}):dependencies[name],Response,Request,AbortSignal,console:{warn:()=>{}},Object,String});return exports;}
- const procedure=load("../lib/procedural-position.ts",{});
- const preparation=load("../lib/memo-preparation.ts",{"./procedural-position":procedure});
- class RequestError extends Error {constructor(message,status){super(message);this.status=status;}}
-@@ -19,3 +19,61 @@ test("attachments supplement missing names and requests while reviewed facts sur
-  const response=await endpoint(async()=>({facts:"إعادة صياغة غير مطلوبة",clientName:"طرف تجريبي",otherParty:"اسم مخترع",requests:"رفض المطالبة الاصطناعية"}))(request({facts,documentContext:"مستند اصطناعي مقدم من طرف تجريبي"}));
-  assert.equal(response.status,200);const result=await response.json();assert.equal(result.input.facts,facts);assert.equal(result.input.clientName,"طرف تجريبي");assert.match(result.input.otherParty,/غير مذكور/);assert.equal(result.input.requests,"رفض المطالبة الاصطناعية");
- });
-+const syntheticStory="عينة اصطناعية: سلم عميل الاختبار مبلغ قرض إلى خصم الاختبار ولم يسترده بعد حلول الأجل، ويريد استرداد المبلغ بحسب المستند المرفق.";
-+test("saved missing-field markers and automatic selections still trigger extraction",async()=>{
-+ let calls=0;
-+ const response=await endpoint(async()=>{calls++;return {clientName:"عميل الاختبار",otherParty:"خصم الاختبار",caseType:"مدني",partyRole:"مدع",requests:"أطلب إلزام الخصم برد القرض"};})(request({facts:syntheticStory,caseStory:syntheticStory,caseType:"auto",court:"تحديد تلقائي",clientName:"[اسم مقدم المذكرة غير مذكور في المدخلات]",otherParty:"[اسم الطرف الآخر غير مذكور في المدخلات]",partyRole:"[الصفة غير مذكور في المدخلات]",requests:"[الطلبات غير مذكور في المدخلات]"}));
-+ const result=await response.json();
-+ assert.equal(response.status,200);assert.equal(calls,1);assert.equal(result.input.clientName,"عميل الاختبار");assert.equal(result.input.otherParty,"خصم الاختبار");assert.equal(result.input.requests,"أطلب إلزام الخصم برد القرض");assert.equal(result.legalRoute.status,"ready");assert.equal(result.input.officeCompletionPending,undefined);
-+});
-+test("partial successful extraction is accumulated up to three passes without replacing reviewed fields",async()=>{
-+ let calls=0;
-+ const responses=[{legalIssues:"مسألة اصطناعية مستخرجة",clientName:"اسم بديل غير مسند"},{otherParty:"خصم الاختبار"},{requests:"أطلب إلزام الخصم برد القرض"}];
-+ const response=await endpoint(async()=>responses[calls++])(request({facts:syntheticStory,caseStory:syntheticStory,clientName:"اسم راجعه المستخدم",partyRole:"مدع",court:"المحكمة الكلية"}));
-+ const result=await response.json();
-+ assert.equal(response.status,200);assert.equal(calls,3);assert.equal(result.input.clientName,"اسم راجعه المستخدم");assert.equal(result.input.otherParty,"خصم الاختبار");assert.equal(result.input.requests,"أطلب إلزام الخصم برد القرض");assert.equal(result.input.caseType,"مدني");assert.equal(result.legalRoute.status,"ready");
-+});
-+test("extraction stops at three successful partial passes without inventing unresolved fields",async()=>{
-+ let calls=0;
-+ const response=await endpoint(async()=>{calls++;return {}; })(request({facts:syntheticStory}));
-+ const result=await response.json();assert.equal(calls,3);assert.equal(result.extraction.attempts,3);assert.equal(result.extraction.unavailable,false);assert.match(result.input.clientName,/غير مذكور/);assert.equal(response.status,200);
-+});
-+test("provider failure stops immediately while preserving already accepted partial fields",async()=>{
-+ let calls=0;
-+ const response=await endpoint(async()=>{if(++calls===2)throw Error("synthetic provider unavailable");return{otherParty:"خصم الاختبار"};})(request({facts:syntheticStory,clientName:"اسم راجعه المستخدم"}));
-+ const result=await response.json();assert.equal(calls,2);assert.equal(result.extraction.attempts,1);assert.equal(result.extraction.unavailable,true);assert.equal(result.input.otherParty,"خصم الاختبار");assert.match(result.input.requests,/غير مذكور/);
-+});
-+test("already complete data do not cause extraction, and prior office-pending flags clear",async()=>{
-+ let calls=0;
-+ const response=await endpoint(async()=>{calls++;return {}; })(request({facts:syntheticStory,clientName:"اسم راجعه المستخدم",otherParty:"خصم الاختبار",partyRole:"مدع",caseType:"مدني",court:"المحكمة الكلية",requests:"أطلب إلزام الخصم برد القرض",officeCompletionPending:"1"}));
-+ const result=await response.json();assert.equal(calls,0);assert.equal(result.legalRoute.status,"ready");assert.equal(result.input.officeCompletionPending,undefined);
-+});
-+test("model-only names from a prior pass cannot bootstrap literal identity support",async()=>{
-+ let calls=0;
-+ const response=await endpoint(async()=>{calls++;return calls===1?{allParties:"شخص اقترحه النموذج — مدعى عليه"}:{otherParty:"شخص اقترحه النموذج"};})(request({facts:syntheticStory,clientName:"اسم راجعه المستخدم"}));
-+ const result=await response.json();assert.equal(calls,3);assert.match(result.input.otherParty,/غير مذكور/);assert.doesNotMatch(result.input.allParties||"",/شخص اقترحه النموذج/);
-+});
-+test("an aborted extraction is not retried or returned as successful preparation",async()=>{
-+ let calls=0;
-+ const response=await endpoint(async()=>{calls++;throw Object.assign(Error("synthetic cancelled"),{name:"AbortError"});})(request({facts:syntheticStory}));
-+ assert.equal(calls,1);assert.notEqual(response.status,200);
-+});
-+test("a shared total extraction budget returns accepted partial data even when transport ignores abort",async()=>{
-+ const {prepareMemoWithExtraction}=load("../lib/memo-extraction.ts",{"./memo-preparation":preparation});
-+ let calls=0;
-+ const keepAlive=setTimeout(()=>{},200);
-+ try{
-+  const result=await prepareMemoWithExtraction({facts:syntheticStory,clientName:"اسم راجعه المستخدم"},async(_context,_pass,signal)=>{
-+   calls++;assert.ok(signal instanceof AbortSignal);
-+   if(calls===1)return{otherParty:"خصم الاختبار"};
-+   return new Promise(()=>{});
-+  },undefined,{budgetMs:40});
-+  assert.ok(calls>=1&&calls<=2);assert.equal(result.extraction.unavailable,true);assert.equal(result.input.otherParty,"خصم الاختبار");assert.match(result.input.requests,/غير مذكور/);
-+ }finally{clearTimeout(keepAlive);}
-+});
-+test("an actual caller abort propagates rather than returning an unavailable draft",async()=>{
-+ const {prepareMemoWithExtraction}=load("../lib/memo-extraction.ts",{"./memo-preparation":preparation});
-+ const controller=new AbortController();let calls=0;
-+ await assert.rejects(prepareMemoWithExtraction({facts:syntheticStory},async(_context,_pass,signal)=>{calls++;assert.ok(signal instanceof AbortSignal);controller.abort();return new Promise(()=>{});},controller.signal),error=>error.name==="AbortError");
-+ assert.equal(calls,1);
-+});
-diff --git a/lib/memo-extraction.ts b/lib/memo-extraction.ts
-new file mode 100644
-index 0000000..f8b7928
---- /dev/null
-+++ b/lib/memo-extraction.ts
-@@ -0,0 +1,47 @@
-+import { isMemoFieldAvailable, preparationContext, prepareMemoDraft } from "./memo-preparation";
-+
-+const extractionFields = ["facts", "requests", "clientName", "otherParty", "court", "partyRole", "caseType"] as const;
-+export const memoExtractionBudgetMs = 65_000;
-+type Extract = (context: string, pass: number, signal: AbortSignal) => Promise<Record<string, unknown>>;
-+
-+async function extractWithinBudget(extract: Extract, context: string, pass: number, signal: AbortSignal) {
-+  signal.throwIfAborted();
-+  let abort: () => void = () => {};
-+  const stopped = new Promise<never>((_, reject) => {
-+    abort = () => reject(signal.reason);
-+    signal.addEventListener("abort", abort, { once: true });
-+  });
-+  try { return await Promise.race([extract(context, pass, signal), stopped]); }
-+  finally { signal.removeEventListener("abort", abort); }
-+}
-+
-+export async function prepareMemoWithExtraction(raw: Record<string, unknown>, extract: Extract, signal?: AbortSignal, options: { budgetMs?: number } = {}) {
-+  signal?.throwIfAborted();
-+  const deadline = AbortSignal.timeout(options.budgetMs ?? memoExtractionBudgetMs);
-+  const extractionSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
-+  const context = preparationContext(raw);
-+  // Keep literal support fixed to the original case. A name proposed by one
-+  // model pass must never become source evidence for a subsequent pass.
-+  const supplemental: Record<string, unknown> = {};
-+  let prepared = prepareMemoDraft(raw);
-+  let attempts = 0, unavailable = false;
-+  while (attempts < 3 && context.length >= 20 && extractionFields.some(key => !isMemoFieldAvailable(prepared.input[key]))) {
-+    signal?.throwIfAborted();
-+    if (deadline.aborted) { unavailable = true; break; }
-+    let extracted: Record<string, unknown>;
-+    try {
-+      extracted = await extractWithinBudget(extract, context, attempts + 1, extractionSignal);
-+      extractionSignal.throwIfAborted();
-+    } catch (error) {
-+      if (signal?.aborted || !deadline.aborted && error && typeof error === "object" && "name" in error && error.name === "AbortError") throw error;
-+      unavailable = true;
-+      break;
-+    }
-+    attempts++;
-+    for (const [key, value] of Object.entries(extracted)) {
-+      if (!isMemoFieldAvailable(prepared.input[key]) && isMemoFieldAvailable(value)) supplemental[key] = value;
-+    }
-+    prepared = prepareMemoDraft(raw, supplemental);
-+  }
-+  return { ...prepared, extraction: { attempts, unavailable } };
-+}
 diff --git a/scripts/restore-intake-extraction.mjs b/scripts/restore-intake-extraction.mjs
 new file mode 100644
 index 0000000..b214c30
@@ -757,16 +600,48 @@ index 0000000..cc7f007
 +TLS منع تحديث المصدر عبر المصدر الأصلي؛ لا تجاوز للتحقق من الشهادة. العمل المستقل نسخة محلية على أساس 8cd95e9. لا ادعاء نجاح نموذج مدفوع أو نشر أو قراءة ملفات عملاء.
 diff --git a/specs/289-intake-extraction-recovery/tasks.md b/specs/289-intake-extraction-recovery/tasks.md
 new file mode 100644
-index 0000000..19738c8
+index 0000000..4081664
 --- /dev/null
 +++ b/specs/289-intake-extraction-recovery/tasks.md
-@@ -0,0 +1,6 @@
+@@ -0,0 +1,8 @@
 +# المهام
-+- [ ] T1 إثبات فشل علامات النقص ودمج الاستخراج الجزئي قبل الإصلاح (A1,A2).
-+- [ ] T2 إصلاح التحضير ووقف المحاولات على الخطأ والإلغاء والاكتمال (A1,A2,A5).
-+- [ ] T3 إثبات حفظ سياق المرفق/الرواية وعزل الطلب وإعادة التشغيل الإدارية ثم إصلاحه (A3,A4,A5).
-+- [ ] T4 تشغيل اختبارات السياق والمحكمة والتحضير والإدارة وعدم الاختلاق (A1–A5).
-+- [ ] T5 مراجعة نهائية وحفظ أدلة الفشل/النجاح والنطاق وحد النشر (A6).
++- [x] T1 إثبات فشل علامات النقص ودمج الاستخراج الجزئي قبل الإصلاح (A1,A2).
++- [x] T2 إصلاح التحضير ووقف المحاولات على الخطأ والإلغاء والاكتمال (A1,A2,A5).
++- [x] T3 إثبات حفظ سياق المرفق/الرواية وعزل الطلب وإعادة التشغيل الإدارية ثم إصلاحه (A3,A4,A5).
++- [x] T4 تشغيل اختبارات السياق والمحكمة والتحضير والإدارة وعدم الاختلاق (A1–A5).
++- [x] T5 مراجعة نهائية وحفظ أدلة الفشل/النجاح والنطاق وحد النشر (A6).
++
++التنفيذ والاختبارات محليان. النشر ليس منجزاً بسبب رفض تحقق شهادة مصدر Site؛ لم تُعدّل حالة طلب حي أو يُرسل إشعار.
+diff --git a/specs/289-intake-extraction-recovery/verification.md b/specs/289-intake-extraction-recovery/verification.md
+new file mode 100644
+index 0000000..a74c97d
+--- /dev/null
++++ b/specs/289-intake-extraction-recovery/verification.md
+@@ -0,0 +1,24 @@
++# دليل التحقق — 17 ديسمبر 2026
++
++## الانحدار قبل الإصلاح
++- الحقول ذات علامات النقص: صفر استدعاءات استخراج بدلاً من1.
++- الاستخراج الجزئي: توقف بعد1 بدلاً من3 خطوات لازمة لملء العينة الاصطناعية.
++- التوليد الإداري: سياق المرفق والرواية لا يصلان إلى المحرك، والتحقق يفشل قبل الاستخراج.
++- الشاشة الأخيرة: تعديل الوقائع يبقى على لقطة التحليل السابقة.
++- ضغط تحليل المرفق منفصلاً: سياق المستند غير محفوظ؛ أثبت الاختبار الحقيقي للدالة ذلك على8cd ثم مر بعد الرقعة.
++- استبدال المرفق كان يبقي سياقه المخفي؛ أضيف إبطال سياق واستبعاد استجابة متأخرة مع اختبار إلغاء التحديد.
++- اسم نموذج غير مسند بقي في allParties قبل الفلترة؛ لم يعد يمر بعد ربطه بالأصل الثابت.
++
++## بعد الإصلاح
++- 133 اختباراً مركزاً ناجحة في التشغيل الموحد قبل إضافة حالتي إبطال المرفق؛ الحالتان الإضافيتان نجحتا منفردتين وضمن بوابة الجودة النهائية.
++- مجموعات الجودة10/10 ناجحة، ومنها مجموعة جديدة للتحضير والسياق والإعادة الآمنة.
++- فحوص الإصدار الداخلي567/567: مصادر49، مذكرات392، وصول126؛ state=passed.
++- runId: release-b8ff05a4c26f4cbf99caf398767a3d75؛ محرك4.0.2 علىcfb9625147ba20b35f59acbbe804afcb720013d1.
++- بصمة المصدر المختبر d784e8db19d1db29ea4c6cf602d769c2dfcd8c9b5cc04609bdbe820771ce9dc8، قبل توثيق هذا الملف وعلامات إنجاز المهام؛ لا تغييرات سلوك بعده.
++- بناء Vinext للخادم/العميل نجح، وفحصا namespace المبنية2/2 نجحا.
++- بناء GitHub client نجح؛ لم تنشر حزمته منفردة.
++- TypeScript:47 تشخيصاً قائمًا، مطابقة للقاعدة بعد تجاهل تبدل أرقام الأسطر وترتيب union؛ صفر تشخيص جديد. ليس فحص tsc نظيفاً.
++- استثناء مصدر محدد ببصمات واستعادة عكسية فقط؛ بقيت بصمات خط الأساس87 وتعليمات النماذج الأصلية قابلة للتحقق، ولا تغيير لضوابط المصدر أو الدفع أو الصلاحيات.
++
++## الحدود
++لا نموذج حي أو إعادة توليد قضية حية أو دفع أو بريد. لا اختبار جهاز/ميكروفون أو OCR مستقل لملف عميل، ولا إثبات نشر. الرقعة تصلح فقد المعطيات وإعادة الاستخراج من السياق المتاح؛ لا تدعي معرفة واقعة غير موجودة أو سلامة رصيد المزود. source helper فشل علىTLS ولم يُتجاوز التحقق ولم يُكرر عبر مسار بديل. نشر الخلفية والعميل معاً والتحقق الحي باقيان.
 diff --git a/tests/management-memo-intake-recovery.test.mjs b/tests/management-memo-intake-recovery.test.mjs
 new file mode 100644
 index 0000000..2ede1a3
@@ -884,6 +759,27 @@ index 0000000..2ede1a3
 + if(result.hasDraft)assert.doesNotMatch(received.clientName,/اسم مساعد مخترع/u);
 + for(const [context] of h.analysisCalls)assert.doesNotMatch(context,/اسم مساعد مخترع/u);
 +});
+diff --git a/tests/management-memo-trash.test.mjs b/tests/management-memo-trash.test.mjs
+index 85d7265..312f01e 100644
+--- a/tests/management-memo-trash.test.mjs
++++ b/tests/management-memo-trash.test.mjs
+@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
+ import {readFileSync} from 'node:fs';
+ import {createHash} from 'node:crypto';
+ import {restoreMemoTrash} from '../scripts/restore-memo-trash.mjs';
++import {restoreIntakeExtraction} from '../scripts/restore-intake-extraction.mjs';
+ import {emailHarness} from './fixtures/user-email-harness.mjs';
+ const manager={email:'administrator@example.test',role:'administrator'};
+ const seed=(h,id,status='needs_review',text='مذكرة اصطناعية محفوظة للاختبار، لا تمثل قضية أو بيانات شخص حقيقي.')=>{
+@@ -169,7 +170,7 @@ test('Gmail preserves a real accepted receipt when the reviewer marks a nondelet
+ test('protected-source exceptions admit only the exact reviewed trash guards and restore each immutable baseline',()=>{
+  const manifest=JSON.parse(readFileSync(new URL('../specs/288-selected-memo-trash/protected-trash.json',import.meta.url),'utf8'));
+  for(const [file,entry] of Object.entries(manifest.files)){
+-  const source=readFileSync(new URL('../'+file,import.meta.url),'utf8'),restored=restoreMemoTrash(file,source);
++  const source=restoreIntakeExtraction(file,readFileSync(new URL('../'+file,import.meta.url),'utf8')),restored=restoreMemoTrash(file,source);
+   assert.equal(createHash('sha256').update(restored).digest('hex'),entry.baseSha256,file);
+   assert.throws(()=>restoreMemoTrash(file,source+'\n// unexpected extra edit\n'),/Unreviewed/,file);
+  }
 diff --git a/tests/memo-document-context.test.mjs b/tests/memo-document-context.test.mjs
 new file mode 100644
 index 0000000..a14e16b
@@ -981,4 +877,139 @@ index 0000000..6779c98
 + assert.equal(checkMemoCore().instructionsUnchanged,true);
 + assert.equal(restoreIntakeExtraction('unrelated.ts','unchanged'),'unchanged');
 +});
-
+diff --git a/tests/memo-office-core-preserved.test.mjs b/tests/memo-office-core-preserved.test.mjs
+index 1f20dd2..9d3cba2 100644
+--- a/tests/memo-office-core-preserved.test.mjs
++++ b/tests/memo-office-core-preserved.test.mjs
+@@ -4,11 +4,12 @@ import {readFileSync} from 'node:fs';
+ import {createHash} from 'node:crypto';
+ import {restoreOfficeCompletion} from '../scripts/restore-office-completion.mjs';
+ import {restoreMemoTrash} from '../scripts/restore-memo-trash.mjs';
++import {restoreIntakeExtraction} from '../scripts/restore-intake-extraction.mjs';
+ import {checkMemoCore} from '../scripts/check-memo-core-preserved.mjs';
+ const manifest=JSON.parse(readFileSync(new URL('../specs/271-office-completion/protected-office-completion.json',import.meta.url),'utf8'));
+ test('only the exact reviewed intake and office completion changes restore the existing protected engine',()=>{
+  for(const [file,entry] of Object.entries(manifest.files)){
+-  const source=readFileSync(new URL('../'+file,import.meta.url),'utf8');
++  const source=restoreIntakeExtraction(file,readFileSync(new URL('../'+file,import.meta.url),'utf8'));
+   assert.equal(createHash('sha256').update(restoreOfficeCompletion(file,restoreMemoTrash(file,source))).digest('hex'),entry.baseSha256);
+   assert.throws(()=>restoreOfficeCompletion(file,restoreMemoTrash(file,source+'\n// unreviewed mutation')),/Unreviewed (?:selected memo trash )?change/);
+  }
+diff --git a/tests/memo-preparation.test.mjs b/tests/memo-preparation.test.mjs
+index 028876d..2b17cc4 100644
+--- a/tests/memo-preparation.test.mjs
++++ b/tests/memo-preparation.test.mjs
+@@ -31,3 +31,15 @@ test('shared intake prioritizes the current case, keeps prior judgment separate,
+  assert.equal(input.clientName,'الطرف الاختباري');assert.equal(input.partyRole,'متهم');
+  assert.equal(input.judgmentNumber,'٢٤/٢٠٢٤');assert.match(input.otherParty,/غير مذكور/);
+ });
++test('automatic selections and saved gaps share one absent-field predicate without discarding bracketed facts',()=>{
++ const {isMemoFieldAvailable}=load('memo-preparation');
++ for(const value of ['',null,undefined,'auto','Automatic','تحديد تلقائي','غير محدد','[اسم مقدم المذكرة غير مذكور في المدخلات]'])assert.equal(isMemoFieldAvailable(value),false);
++ for(const value of ['المحكمة الكلية','[وقائع الدعوى] نص كاف غير مذكور في عنوان آخر','اسم راجعه المستخدم'])assert.equal(isMemoFieldAvailable(value),true);
++});
++test('model supplied party lines retain supported names and roles but cannot introduce an absent identity',()=>{
++ const raw={facts:'عينة اصطناعية: عميل الاختبار سلّم خصم الاختبار قرضاً ولم يسترده، ويطلب رده وفق المستند.'};
++ const result=prepareMemoDraft(raw,{allParties:'عميل الاختبار — مدعٍ\nشخص اقترحه النموذج — مدعى عليه\nالمدعى عليه: خصم الاختبار\nالخصم: اسم آخر اخترعه النموذج'});
++ assert.match(result.input.allParties,/عميل الاختبار — مدعٍ/);assert.match(result.input.allParties,/المدعى عليه: خصم الاختبار/);assert.doesNotMatch(result.input.allParties,/اقترحه النموذج|اخترعه النموذج/);
++ const reviewed='طرف راجعه المستخدم — مدعٍ\nخصم راجعه المستخدم — مدعى عليه';
++ assert.equal(prepareMemoDraft({...raw,allParties:reviewed},{allParties:'اسم اقترحه النموذج — مدع'}).input.allParties,reviewed);
++});
+diff --git a/tests/memo-submission.test.mjs b/tests/memo-submission.test.mjs
+index 9c4066a..40b86ab 100644
+--- a/tests/memo-submission.test.mjs
++++ b/tests/memo-submission.test.mjs
+@@ -43,6 +43,18 @@ test('a final screen without an earlier prepared case still performs the require
+   assert.equal(calls,1);
+ });
+ 
++test('new source evidence on the final screen invalidates preparation without erasing manual court corrections',async()=>{
++  for(const [key,value] of Object.entries({facts:'وقائع اصطناعية جديدة بعد المراجعة',requests:'طلبات اصطناعية معدلة',caseStory:'رواية أصلية اصطناعية جديدة',documentContext:'مرفق اصطناعي جديد يتضمن الحكم',allParties:'أطراف اصطناعية إضافية',judgmentOperative:'حكم اصطناعي لاحق أول درجة'})) {
++    const session=new MemoSubmissionSession();let calls=0;
++    const prepared=await session.prepare({facts:'وقائع اصطناعية أصلية'},async()=>({input:{facts:'وقائع اصطناعية أصلية',requests:'طلبات اصطناعية',draftMode:'available_evidence'}}));
++    const reviewed={...prepared,[key]:value,court:'محكمة راجعها المستخدم'};
++    const submitted=await session.prepare(reviewed,async()=>{calls++;return{input:{...reviewed,analysisRefreshed:'1'}};},true);
++    assert.equal(calls,1,`${key} must reprepare changed evidence, even after a previous review`);
++    assert.equal(submitted.court,reviewed.court);
++    assert.equal(submitted[key],value);
++  }
++});
++
+ test('a synchronous guard blocks duplicate clicks before React renders and can be released on every exit',()=>{
+   const session=new MemoSubmissionSession();assert.equal(session.begin(),true);assert.equal(session.begin(),false);
+   session.end();assert.equal(session.begin(),true);session.end();
+diff --git a/tests/prepare-memo-route.test.mjs b/tests/prepare-memo-route.test.mjs
+index 1b0d897..8890539 100644
+--- a/tests/prepare-memo-route.test.mjs
++++ b/tests/prepare-memo-route.test.mjs
+@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
+ import {readFileSync} from "node:fs";
+ import vm from "node:vm";
+ import ts from "typescript";
+-function load(relative,dependencies){const exports={};vm.runInNewContext(ts.transpileModule(readFileSync(new URL(relative,import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:name=>name.endsWith("/assistant-input")?load("../lib/assistant-input.ts",{}):name.endsWith("/document-classification")?load("../lib/document-classification.ts",{}):name.endsWith("/legal-drafting-routes")?load("../lib/legal-drafting-routes.ts",{}):dependencies[name],Response,Request,console:{warn:()=>{}},Object,String});return exports;}
++function load(relative,dependencies){const exports={};vm.runInNewContext(ts.transpileModule(readFileSync(new URL(relative,import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:name=>name.endsWith("/assistant-input")?load("../lib/assistant-input.ts",{}):name.endsWith("/document-classification")?load("../lib/document-classification.ts",{}):name.endsWith("/legal-drafting-routes")?load("../lib/legal-drafting-routes.ts",{}):name.endsWith("/memo-extraction")?load("../lib/memo-extraction.ts",{"./memo-preparation":preparation}):dependencies[name],Response,Request,AbortSignal,console:{warn:()=>{}},Object,String});return exports;}
+ const procedure=load("../lib/procedural-position.ts",{});
+ const preparation=load("../lib/memo-preparation.ts",{"./procedural-position":procedure});
+ class RequestError extends Error {constructor(message,status){super(message);this.status=status;}}
+@@ -19,3 +19,61 @@ test("attachments supplement missing names and requests while reviewed facts sur
+  const response=await endpoint(async()=>({facts:"إعادة صياغة غير مطلوبة",clientName:"طرف تجريبي",otherParty:"اسم مخترع",requests:"رفض المطالبة الاصطناعية"}))(request({facts,documentContext:"مستند اصطناعي مقدم من طرف تجريبي"}));
+  assert.equal(response.status,200);const result=await response.json();assert.equal(result.input.facts,facts);assert.equal(result.input.clientName,"طرف تجريبي");assert.match(result.input.otherParty,/غير مذكور/);assert.equal(result.input.requests,"رفض المطالبة الاصطناعية");
+ });
++const syntheticStory="عينة اصطناعية: سلم عميل الاختبار مبلغ قرض إلى خصم الاختبار ولم يسترده بعد حلول الأجل، ويريد استرداد المبلغ بحسب المستند المرفق.";
++test("saved missing-field markers and automatic selections still trigger extraction",async()=>{
++ let calls=0;
++ const response=await endpoint(async()=>{calls++;return {clientName:"عميل الاختبار",otherParty:"خصم الاختبار",caseType:"مدني",partyRole:"مدع",requests:"أطلب إلزام الخصم برد القرض"};})(request({facts:syntheticStory,caseStory:syntheticStory,caseType:"auto",court:"تحديد تلقائي",clientName:"[اسم مقدم المذكرة غير مذكور في المدخلات]",otherParty:"[اسم الطرف الآخر غير مذكور في المدخلات]",partyRole:"[الصفة غير مذكور في المدخلات]",requests:"[الطلبات غير مذكور في المدخلات]"}));
++ const result=await response.json();
++ assert.equal(response.status,200);assert.equal(calls,1);assert.equal(result.input.clientName,"عميل الاختبار");assert.equal(result.input.otherParty,"خصم الاختبار");assert.equal(result.input.requests,"أطلب إلزام الخصم برد القرض");assert.equal(result.legalRoute.status,"ready");assert.equal(result.input.officeCompletionPending,undefined);
++});
++test("partial successful extraction is accumulated up to three passes without replacing reviewed fields",async()=>{
++ let calls=0;
++ const responses=[{legalIssues:"مسألة اصطناعية مستخرجة",clientName:"اسم بديل غير مسند"},{otherParty:"خصم الاختبار"},{requests:"أطلب إلزام الخصم برد القرض"}];
++ const response=await endpoint(async()=>responses[calls++])(request({facts:syntheticStory,caseStory:syntheticStory,clientName:"اسم راجعه المستخدم",partyRole:"مدع",court:"المحكمة الكلية"}));
++ const result=await response.json();
++ assert.equal(response.status,200);assert.equal(calls,3);assert.equal(result.input.clientName,"اسم راجعه المستخدم");assert.equal(result.input.otherParty,"خصم الاختبار");assert.equal(result.input.requests,"أطلب إلزام الخصم برد القرض");assert.equal(result.input.caseType,"مدني");assert.equal(result.legalRoute.status,"ready");
++});
++test("extraction stops at three successful partial passes without inventing unresolved fields",async()=>{
++ let calls=0;
++ const response=await endpoint(async()=>{calls++;return {}; })(request({facts:syntheticStory}));
++ const result=await response.json();assert.equal(calls,3);assert.equal(result.extraction.attempts,3);assert.equal(result.extraction.unavailable,false);assert.match(result.input.clientName,/غير مذكور/);assert.equal(response.status,200);
++});
++test("provider failure stops immediately while preserving already accepted partial fields",async()=>{
++ let calls=0;
++ const response=await endpoint(async()=>{if(++calls===2)throw Error("synthetic provider unavailable");return{otherParty:"خصم الاختبار"};})(request({facts:syntheticStory,clientName:"اسم راجعه المستخدم"}));
++ const result=await response.json();assert.equal(calls,2);assert.equal(result.extraction.attempts,1);assert.equal(result.extraction.unavailable,true);assert.equal(result.input.otherParty,"خصم الاختبار");assert.match(result.input.requests,/غير مذكور/);
++});
++test("already complete data do not cause extraction, and prior office-pending flags clear",async()=>{
++ let calls=0;
++ const response=await endpoint(async()=>{calls++;return {}; })(request({facts:syntheticStory,clientName:"اسم راجعه المستخدم",otherParty:"خصم الاختبار",partyRole:"مدع",caseType:"مدني",court:"المحكمة الكلية",requests:"أطلب إلزام الخصم برد القرض",officeCompletionPending:"1"}));
++ const result=await response.json();assert.equal(calls,0);assert.equal(result.legalRoute.status,"ready");assert.equal(result.input.officeCompletionPending,undefined);
++});
++test("model-only names from a prior pass cannot bootstrap literal identity support",async()=>{
++ let calls=0;
++ const response=await endpoint(async()=>{calls++;return calls===1?{allParties:"شخص اقترحه النموذج — مدعى عليه"}:{otherParty:"شخص اقترحه النموذج"};})(request({facts:syntheticStory,clientName:"اسم راجعه المستخدم"}));
++ const result=await response.json();assert.equal(calls,3);assert.match(result.input.otherParty,/غير مذكور/);assert.doesNotMatch(result.input.allParties||"",/شخص اقترحه النموذج/);
++});
++test("an aborted extraction is not retried or returned as successful preparation",async()=>{
++ let calls=0;
++ const response=await endpoint(async()=>{calls++;throw Object.assign(Error("synthetic cancelled"),{name:"AbortError"});})(request({facts:syntheticStory}));
++ assert.equal(calls,1);assert.notEqual(response.status,200);
++});
++test("a shared total extraction budget returns accepted partial data even when transport ignores abort",async()=>{
++ const {prepareMemoWithExtraction}=load("../lib/memo-extraction.ts",{"./memo-preparation":preparation});
++ let calls=0;
++ const keepAlive=setTimeout(()=>{},200);
++ try{
++  const result=await prepareMemoWithExtraction({facts:syntheticStory,clientName:"اسم راجعه المستخدم"},async(_context,_pass,signal)=>{
++   calls++;assert.ok(signal instanceof AbortSignal);
++   if(calls===1)return{otherParty:"خصم الاختبار"};
++   return new Promise(()=>{});
++  },undefined,{budgetMs:40});
++  assert.ok(calls>=1&&calls<=2);assert.equal(result.extraction.unavailable,true);assert.equal(result.input.otherParty,"خصم الاختبار");assert.match(result.input.requests,/غير مذكور/);
++ }finally{clearTimeout(keepAlive);}
++});
++test("an actual caller abort propagates rather than returning an unavailable draft",async()=>{
++ const {prepareMemoWithExtraction}=load("../lib/memo-extraction.ts",{"./memo-preparation":preparation});
++ const controller=new AbortController();let calls=0;
++ await assert.rejects(prepareMemoWithExtraction({facts:syntheticStory},async(_context,_pass,signal)=>{calls++;assert.ok(signal instanceof AbortSignal);controller.abort();return new Promise(()=>{});},controller.signal),error=>error.name==="AbortError");
++ assert.equal(calls,1);
++});
