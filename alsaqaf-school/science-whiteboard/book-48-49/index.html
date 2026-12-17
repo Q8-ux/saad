@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f8f7ef">
+<title>سبورتي | علوم الصف الأول · ٤٨ و٤٩</title>
+<style>
+@font-face{font-family:Cairo;src:url(../assets/fonts/cairo-arabic-400-normal.woff2);font-weight:400;font-display:swap}
+@font-face{font-family:Cairo;src:url(../assets/fonts/cairo-arabic-700-normal.woff2);font-weight:700;font-display:swap}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{font-family:Cairo,Tahoma,Arial,sans-serif;color:#183c35;background:#f7f6ee;--g:#116551;--line:#dce2d9;--sun:#ffce56;--shadow:0 3px 0 #243e3010}
+body,h1,h2,p{margin:0}body{min-height:100dvh;background:radial-gradient(#7989751c 1px,transparent 1.3px) 0 0/20px 20px}
+button,input{font:inherit;color:inherit}button{cursor:pointer;min-height:44px;display:inline-flex;gap:8px;align-items:center;justify-content:center;font-weight:700;line-height:1.4;border:0;border-radius:12px;background:none;padding:6px 12px;transition:background-color .15s,transform .15s}button:active:not(:disabled){transform:translateY(2px)}button:disabled{opacity:.38;cursor:default}button:focus-visible,input:focus-visible,canvas:focus-visible{outline:3px solid #ed9f29;outline-offset:2px}
+@media(hover:hover){button:hover:not(:disabled){background-color:#e9f1e9}.board button:hover:not(:disabled){background-color:#ffffff26}.next:hover:not(:disabled){background-color:#ffdb70}}
+svg{width:23px;height:23px;flex:none;display:block}button svg{pointer-events:none}
+[hidden]{display:none!important}
+header{background:#fffef9;border-bottom:1px solid var(--line)}
+.head,.layout{max-width:1400px;margin:auto;padding-inline:clamp(18px,4vw,64px);display:flex;align-items:center}
+.head{height:84px;gap:15px}
+.logo{width:51px;height:54px;transform:rotate(4deg)}
+h1{font-size:29px;font-weight:700;letter-spacing:-1px;line-height:1.2;color:#124e40}
+.subject{font-size:16px;border-right:1px solid #d2dbd1;padding-inline-start:18px;font-weight:700;color:#51685e}
+.space{flex:1}
+.head button{border:1px solid var(--line);background:white;font-size:14px}
+.head .icon{width:45px;padding:0}
+.saved{font-size:13px;color:#507268;display:flex;gap:6px;align-items:center;margin-left:6px}
+.saved svg{width:19px}
+.layout{align-items:flex-start;gap:25px;padding-block:28px}
+main{flex:1;min-width:0}
+aside,.toolbar,dialog{background:#fff;border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow)}
+aside{width:clamp(255px,22vw,298px);padding:20px 16px 22px;flex:none}
+.sectionHead,.pageLabel,.navRow,.bottom,.tools,.toolbar,.top,.group,.progressLabel,.bar,.words,.dialogHead{display:flex;align-items:center}
+.sectionHead{gap:10px;padding:0 6px 16px;border-bottom:1px solid #e9ede6}
+h2{font-size:20px;line-height:1.6}
+.pageLabel{font-size:14px;font-weight:700;color:#5c7369;gap:6px;margin:17px 8px 8px}
+.pageLabel svg{width:18px}
+.navRow{width:100%;min-height:55px;padding:9px 10px;margin-top:4px;gap:11px;font-size:15px;text-align:right;border:1px solid transparent}
+.navRow.active{background:#e1f3eb;color:#095842;border-color:#aedbc9}
+.navRow .symbol{width:34px;height:34px;display:grid;place-items:center;color:#364c46;background:var(--bg);border-radius:10px;flex:none}
+.navRow .symbol svg{width:21px}
+.count{font:700 12px Cairo,Tahoma;color:#688078;direction:rtl;white-space:nowrap}
+.active .count{color:#0a634e}
+.progress{border-top:1px solid #e6ece4;margin:20px 6px 0;padding-top:17px}
+.progressLabel{font-size:14px;font-weight:700;justify-content:space-between}
+.bar{height:9px;border-radius:6px;overflow:hidden;background:#eaf0eb;margin-top:10px}
+#fill{height:100%;background:#25876b;border-radius:inherit;transition:width .2s}
+.toolbar{padding:10px 13px;margin-bottom:18px;justify-content:space-between;gap:6px;border-radius:17px}
+.group{gap:3px}
+.toolbar button{font-size:14px;min-width:42px;padding:7px 9px;border-radius:10px}
+.toolbar .tools button svg{width:27px;height:27px}
+.toolbar .tools button[aria-pressed=true]{background:#145e4d;color:white}
+.toolbar .tools{gap:4px}
+.sep{height:29px;width:1px;background:var(--line)}
+.toolbar .swatch{padding:0;min-width:36px}
+.swatch i{width:25px;height:25px;background:var(--c);border-radius:100%;border:1px solid #243d422e;box-shadow:inset 0 -2px 0 #0001}
+.swatch.selected i{outline:2px solid #175e50;outline-offset:3px}
+.toolbar .history button{padding:5px;min-width:38px}
+#clear{color:#ac4b3b}
+#width{padding:4px}#width i{display:block;border-radius:100%;background:currentColor}
+.frame{position:relative;padding:13px;border-radius:23px;background:repeating-linear-gradient(0deg,#ffffff0b 0 2px,#9b50100a 3px 5px),linear-gradient(110deg,#d9a56e,#f8ce91 28%,#dca76b 86%,#ebbc83);box-shadow:0 4px 0 #b47f49,0 11px 22px #57391621,inset 0 0 0 1px #bf8753,inset 0 2px 2px #fff9}
+.board{background:radial-gradient(ellipse at 52% 27%,#246252,#194f44 65%,#16453d);isolation:isolate;position:relative;color:#fffdf1;display:flex;flex-direction:column;align-items:stretch;min-height:clamp(472px,calc(100dvh - 360px),660px);padding:20px clamp(20px,3vw,46px) 30px;border-radius:13px;box-shadow:inset 0 3px 9px #0c2a26a0,0 1px 1px #fff9;overflow:hidden}
+.grain{width:100%;height:100%;position:absolute;inset:0;opacity:.105;pointer-events:none;z-index:-1}
+.top{justify-content:space-between;font-size:15px;font-weight:700;gap:10px;color:#fff}
+.top button{min-height:40px;background:#ffffff0c;border:1px solid #ffffff47;font-size:14px}
+.top button[aria-pressed=true]{background:#fff1bc;color:#274b40}
+.qno{display:flex;align-items:center;gap:9px}
+.qno:before{content:'';width:9px;height:9px;border-radius:50%;background:var(--sun)}
+.step{color:#c9ded7;font-size:13px;font-weight:400}
+.prompt{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;justify-content:center;flex:auto;min-height:166px;padding-block:20px 15px}
+.doodle{position:absolute;pointer-events:none;z-index:-1;opacity:.92}
+.plane{left:-2%;width:19%;height:85%;top:0}
+.plant{right:-2%;height:80%;width:16%;bottom:5%}
+#ask{font-family:"Trebuchet MS",Nunito,Arial,sans-serif;font-size:clamp(26px,2.6vw,40px);line-height:1.4;font-weight:700;text-wrap:balance;width:71%;color:#fffef4;letter-spacing:-.45px}
+#ask.long{font-size:clamp(23px,2.05vw,33px);width:71%}
+#ask u{display:inline-block;min-width:3em;border-bottom:2px dashed #ffda75;text-decoration:none;color:#ffdb78}
+#translation{margin:8px auto 0;font-size:clamp(16px,1.45vw,22px);font-weight:400;width:76%;color:#d2ede1;line-height:1.7}
+#listen{border-radius:50%;min-width:40px;min-height:40px;vertical-align:middle;padding:0;color:#fff4b8;background:#ffffff13;margin-left:10px;border:1px solid #ffffff33}
+.words{justify-content:center;flex-wrap:wrap;gap:9px;margin:2px auto 14px}
+.words button{color:#f9fffe;padding:7px 17px;border:1px solid #acd2c2;font:700 19px "Trebuchet MS",Arial}
+.words .picked{background:#ffdc7e!important;border-color:#ffdc7e;color:#173c33}
+.answerZone{position:relative;direction:ltr;border:1.6px dashed #d2f5e373;border-radius:15px;background:#0d312623;overflow:hidden;margin-bottom:12px}
+.answerZone:before,.answerZone:after{content:"";width:92%;position:absolute;left:4%;border-bottom:1px dashed #eefbf732;pointer-events:none;top:43%}
+.answerZone:after{top:75%;border-bottom:1px solid #eefbf764}
+#ink{width:100%;aspect-ratio:4.65;display:block;touch-action:none;cursor:crosshair;position:relative;z-index:1}
+#ink.erase{cursor:cell}
+#typeIn,.written,#hint{position:absolute;inset:0;border:0;background:none;display:flex;justify-content:center;align-items:center;text-align:center;width:100%;gap:8px;padding:6px 10px;font-size:17px;color:#bdd8cd;pointer-events:none}
+#typeIn,.written{font:700 clamp(22px,2.7vw,40px) "Trebuchet MS",Arial;color:#fffdf2;overflow-wrap:anywhere;white-space:pre-wrap}
+#typeIn{pointer-events:auto;z-index:2;resize:none;outline-offset:-4px;line-height:1.25;padding-top:3%}
+#typeIn::placeholder{font:400 17px Cairo,Tahoma;color:#cfdfd9}
+#solution{background:#fff4c8;color:#27493b;border-radius:12px;text-align:center;padding:10px;margin-bottom:13px;font-size:16px}
+#solution b{font:700 22px Arial}#solution small{display:block;font-size:13px}
+.chalk{position:absolute;bottom:8px;left:7%;height:24px;width:126px;pointer-events:none}
+.bottom{margin-top:24px;justify-content:space-between;gap:8px}
+.bottom button,dialog .action{font-size:16px;min-height:50px;padding:10px 23px;background:#fff;border:1px solid #d6dfd6;box-shadow:var(--shadow)}
+.bottom .next,dialog .action{background:var(--sun);border-color:#edb73a;box-shadow:0 3px 0 #dba436;min-width:125px}
+.bottom .next svg,.bottom #prev svg{width:20px}
+.bottom #reveal{color:#1c5b49}
+#reveal[aria-pressed=true]{background:#ffefba}
+#menu,#closeMenu,.shade{display:none}
+dialog{max-width:min(450px,92vw);width:420px;padding:24px;color:inherit}
+dialog::backdrop,.shade{background:#0b261f80}
+.dialogHead{justify-content:space-between}dialog p{margin-block:12px;line-height:1.8}dialog .action{width:100%}dialog .danger{color:white;background:#9a3c2a;border-color:#9a3c2a;box-shadow:none}dialog .item{display:flex;width:100%;justify-content:start;margin-top:8px;padding:10px;background:#f1f6f0}
+#toast{position:fixed;bottom:25px;left:50%;transform:translateX(-50%);border-radius:12px;color:white;background:#153c35;padding:11px 19px;text-align:center;z-index:8;width:max-content;max-width:92%}
+#printArea{display:none}
+@media(max-width:1160px){.tools span{display:none}.layout{gap:18px}.layout,.head{padding-inline:24px}.toolbar .tools button{width:46px}}
+@media(max-width:990px){
+aside{display:none}#menu,#closeMenu{display:flex}
+body.open{overflow:hidden}body.open aside{display:block;position:fixed;right:0;top:0;width:min(330px,92vw);height:100dvh;overflow-y:auto;z-index:6;border-radius:18px 0 0 18px}
+body.open .shade{display:block;position:fixed;inset:0;z-index:5}
+.head{height:75px;gap:10px}.layout{padding-block:20px}.board{min-height:clamp(485px,calc(100dvh - 320px),740px)}.tools span{display:inline}.toolbar .tools button{width:auto}.saved span{display:none}#ask{font-size:clamp(25px,4vw,34px)}
+}
+@media(max-width:760px){
+.layout,.head{padding-inline:12px}.tools span,.subject,.head .extra,#full{display:none}.head button{padding:4px 9px}.head{height:67px;gap:7px}.logo{width:40px;height:43px}h1{font-size:23px}.toolbar .history button{min-width:34px}.toolbar{padding:6px}.board{padding:14px 18px 25px}.layout{padding-block:14px}.frame{padding:9px;border-radius:18px}
+.top{font-size:14px}.top button{padding:5px 9px}.bottom button,.bottom .next{padding:8px 13px;min-width:auto;font-size:15px;gap:5px}.bottom{margin-top:18px}
+}
+@media(max-width:620px){
+.toolbar{flex-wrap:wrap;gap:2px 6px;margin-bottom:12px;padding:6px 9px 4px}.toolbar .tools{width:100%;border-bottom:1px solid #edf0e9;padding-bottom:5px}.tools span{display:inline}.tools button{flex:1}.toolbar .tools button svg{width:23px;height:23px}.sep{display:none}.group{gap:0}.toolbar .swatch{min-width:34px}.swatch i{width:22px;height:22px}.toolbar .history button{min-width:37px}.toolbar #width{min-width:36px}.board{padding:12px 12px 23px;min-height:clamp(428px,calc(100dvh - 300px),630px)}.top button{font-size:12px;gap:4px}.top button svg{width:18px}.qno{gap:5px}.step{display:none}.prompt{padding-block:67px 49px;min-height:145px}.plane{width:22%;height:60px;top:6px}.plant{height:54px;bottom:0;width:14%}#ask,#ask.long{font-size:23px;width:98%;line-height:1.45}#ask.long{font-size:20px}#translation{font-size:15px;width:88%;margin-top:5px}#listen{min-height:35px;min-width:35px;margin-left:5px}#listen svg{width:19px}
+#ink{aspect-ratio:2.25}.words{gap:6px}.words button{font-size:17px;min-height:41px;padding:6px 12px}.bottom button,.bottom .next{font-size:14px;min-height:47px;padding:6px 10px;gap:4px}.bottom svg{width:19px}.chalk{width:95px;bottom:5px}.answerZone{margin-bottom:9px}
+}
+@media(max-width:370px){.layout,.head{padding-inline:6px}.toolbar .swatch,.toolbar .history button,.toolbar #width{min-width:31px}.tools button{padding:5px!important}.bottom button,.bottom .next{padding:6px 7px;font-size:13px}.bottom{gap:3px}.saved{display:none}.head button{font-size:13px}.bottom #reveal svg{display:none}.board{padding-inline:9px}}
+@media print{body{background:white}body>*:not(#printArea){display:none!important}#printArea{display:block;color:black}#printArea article{break-inside:avoid;margin:12px 0;border-bottom:1px solid #bbb}#printArea img{max-width:100%;max-height:120px;display:block}#printArea h3{font:700 17px Arial}#printArea p{overflow-wrap:anywhere;white-space:pre-wrap}}
+.written{overflow:auto;pointer-events:none;align-items:safe center}
+@media(max-width:620px){.step{display:block;font-size:11px;max-width:38vw;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.qno{display:block;line-height:1.55}.qno:before{display:none}.board{min-height:clamp(432px,calc(100dvh - 307px),600px)}}
+@media(min-width:991px) and (max-height:790px){.layout{padding-block:16px}.board{min-height:430px}.bottom{margin-top:20px}.head{height:74px}}
+</style></head>
+<body>
+<header><div class="head">
+<svg class="logo" viewBox="0 0 56 56" aria-hidden="true"><rect x="3" y="9" width="47" height="38" rx="8" fill="#edb85f" stroke="#173e34" stroke-width="2.5"/><rect x="8" y="14" width="37" height="28" rx="4" fill="#19644f"/><path d="M15 23l2 4 4 1-4 2-2 4-1-4-4-2 4-1Z" fill="#ffdc76"/><path d="m22 37 3-10L44 5q2-2 4 0l4 4q2 2 0 4L32 35Z" fill="#ffce50" stroke="#163d35" stroke-width="2.4" stroke-linejoin="round"/><path d="m22 37 3-10 7 8Z" fill="#fff0c6" stroke="#163d35" stroke-width="2"/><path d="m40 10 8 7" stroke="#163d35" stroke-width="2"/></svg>
+<h1>سبورتي</h1><span class="subject">علوم الصف الأول</span><div class="space"></div>
+<div class="saved" role="status" id="saveStatus"></div>
+<button id="menu" data-i="grid">التمارين</button>
+<button id="full" class="icon" aria-label="ملء الشاشة" title="ملء الشاشة" data-i="expand"></button>
+<button id="options" aria-label="خيارات الحفظ والطباعة" data-i="download"><span class="extra">حفظ وطباعة</span></button>
+</div></header>
+<div class="shade"></div>
+<div class="layout">
+<aside aria-label="قائمة التمارين">
+<div class="sectionHead"><span data-i="grid"></span><h2>التمارين</h2><div class="space"></div><button id="closeMenu" aria-label="إغلاق التمارين" data-i="close"></button></div>
+<nav id="nav"></nav>
+<div class="progress"><div class="progressLabel" role="button" tabindex="0"><span>أجبت عن</span><span id="progressNum"></span></div><div class="bar"><div id="fill"></div></div></div>
+</aside>
+<main>
+<div class="toolbar" aria-label="أدوات الكتابة">
+<div class="tools">
+<button data-tool="pen" data-i="pen" aria-label="القلم" title="القلم"><span>القلم</span></button>
+<button data-tool="erase" data-i="erase" aria-label="الممحاة" title="الممحاة"><span>الممحاة</span></button>
+<button data-tool="type" data-i="type" aria-label="لوحة المفاتيح" title="لوحة المفاتيح"><span>كتابة</span></button>
+</div><div class="sep"></div>
+<div id="colors" class="group"></div><div class="sep"></div>
+<div class="history group">
+<button id="undo" aria-label="تراجع" title="تراجع" data-i="undo"></button>
+<button id="redo" aria-label="إعادة" title="إعادة" data-i="redo"></button>
+<button id="clear" aria-label="مسح إجابة السؤال" title="مسح إجابة السؤال" data-i="trash"></button>
+</div></div>
+<div class="frame">
+<section class="board">
+<svg class="grain" aria-hidden="true"><filter id="noise"><feTurbulence type="fractalNoise" baseFrequency=".62" numOctaves="3" stitchTiles="stitch"/></filter><rect width="100%" height="100%" filter="url(#noise)"/></svg>
+<div class="top"><div class="qno"><span id="number"></span><span id="step" class="step"></span></div><button id="translate" data-i="lang">الترجمة</button></div>
+<div class="prompt">
+<svg class="doodle plane" viewBox="0 0 180 155" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path d="M4 133C53 151 102 86 51 95C14 104 65 155 105 74" stroke="#d4efe2" stroke-width="2.3" stroke-dasharray="5 7"/>
+<g stroke="#fcfbdd" stroke-width="2.8" transform="rotate(-6 115 55)"><path d="M57 34 155 9 113 80 96 54 57 34Z" fill="#ffffff0d"/><path d="m96 54 59-45-70 38 1 26 15-12m-5-7L86 73"/><path d="m90 53 14-10m-14 15 9-8" stroke-width="1.6"/></g>
+<path d="M26 24q0 12-11 15 11 1 11 14 2-13 12-14-10-3-12-15ZM138 97v17m-8-9h16" stroke="#ffdb76" stroke-width="2.7"/></svg>
+<svg class="doodle plant" viewBox="0 0 155 170" aria-hidden="true" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+<g stroke="#b9e6ae"><path d="M79 102Q73 66 95 43M79 91Q72 73 51 65M84 64Q76 24 128 18Q134 61 84 64Z" fill="#caefac13"/><path d="M84 63Q98 42 114 32M75 82Q39 92 23 51Q71 43 75 82ZM45 61l25 16"/></g>
+<g stroke="#ffdc80"><path d="M40 101Q70 98 114 101l-1 13-71 1Z" fill="#ffd06413"/><path d="m48 116 7 35q20 4 44 0l8-37M37 155q41-2 81 1M64 130v3m26-3v3m-18 3q5 6 11 0"/><path d="m50 36 1-13m-9 7 17 0M123 74q0 10-9 12 9 1 9 11 2-9 10-11-9-3-10-12Z"/></g></svg>
+<div id="ask" dir="ltr" lang="en" aria-live="polite"></div>
+<p id="translation"></p>
+</div>
+<div id="words" class="words" lang="en" dir="ltr"></div>
+<div class="answerZone">
+<div id="hint" data-i="pencil">اكتب إجابتك هنا</div>
+<div class="written" id="written"></div>
+<canvas tabindex="0" id="ink" aria-label="مساحة كتابة الإجابة بالقلم أو الإصبع"></canvas>
+<textarea id="typeIn" dir="ltr" aria-label="اكتب إجابتك بالإنجليزية" placeholder="اكتب إجابتك هنا" spellcheck="false" autocomplete="off" hidden></textarea>
+</div>
+<div id="solution" hidden aria-live="polite"></div>
+<svg class="chalk" viewBox="0 0 128 24" aria-hidden="true"><rect x="0" y="8" width="54" height="13" rx="3" fill="#28332a55"/><rect x="4" y="7" width="51" height="12" rx="3" fill="#fff9e2"/><path d="M6 16h47" stroke="#d4d4c7" stroke-width="3"/><rect x="60" y="8" width="37" height="11" rx="2" fill="#ffdc77"/><path d="M62 17h34" stroke="#d2a852" stroke-width="3"/><path d="M105 18h2m7 0h6m-10-3h1" stroke="#fff8ce" stroke-width="2"/></svg>
+</section></div>
+<div class="bottom"><button id="prev" data-i="right">السابق</button><button id="reveal" data-i="bulb"><span>إظهار الإجابة</span></button><button id="next" class="next"><span>التالي</span><span data-i="left"></span></button></div>
+</main></div>
+<dialog id="modal"><div class="dialogHead"><h2 id="title"></h2><button aria-label="إغلاق" id="close" data-i="close"></button></div><div id="content"></div></dialog>
+<div id="toast" role="status" hidden></div><div id="printArea" dir="ltr"></div>
+<script>
+'use strict';
+const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)],ar=n=>String(n).replace(/\d/g,d=>'٠١٢٣٤٥٦٧٨٩'[d]);
+const original='<!doctype html>'+document.documentElement.outerHTML;
+const paths={
+ pen:'<path fill="#ffd26b" stroke="#233f39" d="m3 21 1-6L17 2q1-1 2 0l3 3q1 1 0 2L9 20Z"/><path stroke="#233f39" fill="#fff2ca" d="m4 15 5 5-6 1Z M15 4l5 5M7 16 16 7"/>',
+ erase:'<path stroke="#254239" fill="#ffaba2" d="m3 13 10-10q1-1 2 0l7 7q1 1 0 2L13 21H9l-6-6q-1-1 0-2Z"/><path stroke="#254239" fill="#fff1da" d="m3 13 4-4 10 9-3 3H9l-6-6q-1-1 0-2Z M13 21h9"/>',
+ bulb:'<path fill="#ffdb73" d="M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9Z"/><path d="M9 20h6m-5 3h4m-2-6v-6l-2-2m2 2 2-2"/>',
+ grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+ close:'M5 5l14 14M5 19 19 5',left:'M15 5l-7 7 7 7',right:'M9 5l7 7-7 7',
+ type:'M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2ZM6 9h.3M10 9h.3M14 9h.3M18 9h.3M6 12h.3M10 12h.3M14 12h.3M18 12h.3M8 15h8',
+ lang:'M2 5h12M8 2v3m4 0Q10 14 3 17M5 9q2 4 6 6m1 6 5-13 5 13m-8-4h6',
+ undo:'M9 5l-6 6 6 6m-6-6h12q6 0 6 7',redo:'M15 5l6 6-6 6m6-6H9q-6 0-6 7',
+ trash:'M3 6h18M9 6V3h6v3M5 6l1 14q0 1 2 1h8q2 0 2-1l1-14m-9 4v7m4-7v7',
+ cloud:'M6 18a5 5 0 1 1 0-10 7 7 0 0 1 13 2 4 4 0 0 1 0 8ZM9 13l2 2 4-4',
+ expand:'M3 9V3h6M3 15v6h6m6-18h6v6m-6 12h6v-6',download:'M12 3v12m-5-5 5 5 5-5M4 15v6h16v-6',
+ book:'M12 6C8 3 5 4 2 4v15q6-2 10 1 5-3 10-1V4q-5-1-10 2v14',
+ talk:'M4 4h16q2 0 2 2v10q0 2-2 2H9l-5 4v-4q-2 0-2-2V6q0-2 2-2ZM7 9h10m-10 4h6',
+ pencil:'m3 21 1-6L17 2q1-1 2 0l3 3q1 1 0 2L9 20ZM4 15l5 5m6-16 5 5',
+ heart:'M12 21 3 12C-2 5 7-1 12 6c5-7 14-1 9 6Z',
+ body:'M15 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM3 9l9 2 9-2m-9 2v4l-5 7m5-7 5 7',
+ eye:'M2 12Q12-4 22 12 12 28 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
+ sound:'M3 9h4l5-5v16l-5-5H3ZM16 8q4 4 0 8m3-11q7 7 0 14',
+ print:'M6 8V3h12v5M6 17H3V9h18v8h-3M6 14h12v8H6Z'
+};
+function svg(k){let d=paths[k];return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+(d.startsWith('<')?d:'<path d="'+d+'"/>')+'</svg>'}
+all('[data-i]').forEach(e=>e.insertAdjacentHTML('afterbegin',svg(e.dataset.i)));
+const sections=[
+['أجب عن الأسئلة','talk','#ffedb6',[
+['Write any two movements.','اكتب حركتين يستطيع جسمك القيام بهما.','Run, walk','الجري والمشي'],
+['Where do we get food from?','من أين نحصل على الغذاء؟','Plants and animals','النباتات والحيوانات'],
+['What does a plant need to grow well?','ماذا يحتاج النبات لينمو جيدًا؟','Sunlight, soil, air and water','ضوء الشمس والتربة والهواء والماء']
+]],
+['أكمل الفراغات','pencil','#dceaff',[
+['All living things can __.','جميع الكائنات الحية تستطيع أن __.','grow','تنمو'],
+['All living things need __ to breathe.','تحتاج جميع الكائنات الحية إلى __ للتنفس.','air','الهواء'],
+['Food gives us __.','يمنحنا الغذاء __.','energy','الطاقة'],
+['Food helps us to __.','يساعدنا الغذاء على أن __.','grow','ننمو'],
+['Flowers grow from __.','تنمو الأزهار من __.','buds','البراعم'],
+['Fruits grow from __.','تنمو الثمار من __.','flowers','الأزهار'],
+['A plant that grows along the ground is called a __.','يسمى النبات الذي ينمو ممتدًا على سطح الأرض نباتًا __.','creeper','زاحفًا'],
+['A plant that climbs up a wall or other objects is called a __.','يسمى النبات الذي يتسلق الجدران أو الأجسام الأخرى نباتًا __.','climber','متسلقًا']
+]],
+['أشيائي المفضلة','heart','#ffe1d8',[
+['A food you like to taste','اكتب اسم طعام تحب تذوقه.','egg','بيضة'],
+['Something you like to touch','اكتب اسم شيء تحب لمسه.','ball','كرة'],
+['Something you like to smell','اكتب اسم شيء تحب شم رائحته.','rose','وردة'],
+['A sound you like to hear','اكتب اسم شيء تحب سماع صوته.','bell','جرس'],
+['Something you like to see','اكتب اسم شيء تحب رؤيته.','book','كتاب']
+]],
+['أجزاء الجسم','body','#d7f0e4',[
+['We use our __ to eat and speak.','نستخدم __ للأكل والكلام.','mouth','الفم'],
+['We use our __ to hold things.','نستخدم __ للإمساك بالأشياء.','hands','اليدين'],
+['We use our __ to run, walk and move.','نستخدم __ للجري والمشي والحركة.','feet','القدمين']
+],['feet','mouth','hands']],
+['اختر الوصف','talk','#ebe2ff',[
+['A person who cannot see.','شخص لا يستطيع الإبصار.','blind','كفيف'],
+['A person who cannot speak.','شخص لا يستطيع الكلام.','dumb','شخص غير ناطق'],
+['A person who cannot hear.','شخص لا يستطيع السمع.','deaf','أصم']
+],['deaf','blind','dumb']],
+['الحواس الخمس','eye','#ffedbd',[
+['I can __ stars.','أستطيع أن __ النجوم.','see','أرى'],
+['I can __ the teacher speaking.','أستطيع أن __ المعلم يتحدث.','hear','أسمع'],
+['I __ hot in sunlight.','أنا __ بالحر في ضوء الشمس.','feel','أشعر'],
+['I can __ ice cream.','أستطيع أن __ المثلجات.','taste','أتذوق'],
+['I can __ the flowers.','أستطيع أن __ الأزهار.','smell','أشمّ']
+],['hear','taste','see','feel','smell']]
+];
+const qs=sections.flatMap((v,s)=>v[3].map(([en,arabic,answer,meaning],n)=>({s,n,en,arabic,answer,meaning,page:s<3?48:49,words:v[4]})));
+const key='sabourati:science:48-49:v1:'+ (location.protocol==='file:'?location.pathname+':':''),empty=()=>({text:'',lines:[]}),historyStack=qs.map(()=>[[],[]]);
+function read(k,d){try{return JSON.parse(localStorage.getItem(key+k))??d}catch{return d}}
+let current=read('current',0),showArabic=read('ar',true),tool='pen',color=0,size=1,show=false,stroke=null,toastTimer;
+if(!Number.isInteger(current)||!qs[current])current=0;
+let work=qs.map((_,i)=>{const w=read(i,null);return w&&Array.isArray(w.lines)&&typeof w.text==='string'?w:empty()});
+const canvas=$('#ink'),ctx=canvas.getContext('2d'),typeIn=$('#typeIn'),modal=$('#modal');
+const colors=['#fffef1','#ffda67','#81d8ff','#ff948f'],widths=[2,3.6,6.5];
+const has=w=>!!(w.text.trim()||w.lines.some(l=>!l.erase)),answered=()=>work.filter(has).length;
+function toast(msg){$('#toast').textContent=msg;$('#toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').hidden=true,3000)}
+let failed=false;
+function save(k,v){
+ try{localStorage.setItem(key+k,JSON.stringify(v))}
+ catch{if(!failed)toast('تعذر الحفظ على الجهاز. اطبع إجاباتك قبل الإغلاق.');failed=true}
+ $('#saveStatus').innerHTML=failed?'الحفظ متوقف':svg('cloud')+'<span>محفوظ تلقائيًا</span>';
+}
+function progress(){
+ const n=answered();$('#progressNum').textContent=ar(n)+' من '+ar(qs.length);$('#fill').style.width=100*n/qs.length+'%';
+ all('.navRow').forEach((b,s)=>{
+ let list=qs.map((q,i)=>q.s===s&&has(work[i])).filter(Boolean).length;
+ b.querySelector('.count').textContent=ar(list)+' من '+ar(sections[s][3].length);
+ b.classList.toggle('active',qs[current].s===s);b.setAttribute('aria-current',qs[current].s===s?'true':'false');
+ });
+}
+function navBuild(){
+ $('#progressNum').parentNode.style.cursor='pointer';
+ $('#progressNum').parentNode.title='مراجعة الإجابات';
+ $('#progressNum').parentNode.onclick=review;$('#progressNum').parentNode.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();review()}};
+ sections.forEach(([name,icon,bg],s)=>{
+ if(s===0||s===3)$('#nav').insertAdjacentHTML('beforeend','<div class="pageLabel">'+svg('book')+'الصفحة '+ar(s===0?48:49)+'</div>');
+ const b=document.createElement('button');b.className='navRow';b.innerHTML='<span class="symbol" style="--bg:'+bg+'">'+svg(icon)+'</span>'+name+'<span class="space"></span><span class="count"></span>';
+ b.onclick=()=>{toggleMenu(false);go(qs.findIndex(q=>q.s===s))};$('#nav').append(b)
+ });
+ colors.forEach((c,i)=>{const b=document.createElement('button');b.className='swatch';b.innerHTML='<i style="--c:'+c+'"></i>';b.title=['أبيض','أصفر','أزرق','وردي'][i];b.setAttribute('aria-label',b.title);b.onclick=()=>{color=i;setTool('pen')};$('#colors').append(b)});
+ $('#colors').insertAdjacentHTML('beforeend','<button id="width" aria-label="سماكة القلم"><i></i></button>');
+ $('#width').onclick=()=>{size=(size+1)%3;setTool('pen');toast('سماكة القلم · '+['رفيع','متوسط','عريض'][size])}
+}
+function setTool(t,focus=false){
+ finish();tool=t;
+ all('[data-tool]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tool===t));
+ all('.swatch').forEach((b,i)=>{b.classList.toggle('selected',color===i);b.setAttribute('aria-pressed',color===i)});
+ $('#width i').style.width=$('#width i').style.height=[5,9,15][size]+'px';
+ $('#width').title='سماكة القلم · '+['رفيع','متوسط','عريض'][size];
+ typeIn.hidden=t!=='type';canvas.classList.toggle('erase',t==='erase');sync();
+ if(t==='type'&&focus)typeIn.focus()
+}
+function sync(){
+ const w=work[current],h=historyStack[current];
+ $('#undo').disabled=!h[0].length;$('#redo').disabled=!h[1].length;$('#clear').disabled=!has(w);
+ $('#hint').hidden=has(w)||tool==='type'||!!stroke;
+ $('#written').hidden=tool==='type';$('#written').textContent=w.text;$('#written').style.fontSize=w.text.length>55?'17px':'';
+ if(typeIn.value!==w.text)typeIn.value=w.text;
+ all('.words button').forEach(b=>{let picked=b.textContent===w.text;b.classList.toggle('picked',picked);b.setAttribute('aria-pressed',picked)});
+ progress();
+}
+function checkpoint(){
+ let [back,forward]=historyStack[current];back.push(work[current]);if(back.length>90)back.shift();forward.length=0
+}
+function apply(w,record=true){if(record)checkpoint();work[current]=w;save(current,w);sync();draw();if(show)solution()}
+function change(redo){finish();let h=historyStack[current],from=h[+redo];if(!from.length)return;h[1-Number(redo)].push(work[current]);apply(from.pop(),false)}
+function paint(c,l,w,h,print=false){
+ c.save();c.globalCompositeOperation=l.erase?'destination-out':'source-over';c.lineJoin=c.lineCap='round';
+ c.lineWidth=l.width*Math.min(w,h*4.65);c.strokeStyle=print?'#143b36':l.color;
+ const p=l.pts;c.beginPath();c.moveTo(p[0]*w,p[1]*h);if(p.length===2)c.lineTo(p[0]*w+.1,p[1]*h);
+ for(let i=2;i<p.length;i+=2)c.lineTo(p[i]*w,p[i+1]*h);c.stroke();c.restore()
+}
+function draw(){
+ const w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);
+ work[current].lines.forEach(l=>paint(ctx,l,w,h));if(stroke)paint(ctx,stroke,w,h)
+}
+function resize(){
+ const d=Math.min(3,window.devicePixelRatio||1.5);canvas.width=Math.round(canvas.clientWidth*d);canvas.height=Math.round(canvas.clientHeight*d);draw()
+}
+function addPoint(e){
+ const r=canvas.getBoundingClientRect();stroke.pts.push(Math.round(10000*(e.clientX-r.left)/r.width)/10000,Math.round(10000*(e.clientY-r.top)/r.height)/10000);
+}
+function finish(e){
+ if(!stroke||(e&&e.pointerId!==stroke.id))return;
+ const l=stroke;stroke=null;
+ const w=work[current];let lines=w.lines.concat(l);
+ if(l.erase){
+ const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+ let ink=false;for(let i=3;i<pixels.length;i+=4)if(pixels[i]>10){ink=true;break}
+ if(!ink)lines=[];
+ }
+ apply({...w,lines})
+}
+canvas.onpointerdown=e=>{
+ if(stroke||tool==='type'||(e.button!==0&&e.button!==5))return;
+ e.preventDefault();let erase=tool==='erase'||e.button===5;
+ if(erase&&!work[current].lines.length){if(work[current].text)toast('استخدم زر المسح لحذف الإجابة المكتوبة');return}
+ canvas.setPointerCapture(e.pointerId);
+ stroke={id:e.pointerId,erase,color:colors[color],width:(erase?32:widths[size])/Math.min(canvas.clientWidth,canvas.clientHeight*4.65),pts:[]};
+ addPoint(e);$('#hint').hidden=true;draw()
+};
+canvas.onpointermove=e=>{if(stroke&&e.pointerId===stroke.id){const samples=e.getCoalescedEvents?.();(samples?.length?samples:[e]).forEach(addPoint);draw()}};
+canvas.onpointerup=e=>{if(stroke&&e.pointerId===stroke.id){addPoint(e);draw();finish(e)}};
+canvas.onpointercancel=canvas.onlostpointercapture=finish;
+window.addEventListener('pagehide',()=>finish());
+new ResizeObserver(resize).observe(canvas);
+typeIn.oninput=()=>apply({...work[current],text:typeIn.value});
+function solution(){
+ const q=qs[current],s=$('#solution');s.hidden=!show;
+ $('#reveal span').textContent=show?'إخفاء الإجابة':'إظهار الإجابة';$('#reveal').setAttribute('aria-pressed',show);
+ if(!show){s.replaceChildren();return}
+ let label=q.s===2||current===0?'مثال مقبول':'إجابة الكتاب';
+ s.innerHTML=label+' · <b dir="ltr" lang="en">'+q.answer+'</b>'+(showArabic?' · '+q.meaning:'')+
+ (q.answer==='dumb'?'<small>هذه كلمة قديمة وردت في الكتاب وقد تكون جارحة. نستخدم اليوم <bdi>non-speaking</bdi> لوصف شخص غير ناطق.</small>':'');
+ if(q.words&&work[current].text.trim()&&!work[current].lines.length){
+ let t=work[current].text.trim().toLowerCase(),match=t===q.answer||q.answer==='dumb'&&['non-speaking','nonspeaking'].includes(t);
+ s.insertAdjacentHTML('afterbegin',match?'أحسنت! <br>':'راجع اختيارك وحاول مرة أخرى.<br>')
+ }
+}
+function translate(){
+ $('#translation').hidden=!showArabic;
+ $('#translate').setAttribute('aria-pressed',showArabic);
+ $('#translate').title=showArabic?'إخفاء الترجمة':'عرض الترجمة';
+ solution();
+}
+function go(i){
+ finish();if(i<0||i>=qs.length)return;
+ if(window.speechSynthesis)window.speechSynthesis.cancel();
+ current=i;save('current',i);show=false;
+ const q=qs[i];$('#number').title=sections[q.s][0];$('#number').textContent='السؤال '+ar(q.n+1)+' من '+ar(sections[q.s][3].length);
+ $('#step').textContent=sections[q.s][0]+'  ·  ص '+ar(q.page);
+ $('#ask').innerHTML=q.en.replace('__','<u>&nbsp;</u>');$('#ask').classList.toggle('long',q.en.length>51);
+ if('speechSynthesis' in window&&'SpeechSynthesisUtterance' in window){
+ $('#ask').insertAdjacentHTML('beforeend','<button id="listen" aria-label="استمع للسؤال" title="استمع للسؤال">'+svg('sound')+'</button>');
+ $('#listen').onclick=()=>{speechSynthesis.cancel();const a=new SpeechSynthesisUtterance(q.en.replace('__',' blank '));a.lang='en-US';a.rate=.8;a.onerror=e=>{if(!['canceled','interrupted'].includes(e.error))toast('الصوت الإنجليزي غير متاح على هذا الجهاز')};speechSynthesis.speak(a)}
+ }
+ $('#translation').textContent=q.arabic.replace('__','ـــــــ');
+ $('#words').replaceChildren();$('#words').hidden=!q.words;
+ (q.words||[]).forEach(word=>{let b=document.createElement('button');b.textContent=word;b.onclick=()=>{finish();apply({...work[current],text:work[current].text===word?'':word});if(show)solution()};$('#words').append(b)});
+ $('#prev').disabled=i===0;$('#next span').textContent=i===qs.length-1?'المراجعة':'التالي';
+ translate();setTool(tool==='erase'?'pen':tool);resize();
+ if(window.scrollY>15)window.scrollTo(0,0)
+}
+function openDialog(title,html){$('#title').textContent=title;$('#content').innerHTML=html;if(!modal.open)modal.showModal()}
+function review(){
+ let n=answered(),next=work.findIndex(w=>!has(w));
+ openDialog('مراجعة الإجابات','<p>أجبت عن '+ar(n)+' من '+ar(qs.length)+' سؤالًا. اضغط على أي رقم لمراجعة إجابتك. اللون الأخضر يعني أنك أجبت عن السؤال.</p>'+
+ sections.map(([name,,,rows],s)=>'<b>'+name+'</b><div style="margin:4px 0 10px;display:flex;flex-wrap:wrap;gap:5px">'+rows.map((_,j)=>{let i=qs.findIndex(q=>q.s===s&&q.n===j);return '<button data-go="'+i+'" style="width:44px;background:'+(has(work[i])?'#d2efe0':'#f3f2e9')+'">'+ar(j+1)+'</button>'}).join('')+'</div>').join('')+'<button class="action" data-go="'+(next<0?0:next)+'">'+(next<0?'العودة للسؤال الأول':'متابعة الأسئلة المتبقية')+'</button>');
+ all('[data-go]').forEach(b=>b.onclick=()=>{modal.close();go(+b.dataset.go)})
+}
+function printWork(){
+ const area=$('#printArea');area.innerHTML='<h2>Science · 48 &amp; 49</h2>';
+ qs.forEach((q,i)=>{
+ const w=work[i],a=document.createElement('article');a.innerHTML='<h3>'+(i+1)+'. '+q.en.replace('__','________')+'</h3>'+(showArabic?'<div dir="rtl">'+q.arabic+'</div>':'')+'<p></p>';
+ a.querySelector('p').textContent=w.text||' ';
+ if(w.lines.length){
+ const paper=document.createElement('canvas');paper.width=1300;paper.height=340;
+ let c=paper.getContext('2d');w.lines.forEach(l=>paint(c,l,paper.width,paper.height,true));
+ const img=new Image();img.src=paper.toDataURL();a.append(img)
+ }
+ area.append(a)
+ });
+}
+window.onbeforeprint=printWork;window.onafterprint=()=>$('#printArea').replaceChildren();
+function toggleMenu(open){
+ document.body.classList.toggle('open',open);$('#menu').setAttribute('aria-expanded',open);
+ $('main').inert=$('header').inert=open;if(open)$('#closeMenu').focus();else if($('#menu').offsetWidth)$('#menu').focus()
+}
+matchMedia('(min-width:991px)').onchange=e=>{if(e.matches)toggleMenu(false)};
+$('#menu').onclick=()=>toggleMenu(true);$('.shade').onclick=$('#closeMenu').onclick=()=>toggleMenu(false);
+$('#options').onclick=()=>{
+ openDialog('سبورتي · علوم الصف الأول','<button id="review" class="item">'+svg('grid')+'مراجعة كل الإجابات</button><button class="item" id="print">'+svg('print')+'طباعة أو حفظ الإجابات PDF</button><button id="offline" class="item">'+svg('download')+'تنزيل سبورة فارغة بدون إنترنت</button><p>تُحفظ الإجابات في هذا المتصفح على جهازك. احتفظ بنسخة مطبوعة قبل مسح بيانات المتصفح. يعتمد نطق السؤال على الأصوات المتاحة في الجهاز.</p>');
+ $('#review').onclick=review;
+ $('#print').onclick=()=>{modal.close();window.print()};
+ $('#offline').onclick=()=>{
+ const html=original.replace(/@font-face\{[^}]+\}/g,'');
+ const url=URL.createObjectURL(new Blob([html],{type:'text/html;charset=UTF-8'}));let a=document.createElement('a');a.href=url;a.download='Science-48-49.html';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);modal.close()
+ }
+};
+$('#close').onclick=()=>modal.close();
+$('#clear').onclick=()=>{
+ openDialog('مسح إجابة السؤال؟','<p>ستُمسح إجابتك الحالية فقط، ويمكنك التراجع عن المسح.</p><button class="action danger" id="yes">مسح الإجابة</button><button id="cancel" style="width:100%;margin-top:8px">إلغاء</button>');
+ $('#yes').onclick=()=>{apply(empty());modal.close()};$('#cancel').onclick=()=>modal.close()
+};
+$('#full').hidden=!document.fullscreenEnabled;
+$('#full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{toast('تعذر فتح وضع ملء الشاشة')}};
+document.onfullscreenchange=()=>{$('#full').title=document.fullscreenElement?'الخروج من ملء الشاشة':'ملء الشاشة';$('#full').setAttribute('aria-label',$('#full').title)};
+$('#undo').onclick=()=>change(false);$('#redo').onclick=()=>change(true);
+all('[data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool,true));
+$('#translate').onclick=()=>{showArabic=!showArabic;save('ar',showArabic);translate()};
+$('#prev').onclick=()=>go(current-1);
+$('#next').onclick=()=>current===qs.length-1?review():go(current+1);
+$('#reveal').onclick=()=>{show=!show;solution();if(show)$('#solution').scrollIntoView({block:'nearest'})};
+document.onkeydown=e=>{
+ if(e.key==='Escape'&&document.body.classList.contains('open'))toggleMenu(false);
+ if(modal.open||document.body.classList.contains('open')||e.target===typeIn)return;
+ if(e.ctrlKey||e.metaKey){if(['z','y'].includes(e.key.toLowerCase())){e.preventDefault();change(e.shiftKey||e.key.toLowerCase()==='y')}return}
+ if(e.key==='ArrowLeft')$('#next').click();if(e.key==='ArrowRight')$('#prev').click()
+};
+navBuild();go(current);
+</script></body></html>
