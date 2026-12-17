@@ -377,10 +377,15 @@ index 3ffdd79..c1232cf 100644
    const contextReview=reviewMemoCaseContext(input);
    for (const key of contextReview.conflictingFields) needs.push({key,question:"تحقق من ارتباط هذا الحقل بالقضية الحالية قبل استخدامه في التوليد."});
 diff --git a/lib/memo-preparation.ts b/lib/memo-preparation.ts
-index 88986e4..e5a697f 100644
+index 88986e4..4f0bc97 100644
 --- a/lib/memo-preparation.ts
 +++ b/lib/memo-preparation.ts
-@@ -5,7 +5,27 @@ import { requestedDocumentType } from "./document-classification";
+@@ -1,11 +1,31 @@
+-import { currentIntakeForum, intakeCourtDisagrees, inferProceduralPosition, memoProcedureContext, memoPartyRole, inspectMatterType, matterTypeDisagrees, criminalGradeDisagrees, refineMatterType, statedIntakeFields } from "./procedural-position";
++import { currentIntakeForum, intakeCourtDisagrees, inferProceduralPosition, memoProcedureContext, memoPartyRole, inspectMatterType, matterTypeDisagrees, criminalGradeDisagrees, refineMatterType, statedIntakeFields, hasPriorCaseJudgment } from "./procedural-position";
+ import { resolveLegalDraftingRoute, legalRouteSummary } from "./legal-drafting-routes";
+ import { requestedDocumentType } from "./document-classification";
+ 
  export const availableEvidenceMode = "available_evidence";
  const required = { caseType: "نوع القضية", court: "المحكمة", clientName: "اسم مقدم المذكرة", otherParty: "اسم الطرف الآخر", partyRole: "الصفة", requests: "الطلبات" };
  const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
@@ -422,7 +427,7 @@ index 88986e4..e5a697f 100644
    const forum=currentIntakeForum(context);
    for (const [key,value] of Object.entries(stated)) if (key!=="court"&&key!=="courtCircuit"&&!present(input[key])) input[key]=value;
    const forumConflict = forum.conflict || intakeCourtDisagrees(!carriedDefault && present(raw.court) ? raw.court : "", forum.court);
-@@ -30,7 +51,8 @@ export function prepareMemoDraft(raw: Record<string, unknown>, extracted: Record
+@@ -30,16 +51,17 @@ export function prepareMemoDraft(raw: Record<string, unknown>, extracted: Record
      if (present(input[key]) || !text(value) || ["documentKind","court","courtCircuit"].includes(key) || key==="caseType"&&inferred.conflict) continue;
      // Reject a model-supplied identity/date that has no literal support.
      if (identity.has(key) && !context.normalize("NFKC").includes(text(value).normalize("NFKC"))) continue;
@@ -432,6 +437,17 @@ index 88986e4..e5a697f 100644
    }
    const position = inferProceduralPosition(memoProcedureContext(input), text(input.clientName), text(input.otherParty),true);
    if (!position.conflict && !position.needsActor) input.partyRole=memoPartyRole(present(input.partyRole)?text(input.partyRole):"",position);
+   if (!forumConflict && !position.conflict && !present(input.court) && position.court) input.court=position.court;
+   if (!forumConflict && !position.conflict && !present(input.courtCircuit) && position.courtCircuit) input.courtCircuit=position.courtCircuit;
+   const currentRequest=text(input.requests).normalize("NFKC").replace(/[أإآ]/g,"ا");
+-  const previousJudgment=[raw.judgmentNumber,raw.judgmentDate,raw.judgmentOperative,raw.judgmentCourt].some(present)||/(?:صدر|صدور)[^\n.]{0,35}حكم|حكم\s+سابق/u.test(context);
++  const previousJudgment=[raw.judgmentNumber,raw.judgmentDate,raw.judgmentOperative,raw.judgmentCourt].some(present)||hasPriorCaseJudgment(context);
+   const newClaim=input.documentKind==="claim"||(!text(input.documentKind)||input.documentKind==="auto")&&text(input.partyRole).startsWith("مدع")&&!/عليه|عليها/u.test(text(input.partyRole))&&/ندب\s+خبير/u.test(text(raw.caseType));
+-  const ordinarySubject=/^(?:مدني|تجاري|عقاري|إداري)$/u.test(text(input.caseType));
++  const ordinarySubject=/^(?:مدني|تجاري|عقاري|إداري)$/u.test(text(input.caseType))||!inferred.conflict&&!matterTypeDisagrees(text(input.caseType),inferred.caseType)&&/^(?:مدني|تجاري|عقاري|إداري)$/u.test(inferred.caseType);
+   const expertClaim=newClaim&&/(?:ندب|تعيين)\s+خبير/u.test(currentRequest)&&/خطا\s+(?:ال)?طبي|مسؤولي[^\n.]{0,10}طبي/u.test(currentRequest);
+   // Provisional drafting default, not an adjudication of jurisdiction. Never
+   // replace a specific forum or route a prior judgment back to first instance.
 @@ -59,7 +81,7 @@ export function prepareMemoDraft(raw: Record<string, unknown>, extracted: Record
    const rawRoute=resolveLegalDraftingRoute(Object.fromEntries(Object.entries(input).map(([key,value])=>[key,text(value)])));
    const legalRoute=forumConflict
@@ -478,36 +494,130 @@ index 8e1eab0..3a82d05 100644
      return prepared.input;
    }
  }
+diff --git a/lib/procedural-position.ts b/lib/procedural-position.ts
+index dde1d00..bc7d08e 100644
+--- a/lib/procedural-position.ts
++++ b/lib/procedural-position.ts
+@@ -36,10 +36,21 @@ const matterLabels: Array<[string,RegExp]> = [
+   ["عقاري",/عقاري(?:ه)?|جائيداد|real estate/], ["تنفيذ",/^(?:تنفيذ|منازعه التنفيذ)|enforcement/],
+ ];
+ const matterFamily=(value:string)=>matterLabels.find(([,pattern])=>pattern.test(normalize(value)))?.[0]||(/جنح|جناي/.test(normalize(value))?"جزائي":value);
+-export const matterTypeDisagrees=(stated:string,inferred:string)=>Boolean(stated&&inferred&&!/^(?:دعوي\s+)?(?:ندب|تعيين)\s+خبير(?:\s+طبي)?$/u.test(normalize(stated).trim())&&matterFamily(stated)!==matterFamily(inferred));
+ const chargeGrade=(value:string)=>/جنح|misdemeanou?r/u.test(normalize(value))?"جنحة":/جنايه|جنايات|felon/u.test(normalize(value))?"جناية":"";
++// A descriptive subject is not a second category. Resolve its own wording,
++// without overwriting an explicitly recognized (possibly conflicting) family.
++function normalizedMatterType(value:string):string {
++  if(!value||intakeCaseTypes.some(label=>normalize(label)===normalize(value)))return value;
++  const family=matterFamily(value);
++  // Recognized rich labels can carry a sector or a real second subject.
++  // Keep them for route validation rather than reducing them to the first hit.
++  if(family!==value)return value;
++  const own=inspectMatterType(value);
++  return !own.conflict&&own.caseType?own.caseType:value;
++}
++export const matterTypeDisagrees=(stated:string,inferred:string)=>Boolean(stated&&inferred&&!/^(?:دعوي\s+)?(?:ندب|تعيين)\s+خبير(?:\s+طبي)?$/u.test(normalize(stated).trim())&&matterFamily(normalizedMatterType(stated))!==matterFamily(normalizedMatterType(inferred)));
+ export const criminalGradeDisagrees=(stated:string,inferred:string)=>Boolean(chargeGrade(stated)&&chargeGrade(inferred)&&chargeGrade(stated)!==chargeGrade(inferred));
+-export const refineMatterType=(stated:string,inferred:string)=>inferred&&/^(?:دعوي\s+)?(?:ندب|تعيين)\s+خبير(?:\s+طبي)?$/u.test(normalize(stated).trim())?inferred:matterFamily(stated)==="جزائي"&&!chargeGrade(stated)&&chargeGrade(inferred)?chargeGrade(inferred):stated||inferred;
++export const refineMatterType=(stated:string,inferred:string)=>inferred&&/^(?:دعوي\s+)?(?:ندب|تعيين)\s+خبير(?:\s+طبي)?$/u.test(normalize(stated).trim())?inferred:matterFamily(stated)==="جزائي"&&!chargeGrade(stated)&&chargeGrade(inferred)?chargeGrade(inferred):normalizedMatterType(stated)||inferred;
+ export function inspectMatterType(text: string, statedCourt = "") {
+   const s=normalize(currentMatterText(text));
+   const denied=matterLabels.filter(([,pattern])=>s.split("\n").some(clause=>{
+@@ -90,15 +101,35 @@ export function inferMatterType(text: string, statedCourt = "") {
+   return inspectMatterType(text,statedCourt).caseType;
+ }
+ 
++// Detect an actual same-case judgment, not a substring inside "لم يصدر".
++// Negation attaches to existence/issuance, never unrelated acts such as not
++// attending the hearing or not appealing an existing judgment.
++export function hasPriorCaseJudgment(text:string) {
++  const active=currentMatterText(text);
++  for(const raw of active.split(/\n|(?:ولكن|لكن)\s+/u)) {
++    const s=normalize(raw);
++    if(/للاستشهاد|استشهد|استند الي حكم|حكم استرشادي|مثال|قضيه اخري|دعوي اخري/u.test(s))continue;
++    const signals=/(?:^|\s|[«“"])[وف]?(?:(?:صدر|صدور|اصدر(?:ت)?)[^\n.!?]{0,45}(?:ال)?حكم(?:ها|ه|ا)?|(?:ال)?حكم(?:ا)?\s+(?:ال)?(?:سابق|ابتدايي))(?=$|\s|[،؛.!?:：»”"])/gu;
++    for(const match of s.matchAll(signals)) {
++      const before=s.slice(0,match.index).trim();
++      const absent=/(?:^|\s)(?:و?لم\s+(?:يسبق|يكن|يتم)|و?(?:لا|لم)\s+(?:يوجد|يصدر|تصدر)|ليس|ليست|دون|بدون|عدم)\s+(?:(?:اي|ان|قد|هناك|في|هذه|القضيه|الدعوي|وجود|صدور|اصدار)\s+){0,7}$/u.test(before+' ');
++      const prospective=/(?:^|\s)(?:اذا|لو|في حال|حال|قبل|لحين|انتظار|حتي|اطلب|اريد|نطلب|التمس|نلتمس)\s+(?:(?:ان|كان|قد|من|هذه|المحكمه|محكمه|الكليه)\s+){0,6}$/u.test(before+' ');
++      if(!absent&&!prospective)return true;
++    }
++  }
++  return false;
++}
++
+ // Read explicit headings literally; comparable values are never substituted for text.
+ // Names are copied from explicit case captions, never guessed from word order.
+ export function extractNamedCaseParties(value: string): Array<{name:string;role:string}> {
+   const label="(?:المدع[ىي]\\s+عليها|المدع[ىي]\\s+عليه|المستأنف(?:ة)?\\s+ضدها|المستأنف(?:ة)?\\s+ضده|المطعون\\s+ضدها|المطعون\\s+ضده|المجني\\s+عليها|المجني\\s+عليه|المدعي[ة]?|المدع[ىي]|المستأنف[ة]?|الطاعن[ة]?|المتهم[ة]?|الشاهد[ة]?)";
+   const out:Array<{name:string;role:string}>=[];
+-  const add=(name:string,rawRole:string)=>{
++  const add=(name:string,rawRole:string,explicitCaption=false)=>{
+     name=name.replace(/^[\s:：–—-]+|[\s،؛:：–—-]+$/gu,"").trim();
+     const special=/مجني/.test(rawRole)?(/عليها/.test(rawRole)?"مجني عليها":"مجني عليه"):/شاهد/.test(rawRole)?(/ة/.test(rawRole)?"شاهدة":"شاهد"):"";
+     const role=special||roleOf(rawRole);
++    if(!explicitCaption&&/^(?:برد|بسداد|بدفع|بتسليم|بإخلاء|باخلاء|بأن|بان|أن|ان)(?:\s|$)/u.test(name.normalize("NFKC").replace(/[\u064b-\u065fـ]/gu,"")))return;
+     if(/^(?:و)?(?:لم|لن|لا|ليس|ليست|لست|كنت|كان|كنا|أنا|انا|نحن|الذي|التي|استأنف|استأنفت|استأنفنا|طعنت|طعن|أعترض|اعترض|أقام|اقام|أقامت|رفع|رفعت|قال|ذكر|يجب|يجوز|يتعين|الأصلي|الحالي)(?:\s|$)/u.test(name))return;
+     if(!role||name.length<3||name.length>400||!/\p{L}/u.test(name)||/^(?:غير|مجهول|لم يذكر|بصفته|عليه|عليها|في|من|هو|هي|أن|ان|يطلب|تطلب|يطالب|تطالب|قام|قامت|رفع|رفعت|أقام|اقام|أقامت|قدّم|قدم|قدمت|رفض|طلب|مطالب|ملزم|أصليا|اصليا|حاليا)(?:\s|$)/u.test(name)||new RegExp('^و?'+label,'u').test(name))return;
+     if(!out.some(p=>normalize(p.name)===normalize(name)&&p.role===role))out.push({name,role});
+@@ -106,17 +137,22 @@ export function extractNamedCaseParties(value: string): Array<{name:string;role:
+   for(const raw of value.replace(/\r\n?/g,"\n").split(/\n|[؛;]/u)){
+     if(/قضية أخرى|دعوى أخرى|للاستشهاد|مثال افتراضي/u.test(raw))continue;
+     const line=raw.replace(/(?:^|\s)(?:[0-9٠-٩]+[).]\s*)/gu,' ');
+-    const pattern=new RegExp('(?:^|[\\s،(])('+label+')(?:\\s+(?:الأول|الثاني|الثالث|الرابع|الخامس))?\\s*(?:(?:[:：–—-])\\s*|(?=\\p{L}))([^\\n؛;]+)','gu');
++    // Ignore a role inside the field heading, not a real caption later on an
++    // OCR line that contains several fields and parties.
++    const nonPartyHeader=/^\s*(?:منطوق الحكم|رقم (?:الحكم|القضية|الدعوى|الاستئناف)|تاريخ (?:الحكم|صدور الحكم|إعلان الحكم)|المحكمة التي أصدرت الحكم)[^:：]*[:：]/u.exec(line);
++    const pattern=new RegExp('(?:^|[\\s،(])و?('+label+')(?:\\s+(?:الأول|الثاني|الثالث|الرابع|الخامس))?\\s*(?:(?:[:：–—-])\\s*|(?=\\p{L}))([^\\n؛;]+)','gu');
+     let match;
+     while((match=pattern.exec(line))){
++      if(nonPartyHeader&&match.index<nonPartyHeader[0].length){pattern.lastIndex=nonPartyHeader[0].length;continue;}
+       let name=match[2];
+       const next=new RegExp('(?:\\s+و?'+label+'|[،]\\s*و?'+label+'|\\s+(?:أقام|اقام|أقامت|رفعت|رفع|قدم|قدمت|يطالب|تطالب|يطلب|تطلب|ضد|على|دعوى|الدعوى|بصفته|بصفتها|بتاريخ|المحكمة|رقم القضية|الوقائع|الطلبات|المقيم|وعنوانه|عنوانه|يحمل|يحملون|بموجب)(?:\\s|[:：]))','u').exec(name);
+       if(next){pattern.lastIndex=match.index+match[0].length-name.length+next.index;name=name.slice(0,next.index);}
++      name=name.split(/\s+(?:برد|بسداد|بدفع|بتسليم|بإخلاء|باخلاء|بأن|بان)(?=\s|$)/u)[0];
+       name=name.replace(/\s*\([^)]*\)\s*$/u,'').split(/[،]/u)[0].trim();
+-      add(name,match[1]);
++      add(name,match[1],/[:：–—-]/u.test(match[0].slice(0,match[0].length-match[2].length)));
+     }
+     const reversed=new RegExp('^\\s*([^:：؛\\n]+?)\\s*[–—-]\\s*('+label+')\\s*$','u').exec(line);
+-    if(reversed)add(reversed[1],reversed[2]);
++    if(reversed)add(reversed[1],reversed[2],true);
+   }
+   return out;
+ }
 diff --git a/scripts/check-dashboard-quality.mjs b/scripts/check-dashboard-quality.mjs
-index 7b1eadb..f38b91b 100644
+index 7b1eadb..ec8f4a7 100644
 --- a/scripts/check-dashboard-quality.mjs
 +++ b/scripts/check-dashboard-quality.mjs
-@@ -3,6 +3,8 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
+@@ -3,6 +3,9 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
  import path from 'node:path';
  
  export const dashboardChecks=[
++ {id:'loan-classification-recovery',files:['tests/loan-classification-recovery.test.mjs','tests/loan-classification-core-preserved.test.mjs','tests/case-classification-audit.test.mjs']},
 + {id:'memo-optional-case-number',files:['tests/memo-case-number-optional.test.mjs','tests/memo-optional-number-core-preserved.test.mjs']},
 + {id:'memo-intake-extraction',files:['tests/memo-intake-core-preserved.test.mjs','tests/memo-preparation.test.mjs','tests/prepare-memo-route.test.mjs','tests/management-memo-intake-recovery.test.mjs','tests/memo-document-context.test.mjs','tests/memo-submission.test.mjs']},
   {id:'memo-selected-trash',files:['tests/management-memo-trash.test.mjs','tests/memo-selected-trash-ui.test.mjs','tests/memo-row-actions.test.mjs','tests/admin-memo-link.test.mjs']},
   {id:'owner-isolated-memo-test',files:['tests/corpus-reader-runtime.test.mjs','tests/owner-memo-test.test.mjs','tests/owner-test-notice.test.mjs','tests/owner-notification-guard.test.mjs','tests/chat-memo-bridge.test.mjs']},
   {id:'court-inference',files:['tests/court-inference.test.mjs','tests/nonblocking-draft.test.mjs','tests/memo-cycle-acceptance.test.mjs']},
 diff --git a/scripts/check-memo-core-preserved.mjs b/scripts/check-memo-core-preserved.mjs
-index f49e327..f7113cb 100644
+index f49e327..7275dd9 100644
 --- a/scripts/check-memo-core-preserved.mjs
 +++ b/scripts/check-memo-core-preserved.mjs
-@@ -11,6 +11,8 @@ import {restoreOfficeCompletion} from './restore-office-completion.mjs';
+@@ -11,6 +11,9 @@ import {restoreOfficeCompletion} from './restore-office-completion.mjs';
  import {restoreCompleteCaseInput} from './restore-complete-case-input.mjs';
  import {restoreCorpusReaderRuntime} from './restore-corpus-reader-runtime.mjs';
  import {restoreMemoTrash} from './restore-memo-trash.mjs';
 +import {restoreIntakeExtraction} from './restore-intake-extraction.mjs';
 +import {restoreOptionalCaseNumber} from './restore-optional-case-number.mjs';
++import {restoreLoanClassification} from './restore-loan-classification.mjs';
  const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
  const digest=value=>createHash('sha256').update(value).digest('hex');
  export function instructionDigest(source){
-@@ -42,6 +44,8 @@ export function checkMemoCore(){
+@@ -42,6 +45,9 @@ export function checkMemoCore(){
    const menu=JSON.parse(readFileSync(resolve(root,'specs/125-document-request-classification/protected-intake-options.json'),'utf8'));
    const statusDelay=JSON.parse(readFileSync(resolve(root,'specs/126-memo-pipeline-recovery/protected-status-delay.json'),'utf8'));
    function originalTransport(file,source){
++    source=restoreLoanClassification(file,source);
 +    source=restoreOptionalCaseNumber(file,source);
 +    source=restoreIntakeExtraction(file,source);
      source=restoreMemoTrash(file,source);
@@ -532,6 +642,26 @@ index 0000000..b214c30
 +  source=source.replace(after,before);
 + }
 + if(hash(source)!==entry.baseSha256)throw Error('Intake extraction did not restore baseline: '+file);
++ return source;
++}
+diff --git a/scripts/restore-loan-classification.mjs b/scripts/restore-loan-classification.mjs
+new file mode 100644
+index 0000000..95fc0a8
+--- /dev/null
++++ b/scripts/restore-loan-classification.mjs
+@@ -0,0 +1,14 @@
++import {readFileSync} from 'node:fs';
++import {createHash} from 'node:crypto';
++const manifest=JSON.parse(readFileSync(new URL('../specs/292-loan-classification-recovery/protected-loan.json',import.meta.url),'utf8'));
++const hash=source=>createHash('sha256').update(source).digest('hex');
++export function restoreLoanClassification(file,source){
++ const entry=manifest.files[file];if(!entry)return source;
++ if(hash(source)!==entry.reviewedSha256)throw Error('Unreviewed loan classification change: '+file);
++ for(const {before,after,count} of entry.edits){
++  if(!after||source.split(after).length-1!==count)throw Error('Unexpected loan classification edit: '+file);
++  source=source.replace(after,()=>before);
++ }
++ if(hash(source)!==entry.baseSha256)throw Error('Loan classification did not restore baseline: '+file);
 + return source;
 +}
 diff --git a/scripts/restore-optional-case-number.mjs b/scripts/restore-optional-case-number.mjs
@@ -896,6 +1026,112 @@ index 0000000..46716e6
 +لا نشر: فتح مصدر Site توقف على خطأ تحقق شهادة TLS، ولم يُكرر عبر مسار بديل ولم يُتجاوز. النسخة الحية التي قرئت مؤخراًv288. نجاح هذه الفحوص لا يثبت تشغيل النموذج الحي أو رصيده أو صحة ملف PDF أو معالجة OCR لمرفق عميل.
 +
 +سجل التدقيق المستقل قبل التغيير67/68 فحصاً مع إخفاق قديم غير متعلق فيappeal-pleading-sequence.test.mjs:72: استخراج منطوق حكم كطرف إضافي؛ لم يُخف الإخفاق أو يعدل ذلك السلوك ضمن طلب الرقم. يبقى فحص الإصدار الكامل مطلوباً قبل نشر الرقعة. كما يبقى تعثر فرع البحث القانوني الذي شُخّص سابقاً عملاً منفصلاً لم يُصلح بهذه الزيادة.
+diff --git a/specs/292-loan-classification-recovery/plan.md b/specs/292-loan-classification-recovery/plan.md
+new file mode 100644
+index 0000000..0c36a79
+--- /dev/null
++++ b/specs/292-loan-classification-recovery/plan.md
+@@ -0,0 +1,5 @@
++# خطة الإصلاح
++
++تغيير محدود في procedural-position وmemo-preparation فقط: تطبيع العنوان الوصفي غير المصنف إلى عائلة مستنتجة بلا تجاوز تصنيف صريح، وكشف حكم القضية بدلالة إثبات/نفي مرتبطة بالحدث، وحدود اسم الطرف أمام مكملات الطلب. لا تغيير قاعدة بيانات أو API أو واجهة أو مصدر تشريعات.
++
++إضافة انحدارات تفشل قبل الإصلاح، ثم فحوص التصنيف والمحكمة والأطراف والمكتب والمدخلات ودورة اصطناعية. تثبيت استعادة عكسية دقيقة فوق6d53a3e دون تعديل بصمات الاستثناءات القديمة. حفظ التغيير في رقعة مصدر PR221؛ النشر غير متاح بسبب فشل تحقق شهادة المصدر المعروف، ولا يتجاوز.
+diff --git a/specs/292-loan-classification-recovery/protected-loan.json b/specs/292-loan-classification-recovery/protected-loan.json
+new file mode 100644
+index 0000000..e72edc1
+--- /dev/null
++++ b/specs/292-loan-classification-recovery/protected-loan.json
+@@ -0,0 +1,28 @@
++{
++  "baseCommit": "6d53a3e60ef4cfbcf190ff11a4b9d0af40cdb876",
++  "scope": "292-loan-classification-recovery",
++  "files": {
++    "lib/procedural-position.ts": {
++      "baseSha256": "476fcc7d6f23e35db69af56fd9ab655334571a6fee16345e07459ef9f7a11616",
++      "reviewedSha256": "18ecb47b384bde835545d3c7bc81ccc85769b69194a8faef08ece609460960e8",
++      "edits": [
++        {
++          "before": "export const matterTypeDisagrees=(stated:string,inferred:string)=>Boolean(stated&&inferred&&!/^(?:دعوي\\s+)?(?:ندب|تعيين)\\s+خبير(?:\\s+طبي)?$/u.test(normalize(stated).trim())&&matterFamily(stated)!==matterFamily(inferred));\nconst chargeGrade=(value:string)=>/جنح|misdemeanou?r/u.test(normalize(value))?\"جنحة\":/جنايه|جنايات|felon/u.test(normalize(value))?\"جناية\":\"\";\nexport const criminalGradeDisagrees=(stated:string,inferred:string)=>Boolean(chargeGrade(stated)&&chargeGrade(inferred)&&chargeGrade(stated)!==chargeGrade(inferred));\nexport const refineMatterType=(stated:string,inferred:string)=>inferred&&/^(?:دعوي\\s+)?(?:ندب|تعيين)\\s+خبير(?:\\s+طبي)?$/u.test(normalize(stated).trim())?inferred:matterFamily(stated)===\"جزائي\"&&!chargeGrade(stated)&&chargeGrade(inferred)?chargeGrade(inferred):stated||inferred;\nexport function inspectMatterType(text: string, statedCourt = \"\") {\n  const s=normalize(currentMatterText(text));\n  const denied=matterLabels.filter(([,pattern])=>s.split(\"\\n\").some(clause=>{\n    return [...clause.matchAll(new RegExp(pattern.source,\"gu\"))].some(match=>/(?:ليس(?:ت)?|لست|مو|not)\\s+(?:(?:هذه|هي|القضيه|قضيه|الدعوي|دعوي|قضيتي|مطالبه|نزاع|علاقه|الحاليه)\\s+){0,4}$/u.test(clause.slice(0,match.index)));\n  })).map(([label])=>label);\n  // Strip only a denied relationship/subject; an unpaid wage remains a claim.\n  const facts=s.replace(/(?:ليس لي|ليس لدي|لا يوجد لدي|لا يوجد بيننا|ليس بيننا|لا توجد بيننا)\\s+(?:اي\\s+)?عقد\\s+عمل/gu,\"\");\n  const has=(pattern:RegExp)=>facts.split(\"\\n\").some(clause=>{\n    const match=pattern.exec(clause);return !!match&&!/(?:لا اطلب|لا اريد|لا اطالب|ليس|ليست|غير|not)\\s+(?:[^\\n]{0,18}\\s+)?$/u.test(clause.slice(0,match.index));\n  });\n  const candidates:string[]=[];\n  const add=(label:string,yes:boolean)=>{if(yes&&!denied.includes(matterFamily(label))&&!candidates.includes(label))candidates.push(label);};\n  // A currently stated forum has priority over occupational background.\n  const court=statedCourt||inferProceduralPosition(currentMatterText(text)).court;\n  if([\"محكمة الجنح\",\"محكمة الجنايات\",\"محكمة الأسرة\"].includes(court)){\n    const label=court===\"محكمة الجنح\"?\"جنحة\":court===\"محكمة الجنايات\"?\"جناية\":\"أحوال شخصية\";\n    if(!denied.includes(matterFamily(label)))return {caseType:label,candidates:[label],denied,conflict:false};\n  }\n  const civilFiling=has(/(?:مطالبه\\s+مدنيه|دعوي\\s+مدنيه)/u);\n  const debtClaim=has(/اقرضت|سلفت|رد\\s+(?:القرض|الدين)|repay\\s+(?:the\\s+)?loan/u);\n  const employmentRelief=has(/(?:اطالب|اطلب|المطالبه)[^\\n]{0,45}(?:راتب|رواتب|اجور|الاجر)|مستحقات\\s+عماليه|فصل\\s+تعسفي|مكافاه\\s+نهايه\\s+الخدمه/u);\n  const laborClaim=has(/مستحقات\\s+عماليه|فصل\\s+تعسفي|مكافاه\\s+نهايه\\s+الخدمه|(?:راتب\\S*|رواتب|اجور|اجر\\S*)[^\\n]{0,60}(?:لم\\s|متاخر|تاخر|مستحق|لم\\s+يصرف)|(?:لم\\s+(?:تدفع|يدفع|يدفعوا|استلم|اتسلم)|اطالب|اطلب|المطالبه)[^\\n]{0,65}(?:راتب|رواتب|اجور|الاجر)|انهاء\\s+عقد\\s+العمل|unpaid\\s+(?:salary|wages)/u);\n  add(\"عمالي\",laborClaim&&(!debtClaim||employmentRelief));\n  add(\"إيجارات\",has(/عقد\\s+ايجار|مستاجر|موجر|اخلاء\\s+(?:العين|شقه)|اخلاء\\s+شقه\\s+او?جرها|tenant|landlord|rental\\s+dispute/u));\n  add(\"أحوال شخصية\",has(/طلاق|نفقه|حضانه|عقد\\s+زواج|احوال\\s+شخصيه|ميراث|custody|divorce/u));\n  const administrative=has(/الغاء\\s+قرار\\s+اداري|قرار\\s+اداري|دعوي\\s+اداريه|طعن\\s+في\\s+قرار\\s+(?:جهه|وزاره)/u)\n    ||has(/الغاء\\s+قرار\\s+(?:انهاء (?:الخدمه|خدمتي|خدمته|خدمتها)|فصلي|نقلي|وقف ترقيتي)/u)&&has(/موظف(?:ه)? عام|جهه حكوميه|خدمه مدنيه/u);\n  add(\"إداري\",administrative);\n  add(\"تجاري\",has(/نزاع\\s+تجاري|عقد\\s+توريد|مطالبه\\s+تجاريه|انا\\s+المورد|وردت\\s+(?:اجهزه|بضاعه|مواد|معدات|سلعا)|فاتوره\\s+(?:توريد|بضاعه)|supply\\s+contract|unpaid\\s+invoice/u)\n    ||has(/امـ?ر شراء|موزع|عقد توزيع/u)&&has(/ثمن\\s+(?:البضاعه|السلع)|(?:سلمت|وردت)\\s+(?:البضاعه|بضاعه|السلع)/u));\n  add(\"عقاري\",has(/نزاع عقاري|دعوي عقاريه|تثبيت ملكيه\\s+(?:العقار|الارض)|قسمه\\s+(?:العقار|عقار)/u));\n  add(\"تنفيذ\",has(/اشكال\\s+في\\s+التنفيذ|منازعه\\s+تنفيذيه|فتح ملف تنفيذ/u));\n  const currentCharge=facts.split(\"\\n\").filter(line=>!/(?:سابق|قديم|مثال|استشهد|حكم استرشادي|قضيه اخري|لا اريد|ليست|ليس|لا توجد)/u.test(line));\n  const gradeSignals=[\"جنحة\",\"جناية\"].filter(grade=>currentCharge.some(line=>{\n    const key=grade===\"جنحة\"?\"جنح(?:ه)?\":\"جناي(?:ه|ات)\";\n    return new RegExp(`(?:^\\\\s*|(?:نوع (?:القضيه|الدعوي)\\\\s*[:：]|(?:قضيه|القضيه|الدعوي)(?: (?:الحاليه|المطروحه))?|في|قيدت|مقيده|مقيد|اتهام|محكمه|دائره)\\\\s+)(?:ال)?${key}(?=\\\\s|$)`,\"u\").test(line);\n  }));\n  for(const grade of gradeSignals)add(grade,true);\n  if(!civilFiling&&!gradeSignals.length)add(\"جزائي\",has(/جنحه|جنايه|قضيه\\s+جزائيه|اتهام|متهم|سرقه|سب\\s+وقذف|criminal\\s+charge/u));\n  const civil= civilFiling||has(/اقرضت|سلفت|رد\\s+(?:القرض|الدين|مبلغ)|مطالبه\\s+بالتعويض|دعوي\\s+تعويض|دين|قرض|تعويض|loan|debt/u);\n  // Compensation can be consequential to another claim; its word alone is not\n  // a second proceeding. An explicit civil filing remains a separate signal.\n  add(\"مدني\",civil&&(civilFiling||debtClaim||!candidates.length));\n  if(!candidates.length)add(\"عمالي\",has(/عقد\\s+عمل|مستحقات\\s+عماليه/u));\n  return {caseType:candidates.length===1?candidates[0]:\"\",candidates,denied,conflict:candidates.length>1};\n}\nexport function inferMatterType(text: string, statedCourt = \"\") {\n  return inspectMatterType(text,statedCourt).caseType;\n}\n\n// Read explicit headings literally; comparable values are never substituted for text.\n// Names are copied from explicit case captions, never guessed from word order.\nexport function extractNamedCaseParties(value: string): Array<{name:string;role:string}> {\n  const label=\"(?:المدع[ىي]\\\\s+عليها|المدع[ىي]\\\\s+عليه|المستأنف(?:ة)?\\\\s+ضدها|المستأنف(?:ة)?\\\\s+ضده|المطعون\\\\s+ضدها|المطعون\\\\s+ضده|المجني\\\\s+عليها|المجني\\\\s+عليه|المدعي[ة]?|المدع[ىي]|المستأنف[ة]?|الطاعن[ة]?|المتهم[ة]?|الشاهد[ة]?)\";\n  const out:Array<{name:string;role:string}>=[];\n  const add=(name:string,rawRole:string)=>{\n    name=name.replace(/^[\\s:：–—-]+|[\\s،؛:：–—-]+$/gu,\"\").trim();\n    const special=/مجني/.test(rawRole)?(/عليها/.test(rawRole)?\"مجني عليها\":\"مجني عليه\"):/شاهد/.test(rawRole)?(/ة/.test(rawRole)?\"شاهدة\":\"شاهد\"):\"\";\n    const role=special||roleOf(rawRole);\n    if(/^(?:و)?(?:لم|لن|لا|ليس|ليست|لست|كنت|كان|كنا|أنا|انا|نحن|الذي|التي|استأنف|استأنفت|استأنفنا|طعنت|طعن|أعترض|اعترض|أقام|اقام|أقامت|رفع|رفعت|قال|ذكر|يجب|يجوز|يتعين|الأصلي|الحالي)(?:\\s|$)/u.test(name))return;\n    if(!role||name.length<3||name.length>400||!/\\p{L}/u.test(name)||/^(?:غير|مجهول|لم يذكر|بصفته|عليه|عليها|في|من|هو|هي|أن|ان|يطلب|تطلب|يطالب|تطالب|قام|قامت|رفع|رفعت|أقام|اقام|أقامت|قدّم|قدم|قدمت|رفض|طلب|مطالب|ملزم|أصليا|اصليا|حاليا)(?:\\s|$)/u.test(name)||new RegExp('^و?'+label,'u').test(name))return;\n    if(!out.some(p=>normalize(p.name)===normalize(name)&&p.role===role))out.push({name,role});\n  };\n  for(const raw of value.replace(/\\r\\n?/g,\"\\n\").split(/\\n|[؛;]/u)){\n    if(/قضية أخرى|دعوى أخرى|للاستشهاد|مثال افتراضي/u.test(raw))continue;\n    const line=raw.replace(/(?:^|\\s)(?:[0-9٠-٩]+[).]\\s*)/gu,' ');\n    const pattern=new RegExp('(?:^|[\\\\s،(])('+label+')(?:\\\\s+(?:الأول|الثاني|الثالث|الرابع|الخامس))?\\\\s*(?:(?:[:：–—-])\\\\s*|(?=\\\\p{L}))([^\\\\n؛;]+)','gu');\n    let match;\n    while((match=pattern.exec(line))){\n      let name=match[2];\n      const next=new RegExp('(?:\\\\s+و?'+label+'|[،]\\\\s*و?'+label+'|\\\\s+(?:أقام|اقام|أقامت|رفعت|رفع|قدم|قدمت|يطالب|تطالب|يطلب|تطلب|ضد|على|دعوى|الدعوى|بصفته|بصفتها|بتاريخ|المحكمة|رقم القضية|الوقائع|الطلبات|المقيم|وعنوانه|عنوانه|يحمل|يحملون|بموجب)(?:\\\\s|[:：]))','u').exec(name);\n      if(next){pattern.lastIndex=match.index+match[0].length-name.length+next.index;name=name.slice(0,next.index);}\n      name=name.replace(/\\s*\\([^)]*\\)\\s*$/u,'').split(/[،]/u)[0].trim();\n      add(name,match[1]);\n    }\n    const reversed=new RegExp('^\\\\s*([^:：؛\\\\n]+?)\\\\s*[–—-]\\\\s*('+label+')\\\\s*$','u').exec(line);\n    if(reversed)add(reversed[1],reversed[2]",
++          "after": "const chargeGrade=(value:string)=>/جنح|misdemeanou?r/u.test(normalize(value))?\"جنحة\":/جنايه|جنايات|felon/u.test(normalize(value))?\"جناية\":\"\";\n// A descriptive subject is not a second category. Resolve its own wording,\n// without overwriting an explicitly recognized (possibly conflicting) family.\nfunction normalizedMatterType(value:string):string {\n  if(!value||intakeCaseTypes.some(label=>normalize(label)===normalize(value)))return value;\n  const family=matterFamily(value);\n  // Recognized rich labels can carry a sector or a real second subject.\n  // Keep them for route validation rather than reducing them to the first hit.\n  if(family!==value)return value;\n  const own=inspectMatterType(value);\n  return !own.conflict&&own.caseType?own.caseType:value;\n}\nexport const matterTypeDisagrees=(stated:string,inferred:string)=>Boolean(stated&&inferred&&!/^(?:دعوي\\s+)?(?:ندب|تعيين)\\s+خبير(?:\\s+طبي)?$/u.test(normalize(stated).trim())&&matterFamily(normalizedMatterType(stated))!==matterFamily(normalizedMatterType(inferred)));\nexport const criminalGradeDisagrees=(stated:string,inferred:string)=>Boolean(chargeGrade(stated)&&chargeGrade(inferred)&&chargeGrade(stated)!==chargeGrade(inferred));\nexport const refineMatterType=(stated:string,inferred:string)=>inferred&&/^(?:دعوي\\s+)?(?:ندب|تعيين)\\s+خبير(?:\\s+طبي)?$/u.test(normalize(stated).trim())?inferred:matterFamily(stated)===\"جزائي\"&&!chargeGrade(stated)&&chargeGrade(inferred)?chargeGrade(inferred):normalizedMatterType(stated)||inferred;\nexport function inspectMatterType(text: string, statedCourt = \"\") {\n  const s=normalize(currentMatterText(text));\n  const denied=matterLabels.filter(([,pattern])=>s.split(\"\\n\").some(clause=>{\n    return [...clause.matchAll(new RegExp(pattern.source,\"gu\"))].some(match=>/(?:ليس(?:ت)?|لست|مو|not)\\s+(?:(?:هذه|هي|القضيه|قضيه|الدعوي|دعوي|قضيتي|مطالبه|نزاع|علاقه|الحاليه)\\s+){0,4}$/u.test(clause.slice(0,match.index)));\n  })).map(([label])=>label);\n  // Strip only a denied relationship/subject; an unpaid wage remains a claim.\n  const facts=s.replace(/(?:ليس لي|ليس لدي|لا يوجد لدي|لا يوجد بيننا|ليس بيننا|لا توجد بيننا)\\s+(?:اي\\s+)?عقد\\s+عمل/gu,\"\");\n  const has=(pattern:RegExp)=>facts.split(\"\\n\").some(clause=>{\n    const match=pattern.exec(clause);return !!match&&!/(?:لا اطلب|لا اريد|لا اطالب|ليس|ليست|غير|not)\\s+(?:[^\\n]{0,18}\\s+)?$/u.test(clause.slice(0,match.index));\n  });\n  const candidates:string[]=[];\n  const add=(label:string,yes:boolean)=>{if(yes&&!denied.includes(matterFamily(label))&&!candidates.includes(label))candidates.push(label);};\n  // A currently stated forum has priority over occupational background.\n  const court=statedCourt||inferProceduralPosition(currentMatterText(text)).court;\n  if([\"محكمة الجنح\",\"محكمة الجنايات\",\"محكمة الأسرة\"].includes(court)){\n    const label=court===\"محكمة الجنح\"?\"جنحة\":court===\"محكمة الجنايات\"?\"جناية\":\"أحوال شخصية\";\n    if(!denied.includes(matterFamily(label)))return {caseType:label,candidates:[label],denied,conflict:false};\n  }\n  const civilFiling=has(/(?:مطالبه\\s+مدنيه|دعوي\\s+مدنيه)/u);\n  const debtClaim=has(/اقرضت|سلفت|رد\\s+(?:القرض|الدين)|repay\\s+(?:the\\s+)?loan/u);\n  const employmentRelief=has(/(?:اطالب|اطلب|المطالبه)[^\\n]{0,45}(?:راتب|رواتب|اجور|الاجر)|مستحقات\\s+عماليه|فصل\\s+تعسفي|مكافاه\\s+نهايه\\s+الخدمه/u);\n  const laborClaim=has(/مستحقات\\s+عماليه|فصل\\s+تعسفي|مكافاه\\s+نهايه\\s+الخدمه|(?:راتب\\S*|رواتب|اجور|اجر\\S*)[^\\n]{0,60}(?:لم\\s|متاخر|تاخر|مستحق|لم\\s+يصرف)|(?:لم\\s+(?:تدفع|يدفع|يدفعوا|استلم|اتسلم)|اطالب|اطلب|المطالبه)[^\\n]{0,65}(?:راتب|رواتب|اجور|الاجر)|انهاء\\s+عقد\\s+العمل|unpaid\\s+(?:salary|wages)/u);\n  add(\"عمالي\",laborClaim&&(!debtClaim||employmentRelief));\n  add(\"إيجارات\",has(/عقد\\s+ايجار|مستاجر|موجر|اخلاء\\s+(?:العين|شقه)|اخلاء\\s+شقه\\s+او?جرها|tenant|landlord|rental\\s+dispute/u));\n  add(\"أحوال شخصية\",has(/طلاق|نفقه|حضانه|عقد\\s+زواج|احوال\\s+شخصيه|ميراث|custody|divorce/u));\n  const administrative=has(/الغاء\\s+قرار\\s+اداري|قرار\\s+اداري|دعوي\\s+اداريه|طعن\\s+في\\s+قرار\\s+(?:جهه|وزاره)/u)\n    ||has(/الغاء\\s+قرار\\s+(?:انهاء (?:الخدمه|خدمتي|خدمته|خدمتها)|فصلي|نقلي|وقف ترقيتي)/u)&&has(/موظف(?:ه)? عام|جهه حكوميه|خدمه مدنيه/u);\n  add(\"إداري\",administrative);\n  add(\"تجاري\",has(/نزاع\\s+تجاري|عقد\\s+توريد|مطالبه\\s+تجاريه|انا\\s+المورد|وردت\\s+(?:اجهزه|بضاعه|مواد|معدات|سلعا)|فاتوره\\s+(?:توريد|بضاعه)|supply\\s+contract|unpaid\\s+invoice/u)\n    ||has(/امـ?ر شراء|موزع|عقد توزيع/u)&&has(/ثمن\\s+(?:البضاعه|السلع)|(?:سلمت|وردت)\\s+(?:البضاعه|بضاعه|السلع)/u));\n  add(\"عقاري\",has(/نزاع عقاري|دعوي عقاريه|تثبيت ملكيه\\s+(?:العقار|الارض)|قسمه\\s+(?:العقار|عقار)/u));\n  add(\"تنفيذ\",has(/اشكال\\s+في\\s+التنفيذ|منازعه\\s+تنفيذيه|فتح ملف تنفيذ/u));\n  const currentCharge=facts.split(\"\\n\").filter(line=>!/(?:سابق|قديم|مثال|استشهد|حكم استرشادي|قضيه اخري|لا اريد|ليست|ليس|لا توجد)/u.test(line));\n  const gradeSignals=[\"جنحة\",\"جناية\"].filter(grade=>currentCharge.some(line=>{\n    const key=grade===\"جنحة\"?\"جنح(?:ه)?\":\"جناي(?:ه|ات)\";\n    return new RegExp(`(?:^\\\\s*|(?:نوع (?:القضيه|الدعوي)\\\\s*[:：]|(?:قضيه|القضيه|الدعوي)(?: (?:الحاليه|المطروحه))?|في|قيدت|مقيده|مقيد|اتهام|محكمه|دائره)\\\\s+)(?:ال)?${key}(?=\\\\s|$)`,\"u\").test(line);\n  }));\n  for(const grade of gradeSignals)add(grade,true);\n  if(!civilFiling&&!gradeSignals.length)add(\"جزائي\",has(/جنحه|جنايه|قضيه\\s+جزائيه|اتهام|متهم|سرقه|سب\\s+وقذف|criminal\\s+charge/u));\n  const civil= civilFiling||has(/اقرضت|سلفت|رد\\s+(?:القرض|الدين|مبلغ)|مطالبه\\s+بالتعويض|دعوي\\s+تعويض|دين|قرض|تعويض|loan|debt/u);\n  // Compensation can be consequential to another claim; its word alone is not\n  // a second proceeding. An explicit civil filing remains a separate signal.\n  add(\"مدني\",civil&&(civilFiling||debtClaim||!candidates.length));\n  if(!candidates.length)add(\"عمالي\",has(/عقد\\s+عمل|مستحقات\\s+عماليه/u));\n  return {caseType:candidates.length===1?candidates[0]:\"\",candidates,denied,conflict:candidates.length>1};\n}\nexport function inferMatterType(text: string, statedCourt = \"\") {\n  return inspectMatterType(text,statedCourt).caseType;\n}\n\n// Detect an actual same-case judgment, not a substring inside \"لم يصدر\".\n// Negation attaches to existence/issuance, never unrelated acts such as not\n// attending the hearing or not appealing an existing judgment.\nexport function hasPriorCaseJudgment(text:string) {\n  const active=currentMatterText(text);\n  for(const raw of active.split(/\\n|(?:ولكن|لكن)\\s+/u)) {\n    const s=normalize(raw);\n    if(/للاستشهاد|استشهد|استند الي حكم|حكم استرشادي|مثال|قضيه اخري|دعوي اخري/u.test(s))continue;\n    const signals=/(?:^|\\s|[«“\"])[وف]?(?:(?:صدر|صدور|اصدر(?:ت)?)[^\\n.!?]{0,45}(?:ال)?حكم(?:ها|ه|ا)?|(?:ال)?حكم(?:ا)?\\s+(?:ال)?(?:سابق|ابتدايي))(?=$|\\s|[،؛.!?:：»”\"])/gu;\n    for(const match of s.matchAll(signals)) {\n      const before=s.slice(0,match.index).trim();\n      const absent=/(?:^|\\s)(?:و?لم\\s+(?:يسبق|يكن|يتم)|و?(?:لا|لم)\\s+(?:يوجد|يصدر|تصدر)|ليس|ليست|دون|بدون|عدم)\\s+(?:(?:اي|ان|قد|هناك|في|هذه|القضيه|الدعوي|وجود|صدور|اصدار)\\s+){0,7}$/u.test(before+' ');\n      const prospective=/(?:^|\\s)(?:اذا|لو|في حال|حال|قبل|لحين|انتظار|حتي|اطلب|اريد|نطلب|التمس|نلتمس)\\s+(?:(?:ان|كان|قد|من|هذه|المحكمه|محكمه|الكليه)\\s+){0,6}$/u.test(before+' ');\n      if(!absent&&!prospective)return true;\n    }\n  }\n  return false;\n}\n\n// Read explicit headings literally; comparable values are never substituted for text.\n// Names are copied from explicit case captions, never guessed from word order.\nexport function extractNamedCaseParties(value: string): Array<{name:string;role:string}> {\n  const label=\"(?:المدع[ىي]\\\\s+عليها|المدع[ىي]\\\\s+عليه|المستأنف(?:ة)?\\\\s+ضدها|المستأنف(?:ة)?\\\\s+ضده|المطعون\\\\s+ضدها|المطعون\\\\s+ضده|المجني\\\\s+عليها|المجني\\\\s+عليه|المدعي[ة]?|المدع[ىي]|المستأنف[ة]?|الطاعن[ة]?|المتهم[ة]?|الشاهد[ة]?)\";\n  const out:Array<{name:string;role:string}>=[];\n  const add=(name:string,rawRole:string,explicitCaption=false)=>{\n    name=name.replace(/^[\\s:：–—-]+|[\\s،؛:：–—-]+$/gu,\"\").trim();\n    const special=/مجني/.test(rawRole)?(/عليها/.test(rawRole)?\"مجني عليها\":\"مجني عليه\"):/شاهد/.test(rawRole)?(/ة/.test(rawRole)?\"شاهدة\":\"شاهد\"):\"\";\n    const role=special||roleOf(rawRole);\n    if(!explicitCaption&&/^(?:برد|بسداد|بدفع|بتسليم|بإخلاء|باخلاء|بأن|بان|أن|ان)(?:\\s|$)/u.test(name.normalize(\"NFKC\").replace(/[\\u064b-\\u065fـ]/gu,\"\")))return;\n    if(/^(?:و)?(?:لم|لن|لا|ليس|ليست|لست|كنت|كان|كنا|أنا|انا|نحن|الذي|التي|استأنف|استأنفت|استأنفنا|طعنت|طعن|أعترض|اعترض|أقام|اقام|أقامت|رفع|رفعت|قال|ذكر|يجب|يجوز|يتعين|الأصلي|الحالي)(?:\\s|$)/u.test(name))return;\n    if(!role||name.length<3||name.length>400||!/\\p{L}/u.test(name)||/^(?:غير|مجهول|لم يذكر|بصفته|عليه|عليها|في|من|هو|هي|أن|ان|يطلب|تطلب|يطالب|تطالب|قام|قامت|رفع|رفعت|أقام|اقام|أقامت|قدّم|قدم|قدمت|رفض|طلب|مطالب|ملزم|أصليا|اصليا|حاليا)(?:\\s|$)/u.test(name)||new RegExp('^و?'+label,'u').test(name))return;\n    if(!out.some(p=>normalize(p.name)===normalize(name)&&p.role===role))out.push({name,role});\n  };\n  for(const raw of value.replace(/\\r\\n?/g,\"\\n\").split(/\\n|[؛;]/u)){\n    if(/قضية أخرى|دعوى أخرى|للاستشهاد|مثال افتراضي/u.test(raw))continue;\n    const line=raw.replace(/(?:^|\\s)(?:[0-9٠-٩]+[).]\\s*)/gu,' ');\n    // Ignore a role inside the field heading, not a real caption later on an\n    // OCR line that contains several fields and parties.\n    const nonPartyHeader=/^\\s*(?:منطوق الحكم|رقم (?:الحكم|القضية|الدعوى|الاستئناف)|تاريخ (?:الحكم|صدور الحكم|إعلان الحكم)|المحكمة التي أصدرت الحكم)[^:：]*[:：]/u.exec(line);\n    const pattern=new RegExp('(?:^|[\\\\s،(])و?('+label+')(?:\\\\s+(?:الأول|الثاني|الثالث|الرابع|الخامس))?\\\\s*(?:(?:[:：–—-])\\\\s*|(?=\\\\p{L}))([^\\\\n؛;]+)','gu');\n    let match;\n    while((match=pattern.exec(line))){\n      if(nonPartyHeader&&match.index<nonPartyHeader[0].length){pattern.lastIndex=nonPartyHeader[0].length;continue;}\n      let name=match[2];\n      const next=new RegExp('(?:\\\\s+و?'+label+'|[،]\\\\s*و?'+label+'|\\\\s+(?:أقام|اقام|أقامت|رفعت|رفع|قدم|قدمت|يطالب|تطالب|يطلب|تطلب|ضد|على|دعوى|الدعوى|بصفته|بصفتها|بتاريخ|المحكمة|رقم القضية|الوقائع|الطلبات|المقيم|وعنوانه|عنوانه|يحمل|يحملون|بموجب)(?:\\\\s|[:：]))','u').exec(name);\n      if(next){pattern.lastIndex=match.index+match[0].length-name.length+next.index;name=name.slice(0,next.index);}\n      name=name.split(/\\s+(?:برد|بسداد|بدفع|بتسليم|بإخلاء|باخلاء|بأن|بان)(?=\\s|$)/u)[0];\n      name=name.replace(/\\s*\\([^)]*\\)\\s*$/u,'').split(/[،]/u)[0].trim();\n      add(name,match[1],/[:：–—-]/u.test(match[0].slice(0,match[0].length-match[2].length)));\n    }\n    const reversed=new RegExp('^\\\\s*([^:：؛\\\\n]+?)\\\\s*[–—-]\\\\s*('+label+')\\\\s*$','u').exec(line);\n    if(reversed)add(reversed[1],reversed[2],true",
++          "count": 1
++        }
++      ]
++    },
++    "lib/memo-preparation.ts": {
++      "baseSha256": "91f5755ec575af447443efd8f3ea2f2ff43e9b3e96c24b911338562bfd429783",
++      "reviewedSha256": "883329d3be394d23a7e156a46800c910a59c1b977309b154e55f73ff07f07343",
++      "edits": [
++        {
++          "before": " } from \"./procedural-position\";\nimport { resolveLegalDraftingRoute, legalRouteSummary } from \"./legal-drafting-routes\";\nimport { requestedDocumentType } from \"./document-classification\";\n\nexport const availableEvidenceMode = \"available_evidence\";\nconst required = { caseType: \"نوع القضية\", court: \"المحكمة\", clientName: \"اسم مقدم المذكرة\", otherParty: \"اسم الطرف الآخر\", partyRole: \"الصفة\", requests: \"الطلبات\" };\nconst text = (value: unknown) => typeof value === \"string\" ? value.trim() : \"\";\nexport const isMemoFieldAvailable = (value: unknown) => {\n  const current = text(value).normalize(\"NFKC\");\n  return Boolean(current) && !/^\\[[^\\]\\n]*غير (?:مذكور|مذكورة|وارد|واردة|محدد|محددة|متاح|متاحة)[^\\]\\n]*\\]$/u.test(current)\n    && !/^(?:auto|automatic|تحديد تلقائي|تلقائي|غير (?:مذكور|مذكورة|محدد|محددة|معلوم|معلومة|معروف|معروفة|متاح|متاحة)|مجهول|لم يذكر)$/iu.test(current);\n};\nconst present = isMemoFieldAvailable;\nconst partyText = (value: string) => value.normalize(\"NFKC\").replace(/[\\u064b-\\u065f\\u0670ـ]/gu, \"\").replace(/[^\\p{L}\\p{N}]+/gu, \" \").trim();\nconst partyRoleLabel = (value: string) => /^(?:ال)?(?:مدع[ىي](?:ة)?(?: عليه(?:ا)?)?|مست[أا]نف(?:ة)?(?: ضده(?:ا)?)?|طاعن(?:ة)?|مطعون ضده(?:ا)?|متهم(?:ة)?|مجني عليه(?:ا)?|شاهد(?:ة)?|خصم|موكل|عميل|طرف(?: أول| ثاني| آخر)?)$/u.test(partyText(value));\nfunction supportedExtractedParties(value: string, context: string) {\n  const source = ` ${partyText(context)} `;\n  return value.split(/[\\r\\n؛;]+/u).map(line => line.trim()).filter(line => {\n    if (!line) return false;\n    const parts = line.split(/\\s*[—–:：]\\s*/u);\n    // Structured output is one name and one role per line. Never approve a\n    // role label merely because that common label occurs in the case text.\n    if (parts.length > 2) return false;\n    const name = parts.length === 2 ? partyRoleLabel(parts[0]) ? parts[1] : parts[0] : line;\n    const literalName = partyText(name);\n    return literalName.length >= 3 && !partyRoleLabel(name) && source.includes(` ${literalName} `);\n  }).join(\"\\n\");\n}\nexport const hasProvisionalMemoCourt = (input: Record<string, unknown>) => input.courtInference === \"provisional_first_instance\" && input.court === \"المحكمة الكلية\";\n\nexport function preparationContext(raw: Record<string, unknown>) {\n  // Assistant replies and summaries are never evidence for a missing identity.\n  return [...new Set([raw.facts, raw.requests, raw.allParties, raw.caseStory, raw.documentContext].map(text).filter(Boolean))].join(\"\\n\\n\");\n}\nexport function prepareMemoDraft(raw: Record<string, unknown>, extracted: Record<string, unknown> = {}) {\n  const input: Record<string, unknown> = { ...raw };\n  for (const key of [...Object.keys(required), \"courtCircuit\"]) if (!present(input[key])) input[key] = \"\";\n  const carriedDefault = hasProvisionalMemoCourt(raw);\n  if (carriedDefault) { input.court = \"\"; delete input.courtInference; }\n  const context = preparationContext(raw);\n  const stated=statedIntakeFields(context,present(raw.clientName)?text(raw.clientName):\"\");\n  const forum=currentIntakeForum(context);\n  for (const [key,value] of Object.entries(stated)) if (key!==\"court\"&&key!==\"courtCircuit\"&&!present(input[key])) input[key]=value;\n  const forumConflict = forum.conflict || intakeCourtDisagrees(!carriedDefault && present(raw.court) ? raw.court : \"\", forum.court);\n  if (!forumConflict) for (const key of [\"court\", \"courtCircuit\"] as const) if (!present(input[key]) && forum[key]) input[key]=forum[key];\n  const inferred=inspectMatterType(context, forum.court);\n  if(inferred.caseType&&!inferred.conflict)input.caseType=refineMatterType(present(input.caseType)?text(input.caseType):\"\",inferred.caseType);\n  if (!present(input.facts) && text(raw.caseStory).length>=20) input.facts=text(raw.caseStory);\n  const identity = new Set([\"clientName\", \"otherParty\", \"caseNumber\", \"judgmentNumber\", \"judgmentDate\", \"notificationDate\", \"hearingDate\"]);\n  for (const [key, value] of Object.entries(extracted)) {\n    if (present(input[key]) || !text(value) || [\"documentKind\",\"court\",\"courtCircuit\"].includes(key) || key===\"caseType\"&&inferred.conflict) continue;\n    // Reject a model-supplied identity/date that has no literal support.\n    if (identity.has(key) && !context.normalize(\"NFKC\").includes(text(value).normalize(\"NFKC\"))) continue;\n    const accepted = key === \"allParties\" ? supportedExtractedParties(text(value), context) : text(value);\n    if (accepted) input[key] = accepted;\n  }\n  const position = inferProceduralPosition(memoProcedureContext(input), text(input.clientName), text(input.otherParty),true);\n  if (!position.conflict && !position.needsActor) input.partyRole=memoPartyRole(present(input.partyRole)?text(input.partyRole):\"\",position);\n  if (!forumConflict && !position.conflict && !present(input.court) && position.court) input.court=position.court;\n  if (!forumConflict && !position.conflict && !present(input.courtCircuit) && position.courtCircuit) input.courtCircuit=position.courtCircuit;\n  const currentRequest=text(input.requests).normalize(\"NFKC\").replace(/[أإآ]/g,\"ا\");\n  const previousJudgment=[raw.judgmentNumber,raw.judgmentDate,raw.judgmentOperative,raw.judgmentCourt].some(present)||/(?:صدر|صدور)[^\\n.]{0,35}حكم|حكم\\s+سابق/u.test(context);\n  const newClaim=input.documentKind===\"claim\"||(!text(input.documentKind)||input.documentKind===\"auto\")&&text(input.partyRole).startsWith(\"مدع\")&&!/عليه|عليها/u.test(text(input.partyRole))&&/ندب\\s+خبير/u.test(text(raw.caseType));\n  const ordinarySubject=/^(?:مدني|تجاري|عقاري|إداري)$/u.test(text(input.caseType)",
++          "after": ", hasPriorCaseJudgment } from \"./procedural-position\";\nimport { resolveLegalDraftingRoute, legalRouteSummary } from \"./legal-drafting-routes\";\nimport { requestedDocumentType } from \"./document-classification\";\n\nexport const availableEvidenceMode = \"available_evidence\";\nconst required = { caseType: \"نوع القضية\", court: \"المحكمة\", clientName: \"اسم مقدم المذكرة\", otherParty: \"اسم الطرف الآخر\", partyRole: \"الصفة\", requests: \"الطلبات\" };\nconst text = (value: unknown) => typeof value === \"string\" ? value.trim() : \"\";\nexport const isMemoFieldAvailable = (value: unknown) => {\n  const current = text(value).normalize(\"NFKC\");\n  return Boolean(current) && !/^\\[[^\\]\\n]*غير (?:مذكور|مذكورة|وارد|واردة|محدد|محددة|متاح|متاحة)[^\\]\\n]*\\]$/u.test(current)\n    && !/^(?:auto|automatic|تحديد تلقائي|تلقائي|غير (?:مذكور|مذكورة|محدد|محددة|معلوم|معلومة|معروف|معروفة|متاح|متاحة)|مجهول|لم يذكر)$/iu.test(current);\n};\nconst present = isMemoFieldAvailable;\nconst partyText = (value: string) => value.normalize(\"NFKC\").replace(/[\\u064b-\\u065f\\u0670ـ]/gu, \"\").replace(/[^\\p{L}\\p{N}]+/gu, \" \").trim();\nconst partyRoleLabel = (value: string) => /^(?:ال)?(?:مدع[ىي](?:ة)?(?: عليه(?:ا)?)?|مست[أا]نف(?:ة)?(?: ضده(?:ا)?)?|طاعن(?:ة)?|مطعون ضده(?:ا)?|متهم(?:ة)?|مجني عليه(?:ا)?|شاهد(?:ة)?|خصم|موكل|عميل|طرف(?: أول| ثاني| آخر)?)$/u.test(partyText(value));\nfunction supportedExtractedParties(value: string, context: string) {\n  const source = ` ${partyText(context)} `;\n  return value.split(/[\\r\\n؛;]+/u).map(line => line.trim()).filter(line => {\n    if (!line) return false;\n    const parts = line.split(/\\s*[—–:：]\\s*/u);\n    // Structured output is one name and one role per line. Never approve a\n    // role label merely because that common label occurs in the case text.\n    if (parts.length > 2) return false;\n    const name = parts.length === 2 ? partyRoleLabel(parts[0]) ? parts[1] : parts[0] : line;\n    const literalName = partyText(name);\n    return literalName.length >= 3 && !partyRoleLabel(name) && source.includes(` ${literalName} `);\n  }).join(\"\\n\");\n}\nexport const hasProvisionalMemoCourt = (input: Record<string, unknown>) => input.courtInference === \"provisional_first_instance\" && input.court === \"المحكمة الكلية\";\n\nexport function preparationContext(raw: Record<string, unknown>) {\n  // Assistant replies and summaries are never evidence for a missing identity.\n  return [...new Set([raw.facts, raw.requests, raw.allParties, raw.caseStory, raw.documentContext].map(text).filter(Boolean))].join(\"\\n\\n\");\n}\nexport function prepareMemoDraft(raw: Record<string, unknown>, extracted: Record<string, unknown> = {}) {\n  const input: Record<string, unknown> = { ...raw };\n  for (const key of [...Object.keys(required), \"courtCircuit\"]) if (!present(input[key])) input[key] = \"\";\n  const carriedDefault = hasProvisionalMemoCourt(raw);\n  if (carriedDefault) { input.court = \"\"; delete input.courtInference; }\n  const context = preparationContext(raw);\n  const stated=statedIntakeFields(context,present(raw.clientName)?text(raw.clientName):\"\");\n  const forum=currentIntakeForum(context);\n  for (const [key,value] of Object.entries(stated)) if (key!==\"court\"&&key!==\"courtCircuit\"&&!present(input[key])) input[key]=value;\n  const forumConflict = forum.conflict || intakeCourtDisagrees(!carriedDefault && present(raw.court) ? raw.court : \"\", forum.court);\n  if (!forumConflict) for (const key of [\"court\", \"courtCircuit\"] as const) if (!present(input[key]) && forum[key]) input[key]=forum[key];\n  const inferred=inspectMatterType(context, forum.court);\n  if(inferred.caseType&&!inferred.conflict)input.caseType=refineMatterType(present(input.caseType)?text(input.caseType):\"\",inferred.caseType);\n  if (!present(input.facts) && text(raw.caseStory).length>=20) input.facts=text(raw.caseStory);\n  const identity = new Set([\"clientName\", \"otherParty\", \"caseNumber\", \"judgmentNumber\", \"judgmentDate\", \"notificationDate\", \"hearingDate\"]);\n  for (const [key, value] of Object.entries(extracted)) {\n    if (present(input[key]) || !text(value) || [\"documentKind\",\"court\",\"courtCircuit\"].includes(key) || key===\"caseType\"&&inferred.conflict) continue;\n    // Reject a model-supplied identity/date that has no literal support.\n    if (identity.has(key) && !context.normalize(\"NFKC\").includes(text(value).normalize(\"NFKC\"))) continue;\n    const accepted = key === \"allParties\" ? supportedExtractedParties(text(value), context) : text(value);\n    if (accepted) input[key] = accepted;\n  }\n  const position = inferProceduralPosition(memoProcedureContext(input), text(input.clientName), text(input.otherParty),true);\n  if (!position.conflict && !position.needsActor) input.partyRole=memoPartyRole(present(input.partyRole)?text(input.partyRole):\"\",position);\n  if (!forumConflict && !position.conflict && !present(input.court) && position.court) input.court=position.court;\n  if (!forumConflict && !position.conflict && !present(input.courtCircuit) && position.courtCircuit) input.courtCircuit=position.courtCircuit;\n  const currentRequest=text(input.requests).normalize(\"NFKC\").replace(/[أإآ]/g,\"ا\");\n  const previousJudgment=[raw.judgmentNumber,raw.judgmentDate,raw.judgmentOperative,raw.judgmentCourt].some(present)||hasPriorCaseJudgment(context);\n  const newClaim=input.documentKind===\"claim\"||(!text(input.documentKind)||input.documentKind===\"auto\")&&text(input.partyRole).startsWith(\"مدع\")&&!/عليه|عليها/u.test(text(input.partyRole))&&/ندب\\s+خبير/u.test(text(raw.caseType));\n  const ordinarySubject=/^(?:مدني|تجاري|عقاري|إداري)$/u.test(text(input.caseType))||!inferred.conflict&&!matterTypeDisagrees(text(input.caseType),inferred.caseType)&&/^(?:مدني|تجاري|عقاري|إداري)$/u.test(inferred.caseType",
++          "count": 1
++        }
++      ]
++    }
++  }
++}
+diff --git a/specs/292-loan-classification-recovery/spec.md b/specs/292-loan-classification-recovery/spec.md
+new file mode 100644
+index 0000000..87e23cb
+--- /dev/null
++++ b/specs/292-loan-classification-recovery/spec.md
+@@ -0,0 +1,16 @@
++# منع تعطيل القرض بسبب عنوانه أو نفي الحكم
++
++طلب المستخدم في17 ديسمبر2026: فهم المحكمة والنوع وعدم تعطيل إنشاء المسودة.
++
++## السبب والحدود
++أعيد إنتاج خطأ مؤكد: عبارة «لم يصدر حكم فيه» تمنع الافتراض الصياغي لمحكمة أول درجة. وأعيد إنتاج تعارض مصطنع عند وصول «دعوى مطالبة باقي قرض شخصي» في حقل caseType؛ لا يثبت ذلك أن الحقل نفسه محفوظ في السجل المصور. هذه اختبارات برمجية مصطنعة وليست فتوى اختصاص أو قضية حقيقية.
++
++## القبول
++- L1 القرض الشخصي غير التجاري ذو عنوان وصفي يصنف مدنياً، ولا يتعارض عنوانه مع الوقائع المدنية لمجرد اختلاف النص.
++- L2 نفي وجود حكم أو احتمال صدوره أو طلب إصداره لا يعد حكماً سابقاً. يظل الافتراض القائم «المحكمة الكلية» معلناً كافتراض لصياغة المسودة، دون اختلاق دائرة أو رقم أو إثبات الاختصاص.
++- L3 الحكم الحقيقي أو حقوله المقدمة لا يمحوه نفي الاستئناف أو عدم حضور الجلسة أو نفي حكم آخر. يظل الحكم الابتدائي مع طلب إلغائه مسار استئناف، لا دعوى جديدة.
++- L4 التصنيف المعترف به والمخالف للوقائع، أو موضوعان مستقلان متعارضان، لا يسويان باعتباط. تبقى مراجعة التعارض والمصادر والأطراف والدفع والصلاحيات كما هي.
++- L5 لا تتحول عبارة طلب الرد أو السداد بعد الصفة إلى اسم خصم وهمي؛ الأسماء الصريحة تبقى حرفية.
++- L6 تمر حالة القرض عبر تحضير المكتب والتحقق الخادمي دون مهمتي المحكمة/النوع المصطنعتين ودون رقم قضية. فحوص آلية فقط، لا إرسال ولا دفع ولا إنشاء سجل حي.
++
++الحل المختار: إصلاح الدلالة عند التحضير والتصنيف، لا حذف مهام الاستكمال عموماً أو إظهار نجاح زائف. أقوى اعتراض: قواعد اللغة محدودة؛ لذلك نختبر النفي والإثبات والتعارض ولا ندعي فهماً مضموناً لكل صيغة عربية.
+diff --git a/specs/292-loan-classification-recovery/tasks.md b/specs/292-loan-classification-recovery/tasks.md
+new file mode 100644
+index 0000000..82953d0
+--- /dev/null
++++ b/specs/292-loan-classification-recovery/tasks.md
+@@ -0,0 +1,7 @@
++# المهام
++
++- [x] توثيق فشل الانحدار الأصلي بوقائع اصطناعية.
++- [x] إصلاح تصنيف العنوان ونفي الحكم وحدود اسم الطرف وفقL1–L5.
++- [x] فحص المكتب والتحقق الخادمي والدورة مع المحافظة على التعارض والمصدر وفقL6.
++- [x] تثبيت استعادة البصمات ومراجعة مستقلة وتشغيل الفحوص ذات الصلة.
++- [ ] حفظ دليل الفحص ورفع الرقعة إلى طلب الدمج غير المنشور دون بيانات قضايا.
+diff --git a/specs/292-loan-classification-recovery/verification.md b/specs/292-loan-classification-recovery/verification.md
+new file mode 100644
+index 0000000..aa2d682
+--- /dev/null
++++ b/specs/292-loan-classification-recovery/verification.md
+@@ -0,0 +1,20 @@
++# دليل إصلاح292 —17 ديسمبر2026
++
++## السبب والفحص قبل التغيير
++فشلت6 من7 مجموعات انحدار جديدة بسبب السلوك الفعلي، لا بسبب إعداد الاختبار. السابع حافظ على تعارض حقيقي. تطابقت مهام المكتب المصطنعة مع الشاشة: court وlegal.route عند تمرير عنوان القرض فيcaseType مع نفي صدور حكم. يبقى موضع العنوان في سجل المستخدم غير متحقق؛ لم نقرأ ملف قضية حقيقياً.
++
++## التعديل
++- تطبيع العنوان الوصفي غير المصنف من ألفاظه، دون اختزال التصنيفات الغنية أو محو القطاع أو المسار المختلط أو الاختيار الصريح المخالف.
++- إثبات وجود حكم القضية واعٍ بنفي الوجود/الصدور والاحتمال/الطلب، دون نفي حكم لمجرد نفي الاستئناف أو الحضور. النقطتان والاقتباس الحقيقي لا يمحوان الحكم؛ السابقة المستشهد بها ليست حكماً لهذه القضية.
++- عدم استخراج متمم الطلب (برد/بسداد...) كاسم. الحفاظ على الاسم الصريح «آن» والتصريحات المتجاورة بعدو العطف، وعلى الاسم في سطرOCR يجمع رقماً أو تاريخاً مع بيان الأطراف. استبعاد الصفة الموجودة داخل عنوان حقل الحكم فقط. هذا يصلح أيضاً إخفاقappeal-pleading-sequence:72 القديم دون تعديل توقعه.
++- لا تغيير لواجهة أو قاعدة أو API أو كلمات مرور أو صلاحيات أو دفع أو مصادر قانونية. تحديد المحكمة افتراض صياغي معلن، لا فتوى اختصاص أو إثبات محكمة حالية مقيدة أو رقم دائرة.
++
++## بعد التعديل
++نجح التشغيل النهائي الموحّد140/140 اختباراً في16 ملفاً، بلا تخطي. شمل التصنيف والمحكمة والأطراف والتحضير والتحقق الخادمي والرقم الاختياري والسياق ومنع تعارض القضايا وحواجز87 ملفاً.
++
++ثلاث دورات اصطناعية عبرAPI الحقيقي: حالة القرض بعنوان وصفي، صحيفة عادية، ودفاع في قضية منظورة؛ جميعها بلا رقم قضية. نجح الحفظ فيledger/journal والتصديرHTML/DOCX وإيصالات إشعار وهمية محددة للمكتب، دون تكرار أو دفع. التحقق يقارن النص الأصلي المحفوظ حرفياً والنص الرئيسي بعد استبعاد علامات تخطيط الصفحات/العمود الجانبي، فلا يشترط تجاور نص انقسم عند صفحة. لا تعديل للمصدّر لتلبية الاختبار.
++
++حاجز جديد ذو بصمات واستعادة عكسية يعيد الملفين إلى6d53a3e؛ لم تتغيرmanifests القديمة. استبدال نص الاستعادة يستخدمcallback حتى لا تفسرعلامات$ الموجودة في التعبيرات النمطية كتعليمات استبدال. المراجعة المستقلة كشفت انحدارات التصنيف الغني وحدود النفي والأسماء وسطرOCR، وأعيد اختبارها بعد التصحيح؛ لا مانعP1 متبق ضمن العينة المراجعة.
++
++## الحدود
++هذا فحص منطق برمجي بعينات مصطنعة، لا إثبات جودة مزود حي أوOCR أوPDF بصري أو صلاحية إيداع. لم تنشأ مذكرة حية ولم يرسل بريد حقيقي أو يتغير طلب. نجاح هذه الفحوص لا يعني النشر: اتصال مصدرSite متوقف بسبب فشل تحقق شهادةTLS المعروف، ولم يُتجاوز أو يُكرر عبر مسار بديل. الرقعة تبقى مصدرية فيPR221، ولا تنشر الخلفية أو الواجهة بدمجها وحده. عطل تجميع البحث القانوني ومشكلة تصنيف رسالة رفض الإرسال أعمال منفصلة غير مصلحة هنا.
 diff --git a/tests/assistant-memo-action.test.mjs b/tests/assistant-memo-action.test.mjs
 index 3ae940a..4ccd3b1 100644
 --- a/tests/assistant-memo-action.test.mjs
@@ -910,21 +1146,22 @@ index 3ae940a..4ccd3b1 100644
  }
  const handoff = load('../lib/memo-handoff.ts');
 diff --git a/tests/complete-case-core-preserved.test.mjs b/tests/complete-case-core-preserved.test.mjs
-index f478bdc..81c1a70 100644
+index f478bdc..b6d523d 100644
 --- a/tests/complete-case-core-preserved.test.mjs
 +++ b/tests/complete-case-core-preserved.test.mjs
-@@ -5,11 +5,13 @@ import {createHash} from 'node:crypto';
+@@ -5,11 +5,14 @@ import {createHash} from 'node:crypto';
  import {restoreOfficeCompletion} from '../scripts/restore-office-completion.mjs';
  import {restoreMemoTrash} from '../scripts/restore-memo-trash.mjs';
  import {restoreCompleteCaseInput} from '../scripts/restore-complete-case-input.mjs';
 +import {restoreOptionalCaseNumber} from '../scripts/restore-optional-case-number.mjs';
 +import {restoreIntakeExtraction} from '../scripts/restore-intake-extraction.mjs';
++import {restoreLoanClassification} from '../scripts/restore-loan-classification.mjs';
  import {checkMemoCore} from '../scripts/check-memo-core-preserved.mjs';
  const manifest=JSON.parse(readFileSync(new URL('../specs/270-complete-case-input/protected-complete-input.json',import.meta.url),'utf8'));
  test('only scoped reviewed input changes restore the protected writing baseline',()=>{
   for(const [file,entry] of Object.entries(manifest.files)){
 -  const source=restoreOfficeCompletion(file,restoreMemoTrash(file,readFileSync(new URL('../'+file,import.meta.url),'utf8')));
-+  const source=restoreOfficeCompletion(file,restoreMemoTrash(file,restoreIntakeExtraction(file,restoreOptionalCaseNumber(file,readFileSync(new URL('../'+file,import.meta.url),'utf8')))));
++  const source=restoreOfficeCompletion(file,restoreMemoTrash(file,restoreIntakeExtraction(file,restoreOptionalCaseNumber(file,restoreLoanClassification(file,readFileSync(new URL('../'+file,import.meta.url),'utf8'))))));
    assert.equal(createHash('sha256').update(restoreCompleteCaseInput(file,source)).digest('hex'),entry.baseSha256);
    assert.throws(()=>restoreCompleteCaseInput(file,source+'\n// unreviewed extra change'),/Unreviewed change/);
   }
@@ -954,6 +1191,108 @@ index 2b19fd9..5194cfb 100644
  });
  
  test('court classification, names, practical requests and chronology cannot be skipped', () => {
+diff --git a/tests/loan-classification-core-preserved.test.mjs b/tests/loan-classification-core-preserved.test.mjs
+new file mode 100644
+index 0000000..a51e6e9
+--- /dev/null
++++ b/tests/loan-classification-core-preserved.test.mjs
+@@ -0,0 +1,17 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {readFileSync} from 'node:fs';
++import {createHash} from 'node:crypto';
++import {restoreLoanClassification} from '../scripts/restore-loan-classification.mjs';
++import {checkMemoCore} from '../scripts/check-memo-core-preserved.mjs';
++const hash=source=>createHash('sha256').update(source).digest('hex');
++const manifest=JSON.parse(readFileSync(new URL('../specs/292-loan-classification-recovery/protected-loan.json',import.meta.url),'utf8'));
++test('only exact reviewed semantic repairs restore all protected source baselines',()=>{
++ for(const [file,entry] of Object.entries(manifest.files)){
++  const source=readFileSync(new URL('../'+file,import.meta.url),'utf8');
++  assert.equal(hash(restoreLoanClassification(file,source)),entry.baseSha256,file);
++  assert.throws(()=>restoreLoanClassification(file,source+'\n// unreviewed mutation'),/Unreviewed loan classification change/,file);
++ }
++ assert.equal(checkMemoCore().protectedFiles,87);
++ assert.equal(restoreLoanClassification('unrelated.ts','unchanged'),'unchanged');
++});
+diff --git a/tests/loan-classification-recovery.test.mjs b/tests/loan-classification-recovery.test.mjs
+new file mode 100644
+index 0000000..fb213fe
+--- /dev/null
++++ b/tests/loan-classification-recovery.test.mjs
+@@ -0,0 +1,73 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {load} from './template-harness.mjs';
++const procedure=load('../lib/procedural-position.ts');
++const {prepareMemoDraft}=load('../lib/memo-preparation.ts');
++const {prepareOfficeIntake}=load('../lib/memo-office-intake.ts');
++// Entirely synthetic data for software acceptance, never a real pleading.
++const base={clientName:'الدائن الاصطناعي',otherParty:'المدين الاصطناعي',partyRole:'مدعٍ',documentKind:'claim',caseType:'مدني',facts:'أنا المدعي. أقرضت صديقي قرضاً شخصياً مقداره 15000 دينار، سدد منه 3500 وبقي 11500 دينار. لا توجد شركة أو علاقة عمل أو علاقة إيجارية بيننا. القرض شخصي وليس معاملة تجارية.',requests:'أطلب إلزام المدعى عليه برد باقي القرض الشخصي 11500 دينار والمصروفات.'};
++test('negated same-case judgment cannot block the existing first-instance drafting default',()=>{
++ for(const phrase of ['لم يصدر حكم فيه.','لم يسبق أن صدر حكم في هذه القضية.','لا يوجد حكم سابق.','لم يصدر أي حكم سابق.','لا يوجد أي حكم سابق.','لا يوجد في هذه القضية حكم سابق.','لم يكن قد صدر حكم في هذه القضية.','الحكم لم يصدر بعد.','لم أرفع دعوى عن هذا القرض سابقاً، ولم يصدر حكم فيه، ولا يوجد ملف تنفيذ أو استئناف أو اتفاق تحكيم.']){
++  const r=prepareMemoDraft({...base,facts:base.facts+' '+phrase});
++  assert.equal(r.input.court,'المحكمة الكلية',phrase);assert.equal(r.input.courtInference,'provisional_first_instance',phrase);
++  assert.equal(r.legalRoute.status,'ready',phrase);assert.ok(!r.input.courtCircuit);assert.ok(!r.input.caseNumber);
++ }
++});
++test('descriptive personal-loan type is a subject, not a second conflicting proceeding',()=>{
++ for(const caseType of ['دعوى مطالبة باقي قرض شخصي','مطالبة برد القرض الشخصي','دعوى مدنية لمطالبة باقي القرض']){
++  const r=prepareMemoDraft({...base,caseType,facts:base.facts+' لم يصدر حكم فيه.'});
++  assert.equal(r.input.caseType,caseType.includes('مدنية')?caseType:'مدني',caseType);assert.equal(r.legalRoute.status,'ready',caseType);
++  assert.equal(r.input.court,'المحكمة الكلية');assert.equal(r.missingFields.length,0);
++ }
++});
++test('office and server accept the same synthetic loan without artificial court/type/number tasks',()=>{
++ const raw={...base,caseType:'دعوى مطالبة باقي قرض شخصي',facts:base.facts+' لم يصدر حكم فيه.'};
++ const office=prepareOfficeIntake(raw);
++ assert.deepEqual(Array.from(office.officeReviewNeeds),[]);
++ assert.equal(office.input.facts,raw.facts);assert.equal(office.input.requests,raw.requests);
++ const security=load('../lib/request-security.ts',{'@/db':{getD1(){throw Error('No live database allowed');}}});
++ const {validateMemoInput}=load('../lib/memo-input.ts',{'@/lib/request-security':security});
++ const validated=validateMemoInput({...raw,draftMode:'available_evidence'});
++ assert.equal(validated.caseType,'مدني');assert.equal(validated.court,'المحكمة الكلية');assert.equal(validated.legalRoute.status,'ready');
++ assert.equal(validated.caseNumber,'');
++});
++test('a current explicit classification conflict and two independent subjects remain reviewable',()=>{
++ for(const caseType of ['تجاري','دعوى تجارية عن قرض']){
++  const r=prepareMemoDraft({...base,caseType});assert.notEqual(r.legalRoute.status,'ready',caseType);
++ }
++ const r=prepareMemoDraft({...base,facts:'أطالب بأجوري المتأخرة وأطالب بإخلاء شقة أؤجرها لنفس الشخص.'});
++ assert.notEqual(r.legalRoute.status,'ready');
++ for(const [caseType,facts] of [['عمالي قطاع أهلي وإيجارات','أنا عامل في شركة خاصة وأطالب بأجوري المتأخرة.'],['أحوال شخصية وعقاري','أطلب النفقة والحضانة بعد الطلاق.']]){
++  const mixed=prepareMemoDraft({...base,caseType,facts,requests:'أطلب الحكم بطلباتي في هذا النزاع الاصطناعي.'});
++  assert.equal(mixed.input.caseType,caseType);assert.notEqual(mixed.legalRoute.status,'ready');
++ }
++ assert.equal(procedure.refineMatterType('عمالي قطاع أهلي — أجور','عمالي'),'عمالي قطاع أهلي — أجور');
++});
++test('an actual judgment stays material even when appeal, attendance or another judgment is negated',()=>{
++ for(const phrase of ['صدر حكم في هذه القضية.','حكم سابق في هذه القضية.','صدر حكم: ألزم المدين برد المبلغ.','يوجد حكم سابق: قضى برد المبلغ.','ورد في ملف هذه القضية: «صدر حكم بإلزام المدين بالمبلغ».','لم أستأنف الحكم السابق.','لم أكن حاضراً عندما صدر حكم برفض دعواي.','لم يصدر حكم في الاستئناف، لكن صدر حكم ابتدائي في هذه القضية.']){
++  const r=prepareMemoDraft({...base,facts:base.facts+' '+phrase});
++  assert.notEqual(r.input.courtInference,'provisional_first_instance',phrase);
++ }
++ const structured=prepareMemoDraft({...base,facts:base.facts+' لم يصدر حكم في الاستئناف.',judgmentNumber:'SYNTHETIC-ONLY'});
++ assert.notEqual(structured.input.courtInference,'provisional_first_instance');
++ const appeal=prepareMemoDraft({...base,documentKind:'auto',facts:base.facts+' أصدرت المحكمة الكلية حكمها برفض دعواي في هذه القضية.',requests:'أطلب إلغاء الحكم والقضاء برد القرض.'});
++ assert.equal(appeal.input.court,'محكمة الاستئناف');assert.equal(appeal.input.partyRole,'مستأنف');assert.equal(appeal.legalRoute.status,'ready');
++});
++test('future requested or unrelated judgments do not create a fictitious current judgment',()=>{
++ for(const phrase of ['إذا صدر حكم فسأدرسه.','إذا كان قد صدر حكم فسأراجعه.','لو أن المحكمة أصدرت حكمها فسأراجعه.','في حال صدور حكم سأراجعه.','أطلب صدور حكم برد القرض.','أطلب من المحكمة صدور حكم برد القرض.','في قضية أخرى صدر حكم برفض الدعوى.','أستند إلى حكم سابق للاستشهاد فقط.']){
++  const r=prepareMemoDraft({...base,facts:base.facts+' '+phrase});
++  assert.equal(r.input.court,'المحكمة الكلية',phrase);assert.equal(r.input.courtInference,'provisional_first_instance',phrase);
++ }
++});
++test('a relief complement is not a named party, while literal caption names survive',()=>{
++ assert.equal(procedure.extractNamedCaseParties('أطلب إلزام المدعى عليه برد باقي القرض الشخصي 11500 دينار.').length,0);
++ for(const text of ['المدعى عليه: بدر الاختباري','المدعى عليه بدر الاختباري','بدر الاختباري — المدعى عليه','أطلب إلزام المدعى عليه بدر الاختباري برد القرض']){
++  const parties=procedure.extractNamedCaseParties(text);assert.equal(parties.length,1,text);assert.equal(parties[0].name,'بدر الاختباري',text);
++ }
++ assert.equal(procedure.extractNamedCaseParties('منطوق الحكم المستأنف: منطوق اختباري كما ورد.').length,0);
++ assert.equal(procedure.extractNamedCaseParties('المدعى عليها: آن الاختبارية')[0].name,'آن الاختبارية');
++ assert.equal(procedure.extractNamedCaseParties('المدعى عليه: برد الاختباري')[0].name,'برد الاختباري');
++ assert.equal(procedure.extractNamedCaseParties('رقم القضية: 123/2026، المدعي: سالم الاختباري')[0].name,'سالم الاختباري');
++ assert.equal(procedure.extractNamedCaseParties('تاريخ الحكم: 2026-01-01، المدعى عليه: بدر الاختباري')[0].name,'بدر الاختباري');
++ assert.deepEqual(Array.from(procedure.extractNamedCaseParties('أطلب إلزام المدعى عليه بدر الاختباري برد القرض، والمدعي: سالم الاختباري'),p=>p.name),['بدر الاختباري','سالم الاختباري']);
++});
 diff --git a/tests/management-memo-intake-recovery.test.mjs b/tests/management-memo-intake-recovery.test.mjs
 new file mode 100644
 index 0000000..2ede1a3
@@ -1165,7 +1504,7 @@ index 0000000..1b333b5
 + assert.match(reasoning.caseReasoningInstructions,/لا تختلقه ولا تنقل رقم الحكم/);
 +});
 diff --git a/tests/memo-cycle-acceptance.test.mjs b/tests/memo-cycle-acceptance.test.mjs
-index dc168b1..45ca981 100644
+index dc168b1..09f2244 100644
 --- a/tests/memo-cycle-acceptance.test.mjs
 +++ b/tests/memo-cycle-acceptance.test.mjs
 @@ -7,7 +7,7 @@ import {emailHarness} from './fixtures/user-email-harness.mjs';
@@ -1173,7 +1512,7 @@ index dc168b1..45ca981 100644
  // The API, input/route/content validators, pleading construction, ledger,
  // SQLite migrations/triggers, notification outbox and DOCX/HTML exporters are real.
 -test('synthetic API cycle saves exact output, exports it and accepts deduplicated office notifications',async t=>{
-+for(const scenario of [{kind:'claim',role:'مدعٍ',requests:'إلزام الخصم بسداد مبلغ الاختبار.'},{kind:'defense',role:'مدعى عليه',requests:'رفض المطالبة غير المثبتة واحتياطياً خصم السداد الثابت.'}])test('synthetic '+scenario.kind+' API cycle without a case number saves exact output, exports it and accepts deduplicated office notifications',async t=>{
++for(const scenario of [{label:'loan inference',kind:'claim',role:'مدعٍ',caseType:'دعوى مطالبة باقي قرض شخصي',court:'',facts:'واقعة اصطناعية للاختبار فقط بشأن مبلغ لم يتم سداده. أقرضت الطرف الآخر قرضاً شخصياً قدره 15000 دينار، ورد 3500 وبقي 11500 دينار. القرض ليس معاملة تجارية ولم يصدر حكم فيه.',requests:'إلزام الخصم برد باقي القرض الشخصي 11500 دينار.'},{kind:'claim',role:'مدعٍ',requests:'إلزام الخصم بسداد مبلغ الاختبار.'},{kind:'defense',role:'مدعى عليه',requests:'رفض المطالبة غير المثبتة واحتياطياً خصم السداد الثابت.'}])test('synthetic '+(scenario.label||scenario.kind)+' API cycle without a case number saves exact output, exports it and accepts deduplicated office notifications',async t=>{
   const storage=emailHarness(),templates=templateHarness();
   t.after(()=>{storage.close();templates.cleanup();});
   await storage.configure({notifyUsers:false});
@@ -1183,8 +1522,8 @@ index dc168b1..45ca981 100644
   const input={contactEmail:'',contactPhone:'80000000',informationConfirmed:true,draftMode:'available_evidence',
 -  caseType:'مدني',documentKind:'claim',clientName:'طرف اصطناعي ألف',otherParty:'طرف اصطناعي باء',partyRole:'مدعٍ',
 -  facts:'واقعة اصطناعية للاختبار فقط بشأن مبلغ لم يتم سداده.',requests:'إلزام الخصم بسداد مبلغ الاختبار.',
-+  caseType:'مدني',documentKind:scenario.kind,court:'المحكمة الكلية',caseStage:scenario.kind==='defense'?'قضية منظورة أمام أول درجة':'قبل رفع الدعوى',clientName:'طرف اصطناعي ألف',otherParty:'طرف اصطناعي باء',partyRole:scenario.role,
-+  facts:'واقعة اصطناعية للاختبار فقط بشأن مبلغ لم يتم سداده.',requests:scenario.requests,
++  caseType:scenario.caseType||'مدني',documentKind:scenario.kind,court:scenario.court??'المحكمة الكلية',caseStage:scenario.kind==='defense'?'قضية منظورة أمام أول درجة':'قبل رفع الدعوى',clientName:'طرف اصطناعي ألف',otherParty:'طرف اصطناعي باء',partyRole:scenario.role,
++  facts:scenario.facts||'واقعة اصطناعية للاختبار فقط بشأن مبلغ لم يتم سداده.',requests:scenario.requests,
    caseStory:'هذه رواية اصطناعية مستقلة، لا تتضمن ملف عميل أو سندا قانونيا حقيقيا.'};
   const application='ينصب الخلاف على مبلغ لم يتم سداده بحسب المدخلات، ولذلك يلزم مقابلة قيمة المطالبة بمستند أصل التعامل وتحديد الرصيد محل النزاع.';
   const objection='قد ينازع الخصم في بقاء الرصيد أو يدعي سداداً لم ترد مستنداته ضمن بيانات الاختبار.';
@@ -1197,7 +1536,7 @@ index dc168b1..45ca981 100644
    if(options.schema?.properties?.checks){
     const dictionary=JSON.parse(options.input);
     const selected=dictionary.checkOptions.find(x=>x.status==='addressed'&&x.applicationQuote.includes(application));
-@@ -59,10 +59,11 @@ test('synthetic API cycle saves exact output, exports it and accepts deduplicate
+@@ -59,18 +59,28 @@ test('synthetic API cycle saves exact output, exports it and accepts deduplicate
   const result=await POST(new Request('https://example.test/api/legal/memo',{method:'POST',headers:{Origin:'https://example.test','Content-Type':'application/json'},body:JSON.stringify(input)}));
   const body=await result.json();
   assert.equal(result.status,200,JSON.stringify(body));assert.ok(modelCalls>=3);
@@ -1206,10 +1545,29 @@ index dc168b1..45ca981 100644
   const saved=storage.sqlite.prepare('SELECT status,input_json,output_text FROM management_memo_requests WHERE id=?').get(body.requestId);
   assert.equal(saved.status,'needs_review');assert.equal(saved.output_text,body.memo);
   assert.equal(JSON.parse(saved.input_json).facts,input.facts);assert.equal(JSON.parse(saved.input_json).caseStory,input.caseStory);
++ assert.equal(JSON.parse(saved.input_json).caseType,'مدني');assert.equal(JSON.parse(saved.input_json).court,'المحكمة الكلية');
 + assert.equal(JSON.parse(saved.input_json).caseNumber,'');assert.doesNotMatch(body.memo,/رقم (?:القضية|الدعوى):/u);
   const journal=storage.sqlite.prepare('SELECT output_text FROM management_memo_journal WHERE request_id=? ORDER BY id DESC LIMIT 1').get(body.requestId);
   assert.equal(journal.output_text,body.memo);
   const document=load('../lib/pleading-document.ts'),word=load('../lib/pleading-docx.ts');
+  assert.equal(document.pleadingText(body.document),body.memo);
+  const html=document.renderPleadingHtml(body.document),docx=word.exportPleadingDocx(body.document);
+- assert.ok(html.includes(input.facts));assert.ok(html.includes(input.requests));
++ // Pagination splits paragraphs, with the separate first-page sidebar between
++ // their serialized fragments. Compare exact main text, not byte adjacency
++ // across layout markup/sidebars; saved input bytes remain checked above.
++ const visibleHtml=html.replace(/<head>[\s\S]*?<\/head>/u,'').replace(/<td class="sidebar">[\s\S]*?<\/td>/gu,'').replace(/<footer>[\s\S]*?<\/footer>/gu,'').replace(/<br\s*\/?\s*>/gu,'\n').replace(/<[^>]+>/gu,'');
++ assert.ok(visibleHtml.includes(input.facts));
++ assert.ok(html.includes(input.requests));
+  assert.deepEqual([...docx.slice(0,2)],[80,75]);
+- const xml=Buffer.from(docx).toString('utf8');assert.ok(xml.includes(input.facts));assert.ok(xml.includes(input.requests));
++ const xml=Buffer.from(docx).toString('utf8');
++ const documentXml=xml.match(/<w:document\s[\s\S]*?<\/w:document>/u)?.[0];assert.ok(documentXml);
++ const wordMain=documentXml.replace(/(<w:tr><w:tc>[\s\S]*?<\/w:tc>)<w:tc>[\s\S]*?<\/w:tc><\/w:tr>/gu,'$1</w:tr>').replace(/<[^>]+>/gu,'');
++ assert.ok(wordMain.includes(input.facts));assert.ok(xml.includes(input.requests));
+  for(const exported of [html,xml])assert.doesNotMatch(exported,/80000000/);
+  const deliveries=storage.sqlite.prepare('SELECT event_type,status,record_id FROM notification_email_deliveries').all();
+  assert.equal(deliveries.length,2);assert.ok(deliveries.every(x=>x.status==='accepted'&&x.record_id===body.requestId));
 diff --git a/tests/memo-document-context.test.mjs b/tests/memo-document-context.test.mjs
 new file mode 100644
 index 0000000..a14e16b
@@ -1284,21 +1642,22 @@ index 0000000..a14e16b
 +});
 diff --git a/tests/memo-intake-core-preserved.test.mjs b/tests/memo-intake-core-preserved.test.mjs
 new file mode 100644
-index 0000000..6779c98
+index 0000000..3370c6b
 --- /dev/null
 +++ b/tests/memo-intake-core-preserved.test.mjs
-@@ -0,0 +1,19 @@
+@@ -0,0 +1,20 @@
 +import test from 'node:test';
 +import assert from 'node:assert/strict';
 +import {readFileSync} from 'node:fs';
 +import {createHash} from 'node:crypto';
 +import {restoreIntakeExtraction} from '../scripts/restore-intake-extraction.mjs';
++import {restoreLoanClassification} from '../scripts/restore-loan-classification.mjs';
 +import {checkMemoCore,instructionDigest} from '../scripts/check-memo-core-preserved.mjs';
 +const hash=source=>createHash('sha256').update(source).digest('hex');
 +const manifest=JSON.parse(readFileSync(new URL('../specs/289-intake-extraction-recovery/protected-intake.json',import.meta.url),'utf8'));
 +test('only the reviewed extraction/context changes restore the exact prior source and retain model instructions',()=>{
 + for(const [file,entry] of Object.entries(manifest.files)){
-+  const source=readFileSync(new URL('../'+file,import.meta.url),'utf8'),restored=restoreIntakeExtraction(file,source);
++  const source=restoreLoanClassification(file,readFileSync(new URL('../'+file,import.meta.url),'utf8')),restored=restoreIntakeExtraction(file,source);
 +  assert.equal(hash(restored),entry.baseSha256,file);assert.equal(hash(source),entry.reviewedSha256,file);
 +  assert.throws(()=>restoreIntakeExtraction(file,source+'\n// unreviewed additional mutation'),/Unreviewed intake extraction change/,file);
 +  if(file==='app/api/legal/memo/route.ts')assert.equal(instructionDigest(source),instructionDigest(restored));
@@ -1308,20 +1667,21 @@ index 0000000..6779c98
 + assert.equal(restoreIntakeExtraction('unrelated.ts','unchanged'),'unchanged');
 +});
 diff --git a/tests/memo-office-core-preserved.test.mjs b/tests/memo-office-core-preserved.test.mjs
-index 1f20dd2..9d3cba2 100644
+index 1f20dd2..a40fafb 100644
 --- a/tests/memo-office-core-preserved.test.mjs
 +++ b/tests/memo-office-core-preserved.test.mjs
-@@ -4,11 +4,12 @@ import {readFileSync} from 'node:fs';
+@@ -4,11 +4,13 @@ import {readFileSync} from 'node:fs';
  import {createHash} from 'node:crypto';
  import {restoreOfficeCompletion} from '../scripts/restore-office-completion.mjs';
  import {restoreMemoTrash} from '../scripts/restore-memo-trash.mjs';
 +import {restoreIntakeExtraction} from '../scripts/restore-intake-extraction.mjs';
++import {restoreLoanClassification} from '../scripts/restore-loan-classification.mjs';
  import {checkMemoCore} from '../scripts/check-memo-core-preserved.mjs';
  const manifest=JSON.parse(readFileSync(new URL('../specs/271-office-completion/protected-office-completion.json',import.meta.url),'utf8'));
  test('only the exact reviewed intake and office completion changes restore the existing protected engine',()=>{
   for(const [file,entry] of Object.entries(manifest.files)){
 -  const source=readFileSync(new URL('../'+file,import.meta.url),'utf8');
-+  const source=restoreIntakeExtraction(file,readFileSync(new URL('../'+file,import.meta.url),'utf8'));
++  const source=restoreIntakeExtraction(file,restoreLoanClassification(file,readFileSync(new URL('../'+file,import.meta.url),'utf8')));
    assert.equal(createHash('sha256').update(restoreOfficeCompletion(file,restoreMemoTrash(file,source))).digest('hex'),entry.baseSha256);
    assert.throws(()=>restoreOfficeCompletion(file,restoreMemoTrash(file,source+'\n// unreviewed mutation')),/Unreviewed (?:selected memo trash )?change/);
   }
