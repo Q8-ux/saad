@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-19T04:20:55.421097Z",
+  "generated_at": "2026-12-19T06:24:55.341704Z",
   "refresh_interval_minutes": 30,
   "records": [],
   "sources": [
@@ -12,7 +12,7 @@
       "status": "unavailable",
       "records": 0,
       "last_success_at": null,
-      "last_checked_at": "2026-12-19T04:20:55.421097Z",
+      "last_checked_at": "2026-12-19T06:24:55.341704Z",
       "details": "No verified current records; source may require JavaScript, authorized API or a markup update",
       "attempts": [
         {
@@ -35,20 +35,16 @@
       "status": "unavailable",
       "records": 0,
       "last_success_at": null,
-      "last_checked_at": "2026-12-19T04:20:55.421097Z",
+      "last_checked_at": "2026-12-19T06:24:55.341704Z",
       "details": "No verified current records; source may require JavaScript, authorized API or a markup update",
       "attempts": [
         {
           "url": "https://investoman.om/investment-opportunities",
-          "error": "ConnectTimeout"
+          "error": "SSLError"
         },
         {
           "url": "https://www.investoman.om/investment-opportunities",
-          "error": "ConnectTimeout"
-        },
-        {
-          "url": "https://investoman.om/investment-opportunities",
-          "error": "browser_TimeoutError"
+          "error": "SSLError"
         }
       ]
     },
