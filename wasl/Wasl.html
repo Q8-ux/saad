@@ -1,0 +1,113 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>وصل | إعداد رسائل إنستغرام</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f4;color:#13362f;font:16px/1.75 Cairo,"Noto Sans Arabic",Tahoma,sans-serif}
+header{background:#103f36;color:white}header>div,main{max-width:1110px;margin:auto;padding:16px 5%}
+header>div,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header b{font-size:25px;display:flex;align-items:center;gap:10px}
+small,p{color:#486660}header small{color:#d5ede3}h1,h2,p{margin:0}h1{font-size:clamp(25px,4vw,36px);margin-top:10px}h2{font-size:20px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start;margin:22px 0}
+section,details{min-width:0;border:1px solid #d2ddd8;border-radius:18px;padding:clamp(16px,3vw,26px);background:white}
+label,summary{display:block;font-weight:bold}summary{display:list-item;cursor:pointer}
+label+label{margin-top:14px}
+input,textarea,button{font:inherit;border-radius:10px;border:1px solid #adbfba;padding:9px 12px;min-height:46px}
+input,textarea{display:block;width:100%;margin-top:5px;background:#fafcfa;color:#163c33}textarea{resize:vertical}
+button{background:#12634e;color:white;border:1px solid #12634e;cursor:pointer;font-weight:bold}
+button:hover{filter:brightness(.94)}button.alt{background:#fff;color:#125740}button:disabled{cursor:default;background:#e2eae6;color:#475d54;border-color:#e2eae6}
+:focus-visible{outline:3px solid #ce7317;outline-offset:3px}
+.chat{display:flex;flex-direction:column;align-items:start;gap:10px;background:#edf3ef;border-radius:14px;padding:18px;margin:16px 0}
+.bubble{max-width:94%;background:white;border-radius:15px 4px 15px 15px;padding:10px 14px}
+.me{background:#16483d;color:white;align-self:end;border-radius:4px 15px 15px 15px}
+.bubble,pre,li{overflow-wrap:anywhere;white-space:pre-wrap}
+pre{font:inherit;background:#f4f6f4;padding:16px;border-radius:12px}
+.check{display:flex;gap:8px;font-weight:400;align-items:center;margin:12px 0}.check input{width:20px;min-height:20px;accent-color:#125740;margin:0}
+#warning{color:#9b3c13}#notice{min-height:2em}details{margin-bottom:20px}li{margin-block:8px}ol{padding-right:22px}
+@media(max-width:760px){.grid{grid-template-columns:1fr}header>div{padding-block:10px}}
+</style>
+<header><div><b><svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true" fill="none" stroke="#beef9a" stroke-width="3" stroke-linecap="round"><path d="M12 19l-3 3a6 6 0 008 9l6-6a6 6 0 00-1-10M24 17l3-3a6 6 0 00-8-9l-6 6a6 6 0 001 10M14 22l8-8"/></svg>وصل</b><small>محاكاة محلية · لا يتم إرسال رسائل</small></div></header>
+<main><h1>من التعليق إلى رابط الملف</h1><p>جهّز الردود لمنشور واحد واختبرها قبل نقلها إلى Manychat.</p>
+<div class="grid"><section><h2>١. إعداد الحملة</h2>
+<label>اسم المادة<input id="asset" value="دليل كتابة المشهد"></label>
+<label>كلمات التعليق، افصل بينها بفاصلة<input id="terms" value="مشهد، دليل"></label>
+<label>رابط المادة المباشر<input id="destination" dir="ltr" type="url" placeholder="https://…" aria-describedby="warning"></label>
+<small id="warning" aria-live="polite"></small>
+<label>رسالة البداية<textarea id="opening" rows="2">هلا فيك، تبي أرسل لك الرابط هني؟</textarea></label>
+<label>رسالة التسليم<textarea id="delivery" rows="2">تفضل، هذا الرابط اللي طلبته. إذا ما فتح معاك، رد علي هني.</textarea></label>
+</section>
+<section><h2>٢. جرّب المحادثة</h2>
+<label>تعليق المتابع<input id="comment" value="أبي دليل لو سمحت"></label>
+<label class="check"><input type="checkbox" id="repeat">هذا تعليق آخر من نفس الحساب على المنشور</label>
+<div class="chat" id="preview" aria-live="polite"></div>
+<small>المحاكاة تطابق كلمات كاملة وتتجاهل التشكيل. اختبر المطابقة الفعلية في حسابك قبل التفعيل.</small>
+</section></div>
+<details open><summary>٣. إعدادات الحملة وخطوات النقل</summary>
+<pre id="plan"></pre>
+<div class="row"><button id="save">تنزيل خطة التشغيل</button><button class="alt" id="copy">نسخ الخطة</button></div>
+<p role="status" id="notice"></p>
+<ol><li>في Manychat افتح Automations ثم My Automations واختر New Automation ثم Auto-DM links from comments.</li>
+<li>حدد المنشور أو الريل المقصود. انقل الكلمات والرسالتين ونص الزر والرابط من الخطة.</li>
+<li>افتح الوجهة في نافذة خاصة للتأكد من صلاحية العرض للجمهور المطلوب. تجنب نشر مستندات خاصة أو رابط قابل للتعديل.</li>
+<li>استخدم المعاينة وراجع الرد في حال عدم الضغط على الزر. بعد قرار التفعيل، اختبر من حساب مختلف بتعليق أول.</li>
+<li>سجّل عدد الرسائل التي تحمل الرابط وعدد المستلمين الذين نقروا عليه من نفس المجموعة. لا تعتبر النقر تحميلا أو شراء.</li></ol>
+<small>خطة نصية للنقل اليدوي. تبقى البيانات في الصفحة حتى إغلاقها، واحفظ الخطة للاحتفاظ بالنصوص.</small></details></main>
+<script>
+function cleanWords(text){
+  return String(text).normalize('NFKC').toLowerCase().replace(/[\u0640\u064b-\u065f\u0670]/gu,'').replace(/[أإآٱ]/gu,'ا').replace(/[^\p{L}\p{N}]+/gu,' ').trim()
+}
+function inspectUrl(text){
+  let u
+  try{u=new URL(text.trim())}catch{return 'أدخل رابط الوجهة الكامل باستخدام HTTPS'}
+  if(u.protocol!=='https:'||u.username||u.password||!u.hostname.includes('.'))return 'استخدم رابط HTTPS مباشرًا من دون بيانات دخول.'
+  if(['my.many.chat','l.instagram.com','l.facebook.com'].includes(u.hostname.replace(/\.$/,'')))return 'هذا رابط تحويل. استخدم عنوان المادة الأصلي الخاص بحملتك.'
+  if([...u.searchParams.keys()].some(k=>/^(token|access_token|signature|api_key|x-amz-signature|x-goog-signature)$/i.test(k)))return 'يبدو أن الرابط يحمل بيانات وصول خاصة أو مؤقتة. اختر رابط مشاركة ثابتًا.'
+  return ''
+}
+function simulate(terms,comment,first=true){
+  if(!first)return 'repeat'
+  const input=' '+cleanWords(comment)+' '
+  const match=terms.split(/[,،\n]/u).map(cleanWords).filter(Boolean).some(q=>input.includes(' '+q+' '))
+  return match?'opening':'miss'
+}
+const $=id=>document.getElementById(id),read=id=>$(id).value.trim()
+function render(accepted=false){
+ const title=read('asset'),terms=read('terms'),intro=read('opening'),body=read('delivery'),url=read('destination')
+ const warning=inspectUrl(url),error=warning||(!title||!cleanWords(terms)||!intro||!body?'أكمل اسم المادة والكلمات والرسالتين.':'')
+ $('warning').textContent=error
+ $('notice').textContent=''
+ $('save').disabled=$('copy').disabled=Boolean(error)
+ const chat=$('preview')
+ chat.replaceChildren()
+ function add(t,cls='bubble',tag='div'){
+  const n=document.createElement(tag);n.textContent=t;n.className=cls;chat.append(n);return n
+ }
+ const result=simulate(terms,read('comment'),!$('repeat').checked)
+ if(read('comment'))add(read('comment'),'bubble me')
+ if(result==='repeat')add('التعليق اللاحق لا يبدأ مسارًا جديدًا على هذا المنشور.')
+ else if(result==='miss')add('لا توجد كلمة مطابقة. لن تبدأ الرسالة الخاصة.')
+ else{
+  add(intro||'اكتب رسالة البداية')
+  if(accepted){
+    add('أرسل الرابط','bubble me')
+    add(body)
+    if(error)add(error)
+    else add(title+'\n'+url).dir='auto'
+    add('إعادة الاختبار','alt','button').onclick=()=>render()
+  }else add('أرسل الرابط','','button').onclick=()=>render(true)
+ }
+ const keyword=terms.split(/[,،\n]/).find(w=>cleanWords(w))?.trim()||'…'
+ $('plan').textContent=['المادة — '+title,'نص المنشور — اكتب «'+keyword+'» في التعليقات عشان يوصلك رابط '+title+' بالخاص.','الكلمات — '+terms,'رسالة البداية — '+intro,'زر الموافقة — أرسل الرابط','عند عدم الضغط — توقف','بعد الضغط — '+body,'زر الوجهة — افتح المادة',warning?'أضف رابطًا مباشرًا صالحًا':url].join('\n')
+}
+document.addEventListener('input',()=>render())
+$('save').onclick=()=>{
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob(['\uFEFF',$('plan').textContent,'\n\n',document.querySelector('ol').innerText],{type:'text/plain;charset=utf-8'}))
+ a.download='Wasl-Plan.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+}
+$('copy').onclick=async()=>{
+ try{await navigator.clipboard.writeText($('plan').textContent);$('notice').textContent='تم نسخ الخطة.'}
+ catch{const r=document.createRange();r.selectNodeContents($('plan'));window.getSelection().removeAllRanges();window.getSelection().addRange(r);$('notice').textContent='النص محدد، اختر نسخ من جهازك.'}
+}
+render()
+</script></html>
