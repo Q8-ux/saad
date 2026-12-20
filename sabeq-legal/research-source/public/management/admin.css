@@ -69,6 +69,12 @@ html:has(dialog.memo-detail[open]){overflow:hidden}
 
 :where(.memo-row-action){position:sticky;inset-inline-end:0;background:#fff;z-index:1;min-width:130px;border-inline-start:1px solid var(--line)}
 .memo-row-action button{white-space:nowrap}
+.memo-row-controls,.memo-direct-export{display:grid;gap:8px;min-inline-size:0}
+.memo-direct-export button{min-block-size:44px;inline-size:100%;white-space:normal}
+.memo-row-action .memo-direct-export button{white-space:normal}
+.memo-actions-body .memo-direct-export{grid-template-columns:repeat(2,minmax(0,1fr))}
+.memo-actions-body .memo-direct-export button{min-inline-size:0}
+@media(max-width:480px){.memo-actions-body .memo-direct-export{grid-template-columns:minmax(0,1fr)}}
 .memo-action-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-block:12px 24px}
 .memo-action-grid button{text-align:start;min-height:52px}
 .memo-action-grid button:disabled{cursor:not-allowed}
@@ -92,3 +98,4 @@ html:has(dialog.memo-detail[open]){overflow:hidden}
 .memo-trash-confirm-list bdi{display:block;color:var(--muted);font-size:14px}
 #memo-trash-operation-status{white-space:pre-wrap;overflow-wrap:anywhere;font-size:17px;line-height:1.9}
 @media(max-width:600px){.memo-selection-toolbar{padding:16px;align-items:stretch}.memo-selection-toolbar .actions{inline-size:100%;margin-inline-start:0}.memo-selection-toolbar .actions button{flex:1;min-inline-size:130px}.memo-selection-column{padding-inline:8px;min-inline-size:64px}.memo-select-control{flex-direction:column;gap:3px}.memo-trash-confirm-list{padding-inline-start:20px}}
+

@@ -117,3 +117,24 @@ test('generated documents are mirrored and both entrypoints load exports before 
     const html=readFileSync(new URL(path,import.meta.url),'utf8');assert.ok(html.indexOf('./memo-documents.js')<html.indexOf('./admin.js'));assert.match(html,/admin\.js\?v=20261217-memo-trash1/);
   }
 });
+
+test('saved memos expose Word and print/PDF directly in row and expanded record detail',async()=>{
+  const f=fixture();
+  for(const role of ['administrator','memo_supervisor']){
+    f.api.setRole(role);
+    for(const id of ['case-A','case-B']){
+      const row=f.api.memoRowControls(f.memos[id]);
+      await f.api.openMemo(id);
+      const detail=f.node('detail-content').innerHTML;
+      for(const html of [row,detail])for(const action of ['word','print'])
+        assert.match(html,new RegExp('data-memo-row-id="'+id+'" data-memo-row-action="'+action+'"(?! disabled)'));
+    }
+  }
+  for(const memo of [{...sample('case-A'),status:'running'},{...sample('case-A'),has_output:0,output_text:''},{...sample('case-A'),isTrashed:true}]){
+    f.memos['case-A']=memo;
+    await f.api.openMemo('case-A');
+    for(const html of [f.api.memoRowControls(memo),f.node('detail-content').innerHTML])assert.doesNotMatch(html,/data-memo-row-action="(?:word|print)"/);
+  }
+  f.memos['case-A']=sample('case-A');f.api.setRole('reviewer');await f.api.openMemo('case-A');
+  for(const html of [f.api.memoRowControls(f.memos['case-A']),f.node('detail-content').innerHTML])assert.doesNotMatch(html,/data-memo-row-action="(?:word|print)"/);
+});
