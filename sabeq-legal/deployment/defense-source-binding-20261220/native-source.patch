@@ -1,0 +1,284 @@
+diff --git a/lib/case-reasoning.ts b/lib/case-reasoning.ts
+--- a/lib/case-reasoning.ts
++++ b/lib/case-reasoning.ts
+@@ -163,7 +163,7 @@
+   const {analogy:_old,...judgment}=source.judgment;
+   return {...source,judgment:{...judgment,...(match?{analogy:{issue:plan.issues[match.issueIndex].issue,factQuote:match.factQuote,reason:match.reason,differences:match.differences}}:{})}};
+ });}
+-export const defenseRevision="grounded-defenses-4";
++export const defenseRevision="grounded-defenses-5";
+ type DefenseSubstance={factQuote:string;applicationQuote:string;opposingQuote:string;responseQuote:string;sourceMarkers:string[]};
+ export type CaseAudit={checks:Array<{issueIndex:number;status:"addressed"|"blocked"|"omitted";reason:string;substance?:DefenseSubstance}>;roleConsistent:boolean;factsPreserved:boolean;reliefConsistent:boolean;unsupportedAssertions:string[]};
+ const substanceSchema={type:"object",additionalProperties:false,required:["factQuote","applicationQuote","opposingQuote","responseQuote","sourceMarkers"],properties:{...Object.fromEntries(["factQuote","applicationQuote","opposingQuote","responseQuote"].map(key=>[key,{type:"string"}])),sourceMarkers:strings}};
+@@ -172,7 +172,20 @@
+  * reconstruct quotations from memory. The independent validator below is
+  * unchanged and still checks the issue, fact, application and source link. */
+ export type GroundedAuditOption={checkKey:string;issueIndex:number;status:'addressed'|'blocked'|'omitted';factQuote:string;applicationQuote:string;candidateIndex:number|null};
+-export function caseAuditRequestForContent(plan:CasePlan,content:PleadingContent){
++function issueSourceLinks(plan:CasePlan, content:PleadingContent, evidence:LegalEvidence[]) {
++  const present=new Set(Array.from(content.grounds.matchAll(/【\s*(م[1-9]\d*)\s*】|\[\s*(م[1-9]\d*)\s*\]/gu),match=>match[1]||match[2]));
++  return plan.issues.map((issue,issueIndex)=>{
++    const planned=[...new Set(issue.sourceMarkers)];
++    const eligible=planned.filter(m=>{
++      if(!/^م[1-9]\d*$/.test(m))return false;
++      const source=evidence[Number(m.slice(1))-1];
++      return Boolean(source&&source.corpus?.draftingEligible!==false&&(!source.judgment||source.judgment.analogy));
++    });
++    const cited=eligible.filter(m=>present.has(m));
++    return {issueIndex,key:`issue_${issueIndex}`,planned,eligible,cited,missingCitations:eligible.filter(m=>!present.has(m))};
++  });
++}
++export function caseAuditRequestForContent(plan:CasePlan,content:PleadingContent,evidence:LegalEvidence[]=[]){
+  const candidates:string[]=[];
+  for(const part of content.grounds.split(/(?:نص المادة|مقتطف من نص المادة)\s*[:：]\s*(?:«[^»]*»|“[^”]*”|"[^"\n]*")/gu)){
+   for(const sentence of part.split(/\n+|(?<=[.!؟])\s+/u)){
+@@ -216,25 +229,31 @@
+   for(const status of ['blocked','omitted'] as const)checkOptions.push({checkKey:`issue_${index}_${status}`,issueIndex:index,status,factQuote:'',applicationQuote:'',candidateIndex:null});
+  });
+  const quoteOptions=selected.map((quote,index)=>({quoteKey:`quote_${index}`,quote,candidateIndex:candidates.indexOf(quote)}));
+- const excerpt={type:'object',additionalProperties:false,required:['opposingQuoteKey','responseQuoteKey','sourceMarkers'],properties:{opposingQuoteKey:{type:'string',enum:['none',...quoteOptions.map(o=>o.quoteKey)]},responseQuoteKey:{type:'string',enum:['none',...quoteOptions.filter(o=>o.quote.length>=40).map(o=>o.quoteKey)]},sourceMarkers:sourceMarkerArraySchema([...new Set(plan.issues.flatMap(i=>i.sourceMarkers))])}};
++ const sourceLinkOptions=issueSourceLinks(plan,content,evidence);
++ // Keep the quote dictionary flat, but scope source choices to one issue.
++ // No eligible cited source means an empty array, never a fabricated marker.
++ const sourceLinks={type:'object',additionalProperties:false,required:sourceLinkOptions.map(o=>o.key),properties:Object.fromEntries(sourceLinkOptions.map(o=>[o.key,sourceMarkerArraySchema(o.cited)]))};
++ const excerpt={type:'object',additionalProperties:false,required:['opposingQuoteKey','responseQuoteKey'],properties:{opposingQuoteKey:{type:'string',enum:['none',...quoteOptions.map(o=>o.quoteKey)]},responseQuoteKey:{type:'string',enum:['none',...quoteOptions.filter(o=>o.quote.length>=40).map(o=>o.quoteKey)]}}};
+  const check={type:'object',additionalProperties:false,required:['checkKey','reason','substance'],properties:{checkKey:{type:'string',enum:checkOptions.map(o=>o.checkKey)},reason:{type:'string'},substance:excerpt}};
+- const schema={...caseAuditSchema,properties:{...caseAuditSchema.properties,checks:{type:'array',items:check}}};
+- return {schema,checkOptions,quoteOptions,excerptOptionCounts:plan.issues.map((_,i)=>checkOptions.filter(o=>o.issueIndex===i&&o.status==='addressed').length)};
++ const schema={...caseAuditSchema,required:[...caseAuditSchema.required,'sourceLinks'],properties:{...caseAuditSchema.properties,sourceLinks,checks:{type:'array',items:check}}};
++ return {schema,checkOptions,quoteOptions,sourceLinkOptions,excerptOptionCounts:plan.issues.map((_,i)=>checkOptions.filter(o=>o.issueIndex===i&&o.status==='addressed').length)};
+ }
+ /** Resolve a reviewer-selected key from the exact request dictionary, then
+  * run the original independent fact/source/reasoning/completeness checks. */
+ export function parseGroundedCaseAudit(raw:string,request:ReturnType<typeof caseAuditRequestForContent>,plan:CasePlan,content:PleadingContent,evidence:LegalEvidence[]=[]) {
+  const wire=JSON.parse(raw);
+- if(!wire||!Array.isArray(wire.checks))throw Error('invalid audit selection');
++ if(!wire||!Array.isArray(wire.checks)||!wire.sourceLinks||typeof wire.sourceLinks!=='object'||Array.isArray(wire.sourceLinks))throw Error('invalid audit selection');
++ const sourceChoices=new Map(request.sourceLinkOptions.map(o=>[o.issueIndex,o]));
++ if(Object.keys(wire.sourceLinks).length!==sourceChoices.size||[...sourceChoices.values()].some(o=>!Object.prototype.hasOwnProperty.call(wire.sourceLinks,o.key)||!Array.isArray(wire.sourceLinks[o.key])||!wire.sourceLinks[o.key].every((m:unknown)=>typeof m==='string')))throw Error('invalid issue source links');
+  const options=new Map(request.checkOptions.map(o=>[o.checkKey,o]));
+  const quotes=new Map(request.quoteOptions.map(o=>[o.quoteKey,o.quote]));
+  const readQuote=(key:unknown)=>{if(key==='none')return '';if(typeof key!=='string'||!quotes.has(key))throw Error('unknown audit quote');return quotes.get(key)!;};
+  const checks=wire.checks.map((check:{checkKey?:unknown;reason?:unknown;substance?:Record<string,unknown>})=>{
+   if(!check||typeof check.checkKey!=='string'||!options.has(check.checkKey))throw Error('unknown audit selection');
+   const option=options.get(check.checkKey)!;
+-  return {issueIndex:option.issueIndex,status:option.status,reason:check.reason,substance:{factQuote:option.factQuote,applicationQuote:option.applicationQuote,opposingQuote:readQuote(check.substance?.opposingQuoteKey),responseQuote:readQuote(check.substance?.responseQuoteKey),sourceMarkers:check.substance?.sourceMarkers}};
++  return {issueIndex:option.issueIndex,status:option.status,reason:check.reason,substance:{factQuote:option.factQuote,applicationQuote:option.applicationQuote,opposingQuote:readQuote(check.substance?.opposingQuoteKey),responseQuote:readQuote(check.substance?.responseQuoteKey),sourceMarkers:wire.sourceLinks[sourceChoices.get(option.issueIndex)!.key]}};
+  });
+- return {...parseCaseAudit(JSON.stringify({...wire,checks}),plan,content,evidence),excerptOptionCounts:request.excerptOptionCounts,selectedApplications:wire.checks.map((c:{checkKey:string})=>{const o=options.get(c.checkKey)!;return {issueIndex:o.issueIndex,candidateIndex:o.candidateIndex};})};
++ return {...parseCaseAudit(JSON.stringify({...wire,checks}),plan,content,evidence),sourceLinkOptions:request.sourceLinkOptions,excerptOptionCounts:request.excerptOptionCounts,selectedApplications:wire.checks.map((c:{checkKey:string})=>{const o=options.get(c.checkKey)!;return {issueIndex:o.issueIndex,candidateIndex:o.candidateIndex};})};
+ }
+ export const defenseAuditInstructions=`لكل check أعد substance باقتباسات حرفية قصيرة من grounds النهائي فقط، وليست من الخطة أو الوقائع المنفصلة: factQuote عبارة من واقعة المسألة المعتمدة، applicationQuote جملة تطبيق تشتمل على هذه العبارة، opposingQuote الاعتراض المحتمل، responseQuote الرد المسبب عليه، وsourceMarkers المصادر المستشهد بها فعلاً لهذه المسألة من خطتها فقط. لا تختلق اقتباساً لتبرير addressed. اجعل التطبيق والرد جملتين مختلفتين لا يقل كل منهما عن 40 حرفاً، والاعتراض عن 20 حرفاً، دون إطالة مصطنعة. لا تكرر اقتباس التطبيق لمسألتين. عند عدم وجود هذه المعالجة اختر omitted؛ وعند نقص المصدر أو الواقعة الذي يمنع حتى المعالجة المشروطة اختر blocked مع سبب محدد واجعل حقول الاقتباسات فارغة. addressed يصف جودة معالجة المسألة ولا يعني ثبوت الادعاء أو قبول المحكمة له: غياب صورة التحويل مثلاً لا يمنع معالجة صلة الدفعة بالدين بشروطها واعتراضها والرد عليها، بشرط ألا يجزم النص بثبوت المستند أو السداد. يبقى نقص الإثبات في الخطة وحالة الاكتمال ولا يخفى. لا تعتبر العبارات التحفظية أو تكرار الوقائع وحده معالجة. في غياب المصادر يجوز addressed لحجة واقعية مرتبطة بالمدخلات فقط دون تقرير قانوني بلا سند؛ لا تتحول إلى مذكرة مكتملة قانونياً. افحص كل تقرير عن قاعدة قانونية أو مستند مقروء أو واقعة أو طلب غير مأذون، حتى إذا لم يتضمن رقم مادة، وضع غير المدعوم في unsupportedAssertions.`;
+ 
+@@ -242,6 +261,7 @@
+ // do not substitute for semantic assessment, source checks or legal approval.
+ function reviewDefenseSubstance(audit:CaseAudit,plan:CasePlan,content:PleadingContent,evidence:LegalEvidence[]){
+   const body=normalized(content.grounds),seen=new Set<string>(),issues:Array<{issueIndex:number;code:string}>=[];
++  const issueLinks=issueSourceLinks(plan,content,evidence);
+   if(body&&!audit.checks.some(check=>check.status==="addressed"))issues.push({issueIndex:0,code:"unreviewed_defense_content"});
+   for(const check of audit.checks){
+     if(check.status!=="addressed")continue;
+@@ -252,8 +272,8 @@
+     if(fact.length<Math.min(12,normalized(issue.factQuote).length)||!normalized(issue.factQuote).includes(fact)||!body.includes(fact))reject("ungrounded_defense_fact");
+     if(application.length<40||opposing.length<20||response.length<40||![application,opposing,response].every(q=>body.includes(q))||new Set([application,opposing,response]).size!==3||!application.includes(fact))reject("missing_defense_reasoning");
+     if(seen.has(application))reject("repeated_defense_reasoning");seen.add(application);
+-    const eligible=issue.sourceMarkers.filter(m=>{const source=evidence[Number(m.slice(1))-1];return source&&source.corpus?.draftingEligible!==false&&(!source.judgment||source.judgment.analogy);});
+-    if((eligible.length&&!s.sourceMarkers.length)||new Set(s.sourceMarkers).size!==s.sourceMarkers.length||s.sourceMarkers.some(m=>!eligible.includes(m)||!new RegExp(`[【\\[]\\s*${m}\\s*[】\\]]`).test(content.grounds)))reject("unlinked_defense_source");
++    const {eligible,cited}=issueLinks[check.issueIndex];
++    if((eligible.length&&!s.sourceMarkers.length)||new Set(s.sourceMarkers).size!==s.sourceMarkers.length||s.sourceMarkers.some(m=>!cited.includes(m)))reject("unlinked_defense_source");
+   }
+   return {revision:defenseRevision,ok:issues.length===0,addressed:audit.checks.filter(c=>c.status==="addressed").length,blocked:audit.checks.filter(c=>c.status==="blocked").length,issues};
+ }
+diff --git a/app/api/legal/memo/route.ts b/app/api/legal/memo/route.ts
+--- a/app/api/legal/memo/route.ts
++++ b/app/api/legal/memo/route.ts
+@@ -241,10 +241,10 @@
+       const substanceReview=kind==="memorandum"?reviewMemoSubstance(memoInput,content,{issueCount:checkedPlan.issues.length,requireStatutoryText:requiresStatutoryText}):null;
+       let caseAudit = null;
+       {
+-          const auditRequest=caseAuditRequestForContent(checkedPlan,content);
++          const auditRequest=caseAuditRequestForContent(checkedPlan,content,evidence);
+           const auditText = await generateText({
+-            instructions: `${caseReasoningInstructions}\n${councilDefenseAuditInstructions}\n${defenseAuditInstructions}\nأنت مراجع مستقل لا الكاتب. قارن الناتج بالوقائع المعتمدة وخطة المسائل والمصادر. افحص كل مسألة مرة واحدة بفهرسها بدءاً من صفر. addressed فقط إذا عالجها المتن بواقعة وسند مناسب أو منازعة واقعية مبررة؛ مجرد ذكر الكلمة ليس معالجة. blocked فقط لنقص واقعي أو سند موثق مع بيان السبب خارج المتن. omitted عند إغفال مسألة مؤثرة. تحقق من عدم قلب صفات الأطراف أو إنشاء إقرار أو مبلغ أو واقعة أو طلب ضار أو غير مأذون. افحص البدائل وتوقيت السداد وأثره المشروط وعدم افتراض الخصم والتضامن. ضع الادعاءات بلا مصدر أو بوجه صلة غير صحيح في unsupportedAssertions. لا تستمد القانون من الذاكرة.\nصيغة الإخراج في هذه الدعوة مسطحة: اختر checkKey من checkOptions بدلاً من إعادة كتابة issueIndex وstatus وfactQuote وapplicationQuote؛ يربط الخادم المفتاح بتلك الحقول حرفياً. قيّم معنى كل خيار قبل اختياره ولا تعتمد مجرد توفره كدليل على جودة الدفع. أعد في substance فقط opposingQuoteKey وresponseQuoteKey وsourceMarkers وفق schema. اختر مفتاحي المقتطفين من quoteOptions؛ يعيد الخادم النصين الحرفيين من القاموس نفسه. none متاح للمسائل المحجوبة أو المغفلة فقط. في addressed يجب أن يكون الاعتراض والرد غير فارغين ومختلفين عن التطبيق وعن بعضهما؛ لا تغير اقتباسات المتن.`,
+-            input: JSON.stringify({approvedFacts:approvedCaseFacts(memoInput),plan:checkedPlan,content,sources:formatEvidence(evidence),checkOptions:auditRequest.checkOptions,quoteOptions:auditRequest.quoteOptions,quoteRule:"لكل مسألة اختر checkKey من قاموس checkOptions المطابق لفهرسها وحالة المعالجة. يربط الخادم المفتاح باقتباس الواقعة والتطبيق الموجودين فعلاً، فلا تعيد كتابتهما. اختر addressed فقط إذا كان تطبيق الخيار يعالج المسألة دلالياً، واختر opposingQuoteKey وresponseQuoteKey من quoteOptions لمقطعين مختلفين عن التطبيق وعن بعضهما يثبتان الاعتراض والرد؛ لا تستخدم none عند addressed. عند الغياب اختر omitted أو blocked بسبب محدد؛ لا تختلق اقتباساً ولا تختَر تطبيق مسألة أخرى."}),schema:auditRequest.schema,maxOutputTokens:12000,
++            instructions: `${caseReasoningInstructions}\n${councilDefenseAuditInstructions}\n${defenseAuditInstructions}\nأنت مراجع مستقل لا الكاتب. قارن الناتج بالوقائع المعتمدة وخطة المسائل والمصادر. افحص كل مسألة مرة واحدة بفهرسها بدءاً من صفر. addressed فقط إذا عالجها المتن بواقعة وسند مناسب أو منازعة واقعية مبررة؛ مجرد ذكر الكلمة ليس معالجة. blocked فقط لنقص واقعي أو سند موثق مع بيان السبب خارج المتن. omitted عند إغفال مسألة مؤثرة. تحقق من عدم قلب صفات الأطراف أو إنشاء إقرار أو مبلغ أو واقعة أو طلب ضار أو غير مأذون. افحص البدائل وتوقيت السداد وأثره المشروط وعدم افتراض الخصم والتضامن. ضع الادعاءات بلا مصدر أو بوجه صلة غير صحيح في unsupportedAssertions. لا تستمد القانون من الذاكرة.\nصيغة الإخراج في هذه الدعوة مسطحة: اختر checkKey من checkOptions بدلاً من إعادة كتابة issueIndex وstatus وfactQuote وapplicationQuote؛ يربط الخادم المفتاح بتلك الحقول حرفياً. قيّم معنى كل خيار قبل اختياره ولا تعتمد مجرد توفره كدليل على جودة الدفع. أعد في substance فقط opposingQuoteKey وresponseQuoteKey. أعد sourceLinks مرة واحدة في المستوى الأعلى: لكل issue_N اختر من cited في sourceLinkOptions لنفس المسألة حصراً. لا تنقل سنداً من مسألة أخرى ولو ورد في المتن. اختر فقط ما يسند التطبيق أو الرد بالفعل، ولا تعتبر وجود العلامة وحده دليلاً على الصلة. إذا كانت eligible غير فارغة وcited فارغة فلا تختلق علامة؛ سجل سبب النقص. اختر مصفوفة فارغة للمسائل غير المعالجة. افحص الادعاءات غير المسندة في unsupportedAssertions دون إخفائها. اختر مفتاحي المقتطفين من quoteOptions؛ يعيد الخادم النصين الحرفيين من القاموس نفسه. none متاح للمسائل المحجوبة أو المغفلة فقط. في addressed يجب أن يكون الاعتراض والرد غير فارغين ومختلفين عن التطبيق وعن بعضهما؛ لا تغير اقتباسات المتن.`,
++            input: JSON.stringify({approvedFacts:approvedCaseFacts(memoInput),plan:checkedPlan,content,sources:formatEvidence(evidence),checkOptions:auditRequest.checkOptions,quoteOptions:auditRequest.quoteOptions,sourceLinkOptions:auditRequest.sourceLinkOptions,quoteRule:"لكل مسألة اختر checkKey من قاموس checkOptions المطابق لفهرسها وحالة المعالجة. يربط الخادم المفتاح باقتباس الواقعة والتطبيق الموجودين فعلاً، فلا تعيد كتابتهما. اختر addressed فقط إذا كان تطبيق الخيار يعالج المسألة دلالياً، واختر opposingQuoteKey وresponseQuoteKey من quoteOptions لمقطعين مختلفين عن التطبيق وعن بعضهما يثبتان الاعتراض والرد؛ لا تستخدم none عند addressed. عند الغياب اختر omitted أو blocked بسبب محدد؛ لا تختلق اقتباساً ولا تختَر تطبيق مسألة أخرى."}),schema:auditRequest.schema,maxOutputTokens:12000,
+           });
+         try {
+           caseAudit = parseGroundedCaseAudit(auditText,auditRequest,checkedPlan,content,evidence);
+@@ -266,7 +266,7 @@
+             await finishMemoRequest(managementRequestId,"needs_review","",reviewStage);
+             return privateJson({requestId:managementRequestId,error:"لم تجتز المذكرة مراجعة اكتمال الوقائع وعمق الدفوع والطلبات وربطها بالأسانيد المتاحة. احتُفظ ببيانات القضية للمراجعة.",stage:reviewStage,legalRoute:legalRouteSummary(legalRoute),review:{routeIssues:routeReview.issues,sectionIssues:contentReview.issues,substanceIssues:substanceReview?.issues||[],roleConsistent:caseAudit.roleConsistent,factsPreserved:caseAudit.factsPreserved,reliefConsistent:caseAudit.reliefConsistent,blockedIssueIndexes:caseAudit.checks.filter(c=>c.status==="blocked").map(c=>c.issueIndex),omittedIssueIndexes:caseAudit.checks.filter(c=>c.status==="omitted").map(c=>c.issueIndex),unsupportedAssertionCount:caseAudit.unsupportedAssertions.length,excerptOptionCounts:caseAudit.excerptOptionCounts,selectedApplications:caseAudit.selectedApplications,issues:caseAudit.defenseReview?.issues||[]}},422);
+           }
+-          const revised=await generateText({instructions:`${caseReasoningInstructions}\n${legalResearchInstructions}\n${councilDefenseRevisionInstructions}\nأصلح المذكرة كاملة بناء على مراجعة مستقلة وفحص contentReview وrouteReview وsubstanceReview؛ أصلح عنواناً يخص مساراً آخر دون تغيير المسار المعتمد أو تحويل نوع المستند. أعد صياغة كل قسم ناقص من الوقائع والطلبات المعتمدة دون تعويضه بعنوان أو نقاط فارغة؛ لا تحذف الدفوع القائمة أو تغير الأسماء والصفات والمبالغ والتواريخ وحدود الطلبات. لا تختصر الوقائع الطويلة إلى ملخص مبتور، ولا تزد كلمات إنشائية لا تعالج مسألة. الوقائع مرقمة بترتيبها الزمني، والطلبات الأصلية والاحتياطية منفصلة فقط إذا كانت مأذونة. لكل مسألة: عنوان دفع مرقم مستقل، ثم تطبيق مفصل يضم عبارة قصيرة حرفية من factQuote، ثم أقوى اعتراض محتمل والرد المسبب عليه. يجب أن يكون تحليل الدفوع أعمق من سرد الطلبات، وأن يبقى لكل مسألة تطبيق واعتراض ورد متميزون. حافظ على الوقائع المعتمدة والصفات والطلبات. ضع 【م1】 مباشرة بعد السند المطابق فقط من sourceMarkers المسألة. عند غياب السند حلل الوقائع دون قاعدة قانونية مختلقة، وسجل النقص خارج المتن. لا تكتف بتحفظ عام ولا تكرر التطبيق ذاته لعدة مسائل. النواقص خارج المتن في factualNotes وlegalResearchNotes. لا تضف طلباً جوهرياً غير مأذون؛ ضع المقترحات في factualNotes. أعد المحتوى المنظم فقط دون ديباجة.`,input:JSON.stringify({approvedFacts:approvedCaseFacts(memoInput),input:memoInput,plan:checkedPlan,content,contentReview,routeReview,substanceReview,legalRoute:legalRouteSummary(legalRoute),audit:caseAudit,sources:formatEvidence(evidence)}),schema:pleadingContentSchema,maxOutputTokens:24000});
++          const revised=await generateText({instructions:`${caseReasoningInstructions}\n${legalResearchInstructions}\n${councilDefenseRevisionInstructions}\nأصلح المذكرة كاملة بناء على مراجعة مستقلة وفحص contentReview وrouteReview وsubstanceReview؛ أصلح عنواناً يخص مساراً آخر دون تغيير المسار المعتمد أو تحويل نوع المستند. أعد صياغة كل قسم ناقص من الوقائع والطلبات المعتمدة دون تعويضه بعنوان أو نقاط فارغة؛ لا تحذف الدفوع القائمة أو تغير الأسماء والصفات والمبالغ والتواريخ وحدود الطلبات. لا تختصر الوقائع الطويلة إلى ملخص مبتور، ولا تزد كلمات إنشائية لا تعالج مسألة. الوقائع مرقمة بترتيبها الزمني، والطلبات الأصلية والاحتياطية منفصلة فقط إذا كانت مأذونة. لكل مسألة: عنوان دفع مرقم مستقل، ثم تطبيق مفصل يضم عبارة قصيرة حرفية من factQuote، ثم أقوى اعتراض محتمل والرد المسبب عليه. يجب أن يكون تحليل الدفوع أعمق من سرد الطلبات، وأن يبقى لكل مسألة تطبيق واعتراض ورد متميزون. حافظ على الوقائع المعتمدة والصفات والطلبات. ضع 【م1】 مباشرة بعد السند المطابق فقط من sourceMarkers المسألة. عند وجود unlinked_defense_source في التدقيق، راجع audit.sourceLinkOptions للمسألة نفسها: planned وeligible وcited وmissingCitations. تحقق من نص السند وتطبيقه، ثم أعد كتابة الدفع بحيث يُذكر السند الملائم مباشرة بجوار القاعدة وتطبيقها؛ لا تضف علامة لمجرد اجتياز التدقيق. أصلح أو احذف كل تقرير غير مدعوم في audit.unsupportedAssertions دون حذف الوقائع أو الطلبات المأذونة. عند غياب السند حلل الوقائع دون قاعدة قانونية مختلقة، وسجل النقص خارج المتن. لا تكتف بتحفظ عام ولا تكرر التطبيق ذاته لعدة مسائل. النواقص خارج المتن في factualNotes وlegalResearchNotes. لا تضف طلباً جوهرياً غير مأذون؛ ضع المقترحات في factualNotes. أعد المحتوى المنظم فقط دون ديباجة.`,input:JSON.stringify({approvedFacts:approvedCaseFacts(memoInput),input:memoInput,plan:checkedPlan,content,contentReview,routeReview,substanceReview,legalRoute:legalRouteSummary(legalRoute),audit:caseAudit,sources:formatEvidence(evidence)}),schema:pleadingContentSchema,maxOutputTokens:24000});
+           return finish(parsePleadingContent(revised),true);
+         }
+       }
+diff --git a/tests/grounded-audit-excerpts.test.mjs b/tests/grounded-audit-excerpts.test.mjs
+--- a/tests/grounded-audit-excerpts.test.mjs
++++ b/tests/grounded-audit-excerpts.test.mjs
+@@ -9,10 +9,10 @@
+ const response='والرد أن الوقائع المتفق عليها تخصص الدفعتين للدين نفسه، فيبقى الاحتساب مرتبطاً بهذا الإقرار دون افتراض دين آخر.';
+ const plan={clientRole:'مدعى عليه',opponentRole:'مدعٍ',characterization:'مطالبة',issues:[{issue:'السداد',factQuote:fact+' في الوقائع الأصلية المفصلة.',document:'',sourceMarkers:[],application:'فحص الرصيد',counterargument:'تعامل آخر',response:'ربط الدفعات',proposedRelief:'رفض المطالبة',missing:''}],missingFacts:[],researchGaps:['لا سند قانوني في هذا الاختبار']};
+ const content={facts:fact,grounds:[application,opposing,response,'نص المادة: «هذه عبارة تشريعية اصطناعية وليست تطبيقاً على واقعة أو قانوناً حقيقياً.»'].join('\n'),requests:'رفض المطالبة',fields:{},factualNotes:[],legalResearchNotes:''};
+-const request=(p=plan,c=content)=>api.caseAuditRequestForContent(p,c);
++const request=(p=plan,c=content,e=[])=>api.caseAuditRequestForContent(p,c,e);
+ const option=(r,i=0)=>r.checkOptions.find(o=>o.issueIndex===i&&o.status==='addressed');
+ const quoteKey=(r,q)=>r.quoteOptions.find(o=>o.quote===q)?.quoteKey;
+-const wire=(r,indices=[0])=>({checks:indices.map(i=>({checkKey:option(r,i).checkKey,reason:'معالجة وقائعية مرتبطة',substance:{opposingQuoteKey:quoteKey(r,opposing),responseQuoteKey:quoteKey(r,response),sourceMarkers:[]}})),roleConsistent:true,factsPreserved:true,reliefConsistent:true,unsupportedAssertions:[]});
++const wire=(r,indices=[0])=>({checks:indices.map(i=>({checkKey:option(r,i).checkKey,reason:'معالجة وقائعية مرتبطة',substance:{opposingQuoteKey:quoteKey(r,opposing),responseQuoteKey:quoteKey(r,response)}})),sourceLinks:Object.fromEntries(r.sourceLinkOptions.map(o=>[o.key,[]])),roleConsistent:true,factsPreserved:true,reliefConsistent:true,unsupportedAssertions:[]});
+ const compile=r=>new Ajv({allErrors:true}).compile(JSON.parse(JSON.stringify(r.schema)));
+ test('flat audit choices bind the actual final application to its own approved fact without statutory quote substitution',()=>{
+  const r=request(),o=option(r),validate=compile(r),a=wire(r);
+@@ -25,7 +25,7 @@
+ test('generic defense exposes only explicit unaddressed choices and cannot manufacture a fact anchor',()=>{
+  const c={...content,grounds:'يتمسك مقدم المذكرة بكافة الدفوع وبما يقدم من مستندات.'},r=request(plan,c);
+  assert.ok(r.checkOptions.every(o=>o.status!=='addressed'&&o.factQuote===''&&o.applicationQuote===''));
+- const a={...wire(request()),checks:[{checkKey:'issue_0_omitted',reason:'نص عام بلا تطبيق',substance:{opposingQuoteKey:'none',responseQuoteKey:'none',sourceMarkers:[]}}]};
++ const a={...wire(request()),checks:[{checkKey:'issue_0_omitted',reason:'نص عام بلا تطبيق',substance:{opposingQuoteKey:'none',responseQuoteKey:'none'}}]};
+  assert.equal(compile(r)(a),true);assert.equal(api.parseGroundedCaseAudit(JSON.stringify(a),r,plan,c,[]).ok,false);
+ });
+ test('a literal quotation of case facts remains eligible while a labelled statutory text block does not',()=>{
+@@ -58,7 +58,8 @@
+   return JSON.stringify({...plan,issues:[{...plan.issues[0],factQuote:fact,sourceMarkers:[]}],precedentMatches:[]});
+  });
+  const p={...plan,issues:[{...plan.issues[0],sourceMarkers:['م2']}]};
+- assert.deepEqual(Array.from(request(p,content).schema.properties.checks.items.properties.substance.properties.sourceMarkers.items.enum),['م2']);
++ const c={...content,grounds:content.grounds+'\n【م2】'},e=[{documentId:1},{documentId:2}];
++ assert.deepEqual(Array.from(request(p,c,e).schema.properties.sourceLinks.properties.issue_0.items.enum),['م2']);
+ });
+ test('precedent marker enum excludes unreviewed judicial metadata',async()=>{
+  const quote='مبدأ اصطناعي طويل لتجربة ربط مصدر قضائي وهمي فقط ولا يمثل حكماً حقيقياً.';
+@@ -90,10 +91,10 @@
+ });
+ test('selected grounded audit still requires the issue own cited source and keeps omitted issues incomplete',()=>{
+  const p={...plan,researchGaps:[],issues:[{...plan.issues[0],sourceMarkers:['م1']}]};
+- const c={...content,grounds:content.grounds+'\n【م1】 【م2】'},r=request(p,c),a=wire(r),e=[{documentId:1,text:'مصدر اختبار اصطناعي'},{documentId:2,text:'مصدر آخر اصطناعي'}];
++ const c={...content,grounds:content.grounds+'\n【م1】 【م2】'},e=[{documentId:1,text:'مصدر اختبار اصطناعي'},{documentId:2,text:'مصدر آخر اصطناعي'}],r=request(p,c,e),a=wire(r);
+  assert.equal(api.parseGroundedCaseAudit(JSON.stringify(a),r,p,c,e).ok,false);
+- a.checks[0].substance.sourceMarkers=['م2'];assert.equal(api.parseGroundedCaseAudit(JSON.stringify(a),r,p,c,e).ok,false);
+- a.checks[0].substance.sourceMarkers=['م1'];const parsed=api.parseGroundedCaseAudit(JSON.stringify(a),r,p,c,e);assert.equal(parsed.ok,true);assert.equal(parsed.complete,true);
++ a.sourceLinks.issue_0=['م2'];assert.equal(compile(r)(a),false);assert.equal(api.parseGroundedCaseAudit(JSON.stringify(a),r,p,c,e).ok,false);
++ a.sourceLinks.issue_0=['م1'];assert.equal(compile(r)(a),true);const parsed=api.parseGroundedCaseAudit(JSON.stringify(a),r,p,c,e);assert.equal(parsed.ok,true);assert.equal(parsed.complete,true);
+  a.checks[0].checkKey='issue_0_omitted';const omitted=api.parseGroundedCaseAudit(JSON.stringify(a),r,p,c,e);assert.equal(omitted.ok,false);assert.equal(omitted.complete,false);
+ });
+ 
+@@ -115,3 +116,24 @@
+  const r=request(plan,{...content,grounds:[paragraph,opposing,response,'نص المادة: «نص قانوني اصطناعي محمي يظل خارج مقاطع تطبيق الوقائع.»'].join('\n')});
+  assert.ok(r.checkOptions.some(o=>o.applicationQuote===paragraph));assert.ok(!r.checkOptions.some(o=>o.applicationQuote.includes('نص قانوني اصطناعي محمي')));
+ });
++
++test('two distinct issues cannot select each other’s source even though both markers occur in the final grounds',()=>{
++ const otherFact='ورد إقرار بتخصيص الدفعتين إلى الدين نفسه';
++ const otherApplication=otherFact+' في الوقائع المتفق عليها، ولذلك لا يفترض دين آخر لإعادة توزيع قيمة الوفاء.';
++ const p={...plan,researchGaps:[],issues:[{...plan.issues[0],sourceMarkers:['م1']},{...plan.issues[0],issue:'التخصيص',factQuote:otherFact,sourceMarkers:['م2','م3','م4','م5']}]};
++ const c={...content,grounds:[application,otherApplication,opposing,response,'【م1】 【م2】 【م3】 【م4】'].join('\n')};
++ const e=[{documentId:1},{documentId:2},{documentId:3,corpus:{draftingEligible:false}},{documentId:4,judgment:{}},{documentId:5}];
++ const r=request(p,c,e),validate=compile(r),a=wire(r,[0,1]);
++ assert.deepEqual(Array.from(r.schema.properties.sourceLinks.properties.issue_0.items.enum),['م1']);
++ assert.deepEqual(Array.from(r.schema.properties.sourceLinks.properties.issue_1.items.enum),['م2']);
++ assert.deepEqual(Array.from(r.sourceLinkOptions[1].missingCitations),['م5']);
++ a.sourceLinks={issue_0:['م1'],issue_1:['م2']};
++ assert.equal(validate(a),true);assert.equal(api.parseGroundedCaseAudit(JSON.stringify(a),r,p,c,e).ok,true);
++ for(const links of [{issue_0:['م2'],issue_1:['م1']},{issue_0:[],issue_1:['م2']},{issue_0:['م1'],issue_1:['م3']},{issue_0:['م1'],issue_1:['م4']},{issue_0:['م1'],issue_1:['م5']},{issue_0:['م1','م1'],issue_1:['م2']}]){
++  const bad={...a,sourceLinks:links};
++  assert.equal(api.parseGroundedCaseAudit(JSON.stringify(bad),r,p,c,e).ok,false);
++ }
++ assert.equal(validate({...a,sourceLinks:{issue_0:['م2'],issue_1:['م1']}}),false);
++ assert.throws(()=>api.parseGroundedCaseAudit(JSON.stringify({...a,sourceLinks:{issue_0:['م1']}}),r,p,c,e));
++ assert.equal(api.parseGroundedCaseAudit(JSON.stringify({...a,unsupportedAssertions:['ادعاء غير مسند']}),r,p,c,e).ok,false);
++});
+diff --git a/tests/model-compatibility.test.mjs b/tests/model-compatibility.test.mjs
+--- a/tests/model-compatibility.test.mjs
++++ b/tests/model-compatibility.test.mjs
+@@ -305,7 +305,7 @@
+  const plan={clientRole:'مدعى عليه',opponentRole:'مدعٍ',characterization:'اختبار',issues:[{issue:'السداد',factQuote:fact,document:'',sourceMarkers:[],application:'فحص',counterargument:'احتمال',response:'مراجعة',proposedRelief:'رفض المطالبة',missing:''}],missingFacts:[],researchGaps:['مصدر غير متاح في الاختبار']};
+  const content={facts:fact,grounds:[application,opposing,response].join('\n'),requests:'رفض المطالبة',fields:{},factualNotes:[],legalResearchNotes:''};
+  const request=reasoning.caseAuditRequestForContent(plan,content),selected=request.checkOptions.find(o=>o.status==='addressed');
+- const wire={checks:[{checkKey:selected.checkKey,reason:'تطبيق واقعي',substance:{opposingQuoteKey:request.quoteOptions.find(o=>o.quote===opposing).quoteKey,responseQuoteKey:request.quoteOptions.find(o=>o.quote===response).quoteKey,sourceMarkers:[]}}],roleConsistent:true,factsPreserved:true,reliefConsistent:true,unsupportedAssertions:[]};
++ const wire={checks:[{checkKey:selected.checkKey,reason:'تطبيق واقعي',substance:{opposingQuoteKey:request.quoteOptions.find(o=>o.quote===opposing).quoteKey,responseQuoteKey:request.quoteOptions.find(o=>o.quote===response).quoteKey}}],sourceLinks:{issue_0:[]},roleConsistent:true,factsPreserved:true,reliefConsistent:true,unsupportedAssertions:[]};
+  const {api}=client('gpt-4.1-mini',async(_url,init)=>{
+   const body=JSON.parse(init.body),schema=body.text.format.schema;
+   assert.equal(body.text.format.strict,true);assert.ok(schema.properties.checks.items.properties.checkKey.enum.includes(selected.checkKey));
+@@ -313,7 +313,7 @@
+   assert.ok(JSON.parse(body.input).checkOptions.some(o=>o.checkKey===selected.checkKey&&o.applicationQuote===application));assert.ok(JSON.parse(body.input).quoteOptions.some(o=>o.quote===response));assert.ok(!JSON.stringify(schema).includes(response));
+   return Response.json({status:'completed',output_text:JSON.stringify(wire)});
+  });
+- const raw=await api.generateText({instructions:'synthetic independent review',input:JSON.stringify({plan,content,checkOptions:request.checkOptions,quoteOptions:request.quoteOptions}),schema:request.schema});
++ const raw=await api.generateText({instructions:'synthetic independent review',input:JSON.stringify({plan,content,checkOptions:request.checkOptions,quoteOptions:request.quoteOptions,sourceLinkOptions:request.sourceLinkOptions}),schema:request.schema});
+  const audit=reasoning.parseGroundedCaseAudit(raw,request,plan,content,[]);assert.equal(audit.ok,true);assert.equal(audit.complete,false);assert.equal(audit.checks[0].substance.applicationQuote,application);
+ });
+ 
+diff --git a/tests/defense-strength.test.mjs b/tests/defense-strength.test.mjs
+--- a/tests/defense-strength.test.mjs
++++ b/tests/defense-strength.test.mjs
+@@ -31,7 +31,7 @@
+  const result=api.parseCaseAudit(JSON.stringify(strongAudit),plan,strong,[]);
+  assert.equal(result.ok,true);assert.equal(result.defenseReview.addressed,1);
+  assert.equal(api.caseQualitySummary(plan,result,strong,0).status,'incomplete');
+- assert.equal(api.caseQualitySummary(plan,result,strong,0).defenseRevision,'grounded-defenses-4');
++ assert.equal(api.caseQualitySummary(plan,result,strong,0).defenseRevision,'grounded-defenses-5');
+ });
+ test('invented quotes, altered fact anchors, empty rebuttals and repeated prose fail even with a positive semantic vote',()=>{
+  for(const changes of [{factQuote:'إقرار كامل من الخصم'}, {applicationQuote:'تم السداد'}, {responseQuote:application}, {opposingQuote:'اقتباس مختلق لم يرد في المذكرة الحالية'}]){
+diff --git a/tests/agent-pipeline.test.mjs b/tests/agent-pipeline.test.mjs
+--- a/tests/agent-pipeline.test.mjs
++++ b/tests/agent-pipeline.test.mjs
+@@ -306,7 +306,7 @@
+   });
+   const value = await (await api.GET()).json();
+   assert.equal(value.memoControlRevision, 'memo-generation-control-1');
+-  assert.equal(value.defenseRevision, 'grounded-defenses-4');
++  assert.equal(value.defenseRevision, 'grounded-defenses-5');
+   assert.equal(value.legalDraftingRouteRevision, 'legal-drafting-routes-2');
+ });
+ 
+diff --git a/specs/293-defense-source-binding/spec.md b/specs/293-defense-source-binding/spec.md
+new file mode 100644
+--- /dev/null
++++ b/specs/293-defense-source-binding/spec.md
+@@ -0,0 +1,10 @@
++# تدقيق ربط كل دفع بسنده القانوني
++السياق: اختبار اصطناعي حقيقي بتاريخ 20 ديسمبر 2026 على النشر 289 أعاد HTTP 422 / defense_review، وunlinked_defense_source في المسألة ذات الفهرس 1، مع ادعاء واحد غير مدعوم. ليس لدينا دليل على الاختيار الخاطئ المحدد من سجل التدقيق. الشيفرة تعرض اتحاد علامات المصادر لكل المسائل، وهو خلل تصميمي مؤكد يتيح الاختيار العابر للمسائل.
++
++## شروط القبول
++- لكل مسألة حقل إلزامي مستقل في مخطط مصدر مراجعة الدفوع؛ لا يجوز اختيار علامة مصدر لمسألة أخرى.
++- قائمة الخيارات تشمل فقط مصادر خطة المسألة المؤهلة والمستشهد بها بعلامة مطابقة في متن الدفوع، دون اختلاق سند؛ لا يعتمد وجود العلامة وحده دلالياً.
++- يظل التحقق الخادمي من التكرار والنقص والملاءمة والوقائع والصفات والطلبات والادعاءات غير المدعومة فاعلاً؛ لا تمر المذكرة بسبب تغير التسمية.
++- عند رفض الربط يتلقى مولد التصحيح خيارات المسألة ومصادرها الغائبة وأخطاء المراجعة، ويعيد تطبيق القاعدة والرد دون اختلاقها.
++- لا تغيير على شروط الدفع أو صلاحيات المكتب أو الإشعارات أو إعدادات النماذج. لا تسجيل لقضايا حقيقية في الاختبارات.
++- لا يعد إصلاحاً منشوراً قبل تطبيق الرقعة على المصدر الأصلي، الفحوص الشاملة، وإعادة التوليد الاصطناعي عبر المزود الحقيقي مع تحقيق الجودة.
+diff --git a/specs/293-defense-source-binding/plan.md b/specs/293-defense-source-binding/plan.md
+new file mode 100644
+--- /dev/null
++++ b/specs/293-defense-source-binding/plan.md
+@@ -0,0 +1,6 @@
++# خطة التنفيذ
++1. فصل مصدر التدقيق إلى sourceLinks مفهرس لكل مسألة، مع الاحتفاظ بقاموس المقتطفات ومفاتيح المسائل.
++2. اشتقاق الخيارات من الخطة والأدلة الفعلية وعلامات المتن، واستخدام الحساب نفسه في التدقيق المستقل. إعادة إدخال الخيارات في دورة تصحيح المذكرة.
++3. تحديث سيناريوهات المخطط ومزود النموذج واختبارات منع تداخل المصادر؛ اختبار المصدر المفقود، غير المؤهل، الحكم بلا مماثلة، والادعاء غير المدعوم.
++4. على نسخة المصدر الأصلية 289/ bd1f5e1958011bec8ddb8027fbf8228350bdd5f1: تحقق من سياقات الرقعة، بصمات المسارات المحمية حسب الحوكمة، مراجعة الكود، اختبارات النوع والبناء وكامل اختبارات محرك المذكرات؛ لا تعديل للبصمات لتجاوز فشل الحماية.
++5. بعد نجاح الاختبارات، تحقق من الشكل الفعلي لدى المزود ومن نصوص السند والتطبيق، ثم انشر وأعد اختبار التوليد. لا تعدّ الإشعار أو التسليم ناجحاً قبل الدليل الفعلي.
+diff --git a/specs/293-defense-source-binding/tasks.md b/specs/293-defense-source-binding/tasks.md
+new file mode 100644
+--- /dev/null
++++ b/specs/293-defense-source-binding/tasks.md
+@@ -0,0 +1,8 @@
++# المهام
++- [x] توثيق رفض الاختبار الحقيقي دون كشف بيانات قضايا.
++- [x] إعداد رقعة مقيّدة بالسند الخاص بكل مسألة ومراجعة مستقلة لا تُعطّل.
++- [x] إعداد اختبارات انحدار وتحديث توقعات إصدار تدقيق الدفوع.
++- [x] ستة فحوص معزولة لحساب خيارات المصادر والتحويل إلى دالة TypeScript.
++- [ ] تطبيق الرقعة على المصدر الأصلي والتحقق من بصمات الحماية والسياق.
++- [ ] تشغيل اختبارات الانحدار الكاملة والتحقق من توافق مخطط المزود والبناء.
++- [ ] نشر الإصلاح وإعادة اختبار التوليد الحقيقي والتحقق من الإشعار المعتمد.
+diff --git a/specs/293-defense-source-binding/verification.md b/specs/293-defense-source-binding/verification.md
+new file mode 100644
+--- /dev/null
++++ b/specs/293-defense-source-binding/verification.md
+@@ -0,0 +1,4 @@
++# حالة التحقق — 20 ديسمبر 2026
++اختبار المزود السابق على النسخة 289: HTTP 422، defense_review / unlinked_defense_source، المسألة 1، ادعاء غير مدعوم واحد، زمن دورة الخادم نحو 37.9 ثانية. تحفظ المراجعة الأصلية ولم يُثبت نجاح تسليم مذكرة.
++تم فحص منطق اختيار المصادر في JavaScript بمعزل عن النظام: سند المسألة الأخرى، استبعاد المصدر غير المؤهل/الحكم دون مماثلة، كشف المصدر المؤهل غير المستشهد به، استبعاد المجهول، إزالة التكرار. فحص سادس لتحويل توقيع الدالة إلى TypeScript. هذه ليست اختبارات تكامل أو إثبات نجاح المزود.
++انقطعت بيئة تنفيذ المصدر الأصلي، فالرقعة مقترحة بناءً على السياقات المشتركة التي تمت مراجعتها. لا نشر ولا دمج قبل تطبيقها وفحصها محلياً. لم يغيّر هذا العمل مفاتيح المزود أو إعدادات المراجعة أو سجلات العملاء.
