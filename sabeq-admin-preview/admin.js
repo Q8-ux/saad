@@ -558,7 +558,7 @@
     try{
       await new Promise((resolve,reject)=>{
         frame.onload=resolve;frame.onerror=()=>reject(Error('تعذر تجهيز المذكرة للطباعة.'));
-        frame.srcdoc=SabeqMemoDocuments.html(text,new URL('./memo-print.css',location.href).href);
+        frame.srcdoc=SabeqMemoDocuments.html(text,new URL('./memo-print.css?v=20261220-amiri1',location.href).href);
         document.body.append(frame);
       });
       await frame.contentDocument.fonts.ready;
