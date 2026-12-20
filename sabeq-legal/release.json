@@ -1,7 +1,7 @@
 {
-  "release": "2026-12-17-owner-test-selected-memo-trash",
-  "clientSource": "5ede953dc0e6cf378f2fa99a5707e28632be8498",
-  "backendSource": "8cd95e915aef370a475f0f758bcb58fed92a21ff",
+  "release": "2026-12-20-intake-inference-optional-case-number",
+  "clientSource": "bd1f5e1958011bec8ddb8027fbf8228350bdd5f1",
+  "backendSource": "bd1f5e1958011bec8ddb8027fbf8228350bdd5f1",
   "assistant": "indirect-intake-completeness-1",
   "voice": "gulf-male-voice-4",
   "tools": "legal-tools-1",
@@ -21,14 +21,14 @@
   "finalMemo": "clean-no-review-notes-1",
   "memoResultTools": "bottom-vector-actions-1",
   "memoPreview": "document-derived-clean-text-1",
-  "githubPagesAsset": "index-Ds_pb4UW.js",
+  "githubPagesAsset": "index-Co1UFQR8.js",
   "memoLanguage": "ar-KW",
   "memoDirection": "rtl",
   "memoAlignment": "right",
   "interfaceLocalization": "ar-en-ur-tools-guidance-1",
   "memoProseLanguage": "arabic-with-protected-names-and-identifiers-1",
-  "builtAt": "2026-12-17",
-  "backendVersion": 288,
+  "builtAt": "2026-12-20",
+  "backendVersion": 289,
   "pleadingLayout": "first-page-only-sidebar-and-frame-full-width-right-aligned-continuations",
   "citationCorrection": "one-bounded-server-retry-before-archive",
   "legalSourceDirectory": "6-catalogues-3-fetched-0-new-citable-pdfs",
@@ -78,7 +78,7 @@
   ],
   "groupNewsHeading": "أخبار مجموعة سابق القانونية",
   "groupPostBrowserValidation": "native-v118:6-case-news;exact-heading;below-videos;dates-visible;consent-default-off",
-  "releaseStatus": "native-live-copy-verified-static-admin-release",
+  "releaseStatus": "native-published-client-matched-release",
   "analyticsConsent": "explicit-opt-in-default-off-live-revocation-1",
   "analyticsConsentSource": "6f7949434d6627b221c526b0cb6d0bd3dfbc234c",
   "analyticsConsentValidation": "85-regression-tests;26-mirrored-source-tests;3-scoped-release-tests;both-builds;private-corpus-absent;18-baseline-type-errors-unchanged",
@@ -102,8 +102,8 @@
   "citationAudit": "source-markers-reviewed-before-display;source-trace-retained-outside-court-document",
   "typecheck": "41-existing-diagnostics-matched-to-clean-base;zero-new-diagnostics",
   "ssrHarness": "pre-existing-cloudflare-esm-import-failure-reproduced-on-baseline",
-  "nativePublishedAt": "2026-12-17T11:02:31.964Z",
-  "nativeDeployment": "appgdep_6b23c0ff7d348191b6dd40fb91e4b760",
+  "nativePublishedAt": "2026-12-20T09:21:21.020448+00:00",
+  "nativeDeployment": "appgdep_6b279df8b4308191b493b2a8ffb18ff0",
   "publicationChecks": "9-scoped-release-tests-and-5-motion-tests-pass",
   "legislationArchive": "2026-04-01-separate-from-primary-2026-10-05",
   "legislationWorkbench": "manager-search-articles-originals-and-report",
@@ -356,15 +356,18 @@
     "liveSearchVerified": true
   },
   "latestNativeValidation": {
-    "version": 288,
-    "source": "8cd95e915aef370a475f0f758bcb58fed92a21ff",
-    "internalChecksPassed": 566,
-    "dashboardGroupsPassed": 9,
+    "version": 289,
+    "source": "bd1f5e1958011bec8ddb8027fbf8228350bdd5f1",
+    "internalChecksPassed": 567,
+    "dashboardGroupsPassed": 12,
     "buildPassed": true,
-    "liveSourceReaderAndPrivateCopyVerified": true,
+    "publicBundlePrivacyChecksPassed": true,
+    "livePreparationTested": true,
     "liveModelGenerationTested": false,
     "livePaymentTested": false,
-    "visualBrowserVerified": false
+    "visualBrowserVerified": false,
+    "verificationRunId": "release-49a48de81194430b92f3a5f49da3b8b8",
+    "sourceFingerprint": "27617335e1d022c51e37de705b713d903bb3893dabc254346ec37b81d329d733"
   },
   "explicitArticleSectionSearch": {
     "revision": "explicit-article-section-1",
@@ -571,5 +574,74 @@
     "builtNamedExportsVerified": true,
     "originalIntegrityAndSourceGatesRetained": true,
     "guardException": "specs/287-corpus-reader-runtime/protected-reader.json"
+  },
+  "previousNativeValidation": {
+    "version": 288,
+    "source": "8cd95e915aef370a475f0f758bcb58fed92a21ff",
+    "internalChecksPassed": 566,
+    "dashboardGroupsPassed": 9,
+    "buildPassed": true,
+    "liveSourceReaderAndPrivateCopyVerified": true,
+    "liveModelGenerationTested": false,
+    "livePaymentTested": false,
+    "visualBrowserVerified": false
+  },
+  "intakeInferenceRecovery": {
+    "revision": "2026-12-20",
+    "pullRequest": 221,
+    "originalPatchHead": "7d4a013e311a283f311b1fccf92e1e356a93ae19",
+    "nativeSource": "bd1f5e1958011bec8ddb8027fbf8228350bdd5f1",
+    "nativeVersion": 289,
+    "extractionMaxAttempts": 3,
+    "extractionBudgetSeconds": 65,
+    "caseNumberOptional": true,
+    "ordinaryFirstInstanceCourt": "provisional-Kulliya",
+    "appeal": "same-case-prior-judgment-with-current-challenge",
+    "publicAssetSha256": "51b15a376e3593495277c21ffc57b44155040f076c2b35302190b0ae7a678685",
+    "livePreparation": {
+      "tested": true,
+      "syntheticOnly": true,
+      "allHttp200": true,
+      "allRoutesReady": true,
+      "caseNumberRequired": false,
+      "providerAttempts": 0,
+      "createsMemo": false,
+      "results": [
+        {
+          "name": "new civil",
+          "http": 200,
+          "caseType": "مدني",
+          "court": "المحكمة الكلية",
+          "role": "مدعٍ",
+          "route": "ready",
+          "caseNumberPresent": false,
+          "attempts": 0,
+          "elapsedMs": 3432
+        },
+        {
+          "name": "appeal",
+          "http": 200,
+          "caseType": "مدني",
+          "court": "محكمة الاستئناف",
+          "role": "مستأنف",
+          "route": "ready",
+          "caseNumberPresent": false,
+          "attempts": 0,
+          "elapsedMs": 3071
+        },
+        {
+          "name": "pending defense",
+          "http": 200,
+          "caseType": "مدني",
+          "court": "المحكمة الكلية",
+          "role": "مدعى عليه",
+          "route": "ready",
+          "caseNumberPresent": false,
+          "attempts": 0,
+          "elapsedMs": 4195
+        }
+      ]
+    },
+    "liveGenerationTested": false
   }
 }
