@@ -1,7 +1,7 @@
 const {app,BrowserWindow,ipcMain,shell,Notification,safeStorage} = require('electron');
 const path=require('node:path'),fs=require('node:fs');
 let mainWindow=null;
-const DEFAULT_API=''; // No unverified host. Configure an owned HTTPS API in Settings.
+const DEFAULT_API='https://br-shiny-bar-bai0acic-omanapi.compute.c-8.eu-central-1.aws.neon.tech'; // Verified owned Neon HTTPS order API.
 const configFile=()=>path.join(app.getPath('userData'),'staff-config.json');
 function readConfig(){try{const x=JSON.parse(fs.readFileSync(configFile(),'utf8'));return {url:x.url||DEFAULT_API,encryptedToken:x.encryptedToken||''}}catch{return {url:DEFAULT_API,encryptedToken:''}}}
 function saveConfig(data){fs.mkdirSync(path.dirname(configFile()),{recursive:true});fs.writeFileSync(configFile(),JSON.stringify(data),{mode:0o600})}
