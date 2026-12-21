@@ -67,6 +67,20 @@ jobs:
               assert((await page.locator('.fruit-card').count())>=20);
               await page.locator('.fruit-card .add').first().click();
               assert(!(await page.locator('#cart-total').innerText()).startsWith('0.000'));
+              assert.equal(await page.locator('#cart-count').innerText(),'1','Customer cart quantity counter should update');
+              assert(await page.locator('#send-cart').isEnabled(),'WhatsApp order button should enable');
+              await page.evaluate(()=>{
+                window.__waOrderLink='';
+                document.addEventListener('click',event=>{
+                  const link=event.target.closest('a[href^="https://wa.me/96597797428?text="]');
+                  if(link){event.preventDefault();event.stopImmediatePropagation();window.__waOrderLink=link.href}
+                },true)
+              });
+              await page.locator('#send-cart').click();
+              const link=await page.evaluate(()=>window.__waOrderLink);
+              assert(link.startsWith('https://wa.me/96597797428?text='),'Order was not directed to Oman WhatsApp');
+              const message=new URL(link).searchParams.get('text');
+              assert(message.includes('شركة عمان للفواكه والخضروات')&&message.includes('الإجمالي التقديري'),'Order text lacks product summary');
               const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
               assert(overflow<16,'No horizontal overflow expected');
               assert.deepEqual(errors,[]);
