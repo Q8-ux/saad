@@ -31,7 +31,7 @@ $("cart-items").innerHTML=cart.length?cart.map((x,i)=>{
 const {p,v}=find(x.pId,x.vId);
 return '<div class="line"><div class="line-info"><strong>'+esc(p.name_ar)+'</strong><small>'+esc(v.unit)+' • '+money(v.price_fils)+'</small></div><div class="line-controls"><button type="button" aria-label="إنقاص" data-minus="'+i+'">−</button><b>'+x.qty+'</b><button type="button" aria-label="زيادة" data-plus="'+i+'">+</button></div><strong class="line-sum">'+money(x.qty*v.price_fils)+'</strong><button type="button" class="remove" aria-label="حذف الصنف" data-remove="'+i+'">×</button></div>';
 }).join(""):'<div class="empty-cart">🧺<p>سلتك فارغة</p><small>اختر المنتجات أولًا، ثم أرسل الطلب إلى واتساب عمان.</small></div>';
-$("cart-quantity").textContent=cart.reduce((s,x)=>s+x.qty,0);
+$("cart-count").textContent=cart.reduce((s,x)=>s+x.qty,0);
 $("cart-total").textContent=money(cart.reduce((sum,x)=>{const found=find(x.pId,x.vId);return sum+(found?found.v.price_fils*x.qty:0)},0));
 $("send-cart").disabled=!cart.length;
 }
