@@ -1,0 +1,55 @@
+name: Build Oman Neon Function Bundle
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'oman-fruits-commerce/sync-api/neon-function/index.js'
+      - '.github/workflows/oman-neon-bundle.yml'
+  workflow_dispatch:
+permissions: { contents: write }
+concurrency:
+  group: oman-neon-function-bundle
+  cancel-in-progress: false
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install production bundle dependencies
+        working-directory: oman-fruits-commerce/sync-api
+        run: npm install --no-save --no-audit --no-fund pg @neon/functions esbuild
+      - name: Build Neon single-file module
+        working-directory: oman-fruits-commerce/sync-api
+        run: |
+          node --check neon-function/index.js
+          ./node_modules/.bin/esbuild neon-function/index.js --bundle --platform=node --target=node24 --format=esm --external:pg-native --banner:js="import { createRequire as ___cr } from 'node:module'; const require=___cr(import.meta.url);" --outfile=neon-function/index.mjs
+          node --check neon-function/index.mjs
+      - name: Generate deploy ZIP and base64 payload
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile,ZIP_DEFLATED
+          import base64
+          root=Path('oman-fruits-commerce/sync-api/neon-function')
+          with ZipFile(root/'bundle.zip','w',ZIP_DEFLATED,compresslevel=9) as z:
+              z.write(root/'index.mjs',arcname='index.mjs')
+          out=base64.b64encode((root/'bundle.zip').read_bytes()).decode('ascii')
+          (root/'bundle.b64').write_text(out)
+          print('Packed Neon function bytes:',(root/'bundle.zip').stat().st_size,'base64 chars:',len(out))
+          if len(out)>450000: raise SystemExit('Unexpected oversized function bundle')
+          PY
+      - name: Commit bundle payload for secure in-chat Neon deployment
+        run: |
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add oman-fruits-commerce/sync-api/neon-function/bundle.b64
+          if git diff --cached --quiet; then echo 'Bundle unchanged'; else
+            git commit -m "Build Oman Neon API bundle for deployment"
+            git push origin main
+          fi
