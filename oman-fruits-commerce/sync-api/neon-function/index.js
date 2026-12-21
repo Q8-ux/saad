@@ -45,10 +45,11 @@ async function price(items){
 async function addOrder(source,input){
  const {lines,subtotal}=await price(input.items),idem=source==='website_whatsapp'?text(input.idempotency_key,100):null;
  if(idem&&!/^[\w-]{12,100}$/.test(idem))reject(400,'invalid order key');
+ const method=text(input.payment_method,40);if(method&&!['cash_on_delivery','knet_on_delivery','bank_transfer','payment_link'].includes(method))reject(400,'invalid payment method');
  const id='OM-'+crypto.randomBytes(5).toString('hex').toUpperCase();
- const sql='INSERT INTO oman_phone_orders(order_ref,idempotency_key,source,status,customer_name,customer_phone,delivery_address,items,subtotal_fils) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(idempotency_key) DO NOTHING RETURNING id,order_ref,status,subtotal_fils';
- const q=await db.query(sql,[id,idem,source,source==='website_whatsapp'?'pending_whatsapp':'received',text(input.customer_name,120)||null,phone(input.customer_phone),text(input.delivery_address,350)||null,JSON.stringify(lines),subtotal]);
- let v=q.rows[0];if(!v&&idem)v=(await db.query('SELECT id,order_ref,status,subtotal_fils FROM oman_phone_orders WHERE idempotency_key=$1',[idem])).rows[0];if(!v)reject(500,'order save error');return v;
+ const sql='INSERT INTO oman_phone_orders(order_ref,idempotency_key,source,status,customer_name,customer_phone,delivery_address,items,subtotal_fils,payment_method) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(idempotency_key) DO NOTHING RETURNING id,order_ref,status,subtotal_fils,payment_method';
+ const q=await db.query(sql,[id,idem,source,source==='website_whatsapp'?'pending_whatsapp':'received',text(input.customer_name,120)||null,phone(input.customer_phone),text(input.delivery_address,350)||null,JSON.stringify(lines),subtotal,method||null]);
+ let v=q.rows[0];if(!v&&idem)v=(await db.query('SELECT id,order_ref,status,subtotal_fils,payment_method FROM oman_phone_orders WHERE idempotency_key=$1',[idem])).rows[0];if(!v)reject(500,'order save error');return v;
 }
 async function admin(req,path,owner){
  if(owner.role!=='owner')reject(403,'owner only');
@@ -97,7 +98,7 @@ async function route(req,path,origin){
  if(req.method==='GET'&&path==='/api/catalog')return reply({products:await catalog()});
  if(req.method==='POST'&&path==='/api/public/orders'){
   if(origin!=='https://q8-ux.github.io'&&!/^http:\/\/(localhost|127\.0\.0\.1):8765$/.test(origin))reject(403,'website origin required');
-  throttle(req,'public',6,60000);const o=await addOrder('website_whatsapp',await payload(req));return reply({order_ref:o.order_ref,status:o.status,subtotal_fils:o.subtotal_fils},201);
+  throttle(req,'public',6,60000);const o=await addOrder('website_whatsapp',await payload(req));return reply({order_ref:o.order_ref,status:o.status,subtotal_fils:o.subtotal_fils,payment_method:o.payment_method},201);
  }
  if(req.method==='POST'&&path==='/api/staff/login'){
   throttle(req,'login',12,600000);await seed();const p=await payload(req,4000),username=text(p.username,100);
@@ -114,7 +115,7 @@ async function route(req,path,origin){
   return reply({orders:r.rows});
  }
  if(req.method==='GET'&&path==='/api/staff/customers'){
-  if(!allowed(u,'customers.read'))reject(403,'missing customers.read');const p=phone(new URL(req.url).searchParams.get('phone'));if(!p)reject(400,'valid phone required');const r=await db.query('SELECT id,order_ref,customer_name,customer_phone,delivery_address,items,subtotal_fils,created_at,status FROM oman_phone_orders WHERE customer_phone=$1 ORDER BY id DESC LIMIT 15',[p]);return reply({orders:r.rows});
+  if(!allowed(u,'customers.read'))reject(403,'missing customers.read');const p=phone(new URL(req.url).searchParams.get('phone'));if(!p)reject(400,'valid phone required');const r=await db.query('SELECT id,order_ref,customer_name,customer_phone,delivery_address,items,subtotal_fils,created_at,status,payment_method FROM oman_phone_orders WHERE customer_phone=$1 ORDER BY id DESC LIMIT 15',[p]);return reply({orders:r.rows});
  }
  if(req.method==='POST'&&path==='/api/staff/orders'){if(!allowed(u,'orders.create'))reject(403,'missing orders.create');return reply(await addOrder('phone_staff',await payload(req)),201)}
  const m=/^\/api\/staff\/orders\/(\d+)\/status$/.exec(path);

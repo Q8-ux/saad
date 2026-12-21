@@ -89,17 +89,25 @@ footer{text-align:center;background:#fff;border-top:1px solid var(--line);color:
 @media(max-width:1200px){.products{grid-template-columns:repeat(2,minmax(0,1fr))}.market-layout{grid-template-columns:minmax(0,1fr) 315px}.fruit-visual{height:155px}}
 @media(max-width:830px){.wrap{padding-left:14px;padding-right:14px}.market-layout{grid-template-columns:1fr}.cart{position:static}.brand strong{font-size:20px}.customer-header nav a{font-size:14px}.top-explain{font-size:13px}}
 @media(max-width:520px){.top-order .wrap{gap:8px}.top-order a{gap:8px;padding:7px 11px;min-height:55px}.whatsapp-logo{width:39px;height:39px;flex-basis:39px}.whatsapp-logo svg{width:27px;height:27px}.order-words strong{font-size:18px}.order-words small{font-size:12px}.top-explain{display:none}.customer-header nav{gap:0}.customer-header nav a{font-size:13px;padding:7px}.brand-symbol{width:42px;height:42px;font-size:24px}.brand strong{font-size:17px}.brand small{font-size:11px}.hero .wrap{padding-top:24px;padding-bottom:24px}.hero p{font-size:17px}.panel-header{padding:14px}.panel h2{font-size:23px}.catalog-content,.cart-inside{padding:12px}.products{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.fruit-visual{height:130px}.fruit-info{padding:9px}.fruit-info h3{font-size:16px;min-height:70px}.price{font-size:19px}.unit-label select{font-size:13px;padding:6px}.add{font-size:15px}}
+
+.cart-jump{z-index:20;position:fixed;bottom:18px;left:22px;display:flex;align-items:center;gap:9px;padding:12px 19px;border:0;border-radius:999px;background:var(--dark);color:#fff;box-shadow:0 5px 16px #104b3055;font-weight:800}
+.cart-jump[hidden]{display:none}.cart-jump span{background:#fff;color:var(--dark);border-radius:999px;padding:1px 9px;font-size:15px}
+.payment-box{border:1px solid var(--line);border-radius:12px;padding:13px;background:#f7faf5;margin:12px 0}.payment-box legend{font-size:16px;font-weight:800;padding:0 6px}.payment-box label{display:block;font-weight:700;font-size:15px}.payment-box select{display:block;width:100%;padding:10px 12px;border:1px solid #cfe4d2;border-radius:10px;background:white;color:var(--dark);margin-top:5px}.payment-box p{font-size:13px;margin:7px 0 0;color:#5c7964}
+.cart-actions{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:9px}.cart-actions button{border:1px solid #cfe4d2;border-radius:10px;background:white;color:var(--dark);font-size:14px;font-weight:800;padding:10px 6px;min-height:44px}.cart-actions button:disabled,.cart-jump:disabled{opacity:.5;cursor:not-allowed}
+#print-root{display:none}#print-root table{border-collapse:collapse;width:100%;margin:14px 0}#print-root th,#print-root td{border:1px solid #bbb;text-align:right;padding:8px}#print-root th{background:#eee}#print-root h1{font-size:22px;margin:0 0 5px}#print-root h2{font-size:19px;margin:0 0 12px}#print-root p{margin:6px 0}#print-root .print-total{font-size:18px;font-weight:800;margin-top:15px}
+@media print{@page{margin:12mm}body{background:white!important;color:black!important;font:13px/1.6 Tahoma,Arial,sans-serif}body > :not(#print-root){display:none!important}#print-root{display:block!important;direction:rtl;padding:0!important}#print-root tr{break-inside:avoid}#print-root *{color:#000!important}}
+@media(max-width:830px){.cart-jump{bottom:12px;left:12px;right:12px;justify-content:center}.main{padding-bottom:90px}}
 </style>
-<script src="./customer.js?v=20261221b" defer></script>
+<script src="./customer.js?v=20261221-cart2" defer></script>
 </head>
 <body>
 <header>
 <div class="customer-header"><div class="wrap">
   <div class="brand"><span class="brand-symbol">🧺</span><span><strong>شركة عمان للفواكه والخضروات</strong><small>فواكه وخضروات مختارة • الكويت</small></span></div>
-  <nav><a href="#catalog">المنتجات</a><a href="#order-cart">سلة الطلب</a></nav>
+  <nav><a href="#catalog">المنتجات</a><a href="#order-cart" id="nav-cart">اذهب إلى السلة</a></nav>
 </div></div>
 </header>
-<section class="hero"><div class="wrap"><h1>الطازج من عمان لبيتك 🥬</h1><p>اختر منتجاتك، ثم أرسل طلبك مباشرة إلى واتساب الشركة.</p></div></section>
+<section class="hero"><div class="wrap"><h1>الطازج من عمان لبيتك 🥬</h1><p>اختر منتجاتك، راجع السلة وحدد طريقة الدفع، ثم أرسل الطلب إلى عمان.</p></div></section>
 <main class="wrap main">
   <div class="market-layout">
     <section class="panel" id="catalog">
@@ -117,14 +125,18 @@ footer{text-align:center;background:#fff;border-top:1px solid var(--line);color:
       <div class="cart-inside">
         <div id="cart-items"></div>
         <div class="total-row"><span>الإجمالي التقديري</span><strong id="cart-total">0.000 د.ك</strong></div>
+        <fieldset class="payment-box" id="checkout"><legend>طريقة الدفع</legend><label for="payment-method">اختر طريقة الدفع</label><select id="payment-method" disabled><option value="cash_on_delivery">نقداً عند الاستلام (كاش)</option><option value="knet_on_delivery">كي نت / بطاقة عند الاستلام</option><option value="bank_transfer">تحويل بنكي</option><option value="payment_link">رابط دفع إلكتروني (كي نت / بطاقة)</option></select><p id="payment-note">يتم الدفع نقداً عند استلام الطلب.</p></fieldset>
         <button type="button" class="send-order" id="send-cart" disabled aria-label="الطلب بالوتساب"><span class="send-order-logo" aria-hidden="true"><svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" width="30" height="30" fill="currentColor"><path d="M13.601 2.326A7.854 7.854 0 0 0 7.994 0C3.592 0 .006 3.58 .004 7.981a7.95 7.95 0 0 0 1.06 3.983L0 16l4.141-1.086a8 8 0 0 0 3.85.98h.003c4.4 0 7.987-3.58 7.99-7.981a7.936 7.936 0 0 0-2.383-5.587m-5.607 12.24a6.6 6.6 0 0 1-3.36-.92l-.241-.144-2.494.654.666-2.433-.157-.249a6.63 6.63 0 0 1-.984-3.493 6.58 6.58 0 0 1 6.582-6.576A6.579 6.579 0 0 1 14.58 7.98a6.58 6.58 0 0 1-6.586 6.586m3.614-4.928c-.197-.099-1.17-.578-1.351-.643-.181-.066-.313-.099-.445.099-.132.197-.511.643-.626.775-.115.132-.23.148-.428.05-.197-.1-.833-.307-1.587-.98-.587-.523-.983-1.168-1.098-1.365-.115-.198-.012-.304.087-.403.09-.089.198-.23.297-.346.099-.115.132-.198.198-.33.066-.132.033-.248-.016-.346-.05-.099-.445-1.073-.61-1.47-.16-.386-.323-.334-.445-.34l-.379-.007c-.132 0-.346.05-.527.248-.181.198-.692.676-.692 1.65 0 .973.708 1.913.807 2.045.099.132 1.394 2.13 3.378 2.987.472.203.84.324 1.127.415.474.15.906.129 1.247.078.38-.057 1.17-.478 1.335-.94.165-.462.165-.857.115-.94-.05-.082-.181-.132-.379-.23Z"/></svg></span><span>الطلب بالوتساب</span></button>
+        <div class="cart-actions"><button type="button" id="print-cart" disabled>طباعة السلة</button><button type="button" id="print-invoice" disabled>طباعة الفاتورة</button></div>
         <button type="button" class="clear-order" id="clear-cart">إفراغ السلة</button>
-        <p class="cart-note">الأسعار تقديرية للأصناف فقط، والتوفر ورسوم التوصيل يؤكدهما موظف عمان عبر واتساب.</p>
+        <p class="cart-note">الأسعار تقديرية للأصناف. يؤكد موظف عمان التوفر ورسوم التوصيل وطريقة الدفع عبر واتساب. لا يتم خصم أي مبلغ من هذه الصفحة.</p>
         <p id="cart-status" role="status" aria-live="polite"></p>
       </div>
     </aside>
   </div>
 </main>
+<a class="cart-jump" href="#order-cart" id="cart-jump" hidden>🛒 اذهب إلى السلة <span id="jump-count">0</span></a>
+<section id="print-root" aria-hidden="true"></section>
 <footer>شركة عمان للفواكه والخضروات • اطلب من خلال سلة المنتجات عبر الواتساب</footer>
 <noscript>لتصفح المنتجات تحتاج إلى تشغيل JavaScript. يمكنك التواصل مع شركة عمان عبر الرابط https://wa.me/96597797428</noscript>
 </body>

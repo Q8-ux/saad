@@ -2,6 +2,7 @@
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const kd=fils=>(Number(fils||0)/1000).toFixed(3)+' د.ك';
+const paymentLabels={cash_on_delivery:'نقداً عند الاستلام',knet_on_delivery:'كي نت / بطاقة عند الاستلام',bank_transfer:'تحويل بنكي',payment_link:'رابط دفع إلكتروني'};
 const labelStatus={pending_whatsapp:'بانتظار تأكيد واتساب',received:'مستلم',processing:'جاري التجهيز',delivered:'تم التسليم',cancelled:'ملغي'};
 const statusOptions=Object.keys(labelStatus);
 const SELECT_STATUS='<option value="pending_whatsapp" disabled>بانتظار تأكيد واتساب</option>'+statusOptions.filter(s=>s!=='pending_whatsapp').map(s=>'<option value="'+s+'">'+labelStatus[s]+'</option>').join('');
@@ -50,7 +51,7 @@ function renderInbox(){
  $('inbox').innerHTML=orders.length?orders.map(o=>{
   const lines=Array.isArray(o.items)?o.items:[];
   const desc=lines.slice(0,3).map(t=>t.name+' × '+t.qty).join('، ')+(lines.length>3?'…':'');
-  return '<div class="order-card" data-id="'+esc(o.id)+'"><div><div class="order-ref">'+esc(o.order_ref)+'</div><div class="order-date">'+new Date(o.created_at).toLocaleString('ar-KW')+'</div></div><div class="order-detail"><strong>'+esc(o.source==='website_whatsapp'?'طلب موقع العميل (واتساب)':'طلب هاتفي من الموظف')+'</strong><small>'+esc(desc)+'</small><small>'+esc(o.customer_phone||'لا يوجد هاتف مسجل')+' — '+kd(o.subtotal_fils)+'</small></div><span class="order-status '+esc(o.status)+'">'+esc(labelStatus[o.status]||o.status)+'</span><select data-status="'+esc(o.id)+'" aria-label="حالة الطلب">'+SELECT_STATUS+'</select></div>';
+  return '<div class="order-card" data-id="'+esc(o.id)+'"><div><div class="order-ref">'+esc(o.order_ref)+'</div><div class="order-date">'+new Date(o.created_at).toLocaleString('ar-KW')+'</div></div><div class="order-detail"><strong>'+esc(o.source==='website_whatsapp'?'طلب موقع العميل (واتساب)':'طلب هاتفي من الموظف')+'</strong><small>'+esc(desc)+'</small><small>'+esc(o.customer_phone||'لا يوجد هاتف مسجل')+' — '+kd(o.subtotal_fils)+'</small>'+(paymentLabels[o.payment_method]?'<small>الدفع المطلوب: '+esc(paymentLabels[o.payment_method])+'</small>':'')+'</div><span class="order-status '+esc(o.status)+'">'+esc(labelStatus[o.status]||o.status)+'</span><select data-status="'+esc(o.id)+'" aria-label="حالة الطلب">'+SELECT_STATUS+'</select></div>';
  }).join(''):'<div class="empty">لا توجد طلبات محفوظة في قاعدة البيانات حتى الآن.</div>';
  document.querySelectorAll('select[data-status]').forEach(sel=>{
   const o=orders.find(x=>String(x.id)===sel.dataset.status);if(o)sel.value=o.status;
