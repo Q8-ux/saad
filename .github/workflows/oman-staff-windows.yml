@@ -1,0 +1,68 @@
+name: Oman Staff Windows EXE
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'oman-fruits-commerce/desktop/**'
+      - '.github/workflows/oman-staff-windows.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  windows-exe:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: oman-fruits-commerce/desktop
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: oman-fruits-commerce/desktop/package.json
+      - name: Include original Oman catalog and product images
+        shell: pwsh
+        run: |
+          Copy-Item ../catalog.json ./catalog.json -Force
+          New-Item -ItemType Directory -Force -Path ./assets | Out-Null
+          Copy-Item ../assets/product-atlas.webp ./assets/product-atlas.webp -Force
+          if (-not (Test-Path ./catalog.json)) { throw "Catalog missing" }
+          if (-not (Test-Path ./assets/product-atlas.webp)) { throw "Product image atlas missing" }
+      - name: Install Windows build dependencies
+        run: npm install --no-audit --no-fund --ignore-scripts=false
+      - name: Verify desktop JavaScript and package content
+        run: |
+          npm run check
+          node -e "const f=require('fs'); const p=JSON.parse(f.readFileSync('catalog.json')); if(p.products.length!==36) throw Error('Expected 36 products'); if(!f.readFileSync('renderer.js','utf8').includes('syncOrders')) throw Error('Missing inbox synchronization'); console.log('Oman staff source checks passed')"
+      - name: Build Windows installer and portable executables
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run build
+      - name: Check generated executables
+        shell: pwsh
+        run: |
+          $exe=Get-ChildItem dist/*.exe
+          if ($exe.Count -lt 2) { throw "Expected NSIS and portable .exe" }
+          foreach ($f in $exe) {
+            if ($f.Length -lt 10000000) { throw "Installer too small: $($f.Name)" }
+            $hash=Get-FileHash $f.FullName -Algorithm SHA256
+            Write-Host "$($f.Name) $($f.Length) bytes SHA256=$($hash.Hash)"
+          }
+      - name: Upload installer and portable EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: Oman-Staff-Windows-EXE
+          path: oman-fruits-commerce/desktop/dist/*.exe
+          if-no-files-found: error
+          retention-days: 90
+      - name: Publish Windows download in GitHub Releases
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag="oman-staff-win-${{ github.run_number }}"
+          gh release create $tag dist/*.exe --repo "Q8-ux/saad" --target "$env:GITHUB_SHA" --title "Oman Staff Windows EXE $tag" --notes "Windows 10/11 x64 installer and portable edition for Oman Fruits employee phone order reception. Customer order synchronization requires the separately configured secured order-sync API. Unsigned binaries: Windows SmartScreen may warn. Source: oman-fruits-commerce/desktop."
