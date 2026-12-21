@@ -43,6 +43,12 @@ jobs:
               assert(!bodyText.includes('لوحة المدير'),'Employee screen must not show admin dashboard');
               const whatsapp=page.locator('a.oman-whatsapp-float');
               assert.equal(await whatsapp.count(),1,'WhatsApp contact button missing');
+              const waTop=page.locator('.oman-wa-topbar-link');
+              assert.equal(await waTop.count(),1,'Top WhatsApp banner missing');
+              assert.equal(await waTop.getAttribute('href'),'https://wa.me/96597797428','Top WhatsApp destination wrong');
+              assert(await waTop.locator('svg').count()===1,'WhatsApp brand icon missing from banner');
+              assert((await waTop.innerText()).includes('اطلب عبر الواتساب'),'Arabic top banner text missing');
+              assert((await waTop.innerText()).includes('97797428'),'Phone missing from banner');
               assert.equal(await whatsapp.getAttribute('href'),'https://wa.me/96597797428','Incorrect WhatsApp chat destination');
               assert.equal(await whatsapp.getAttribute('target'),'_blank','WhatsApp should open separately');
               assert((await whatsapp.innerText()).includes('97797428'),'WhatsApp number not shown');
