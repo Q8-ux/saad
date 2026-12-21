@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data:; connect-src https:; base-uri 'self'; object-src 'none'; frame-src 'none'">
+  <title>عمان | تطبيق استقبال الطلبات</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script src="renderer.js" defer></script>
+</head>
+<body>
+<div class="app-shell">
+  <header class="top">
+    <div class="brand"><span class="brand-icon">🥬</span><div><strong>شركة عمان للفواكه والخضروات</strong><small>تطبيق موظف استقبال الطلبات — ويندوز</small></div></div>
+    <div class="top-actions">
+      <div id="online-state" class="connection offline">● غير متصل</div>
+      <button class="light-button" id="website-link" type="button">🌐 صفحة العملاء</button>
+      <button class="light-button" id="settings-open" type="button">⚙️ الإعدادات</button>
+      <button class="light-button" id="logout" type="button" hidden>خروج</button>
+    </div>
+  </header>
+  <div id="message" class="message" role="status" aria-live="polite"></div>
+  <section class="access" id="access">
+    <div class="intro-card">
+      <h1>استقبال الطلبات في شاشة واحدة</h1>
+      <p>طلبات الموقع تصل إلى صندوق الوارد. يستقبل الموظف مكالمات العملاء ويسجل الأصناف، ويراجع الطلبات المبدئية الواردة من واتساب.</p>
+      <div class="legend">تحتاج خدمة مزامنة متصلة وتسجيل دخول الموظف. الرسالة التي يجهزها الموقع لواتساب لا تُعد طلبًا مؤكدًا حتى يتواصل العميل.</div>
+    </div>
+    <form id="login-form" class="login-card">
+      <h2>تسجيل دخول الموظف</h2>
+      <label>اسم المستخدم<input id="login-name" autocomplete="username" required placeholder="اسم حساب الموظف"></label>
+      <label>كلمة المرور<input id="login-pass" type="password" autocomplete="current-password" required placeholder="كلمة المرور"></label>
+      <button class="btn primary" type="submit">دخول واستقبال الطلبات</button>
+      <div class="muted">إن لم تعمل خدمة المزامنة، يمكنك معاينة المنتجات فقط؛ لا تُحفظ فواتير حقيقية دون اتصال.</div>
+    </form>
+  </section>
+  <section id="workspace" class="workspace" hidden>
+    <div class="workspace-title">
+      <div><h1>☎️ استقبال طلبات عمان</h1><p id="workspace-subtitle">مزامنة الطلبات، المنتجات، بيانات العميل والفواتير</p></div>
+      <div class="pill" id="current-user">موظف الاستقبال</div>
+    </div>
+    <div class="stats">
+      <div><span>إجمالي الطلبات المستلمة</span><strong id="orders-count">0</strong></div>
+      <div><span>طلبات بانتظار التأكيد</span><strong id="pending-count">0</strong></div>
+      <div><span>آخر تحديث</span><strong id="last-sync">—</strong></div>
+    </div>
+    <div class="main-grid">
+      <section class="panel customer-panel">
+        <div class="panel-head"><span>١</span><h2>المتصل والعميل</h2></div>
+        <div class="panel-content">
+          <label class="field">رقم الهاتف<input type="tel" id="customer-phone" placeholder="مثل 97797428" autocomplete="off"></label>
+          <button class="btn outline full" id="find-customer" type="button">🔎 البحث عن طلباته السابقة</button>
+          <label class="field">اسم العميل<input id="customer-name" autocomplete="off" placeholder="اسم العميل"></label>
+          <label class="field">عنوان التوصيل<textarea id="customer-address" rows="4" placeholder="المحافظة، المنطقة، القطعة، الشارع والمنزل"></textarea></label>
+          <section class="history">
+            <h3>الطلبات السابقة</h3>
+            <div class="muted" id="history-items">ابحث برقم الهاتف لاسترجاع الطلبات السابقة.</div>
+          </section>
+        </div>
+      </section>
+      <section class="panel products-panel">
+        <div class="panel-head"><span>٢</span><h2>المنتجات والأسعار</h2><b id="product-count" class="counter">0 صنف</b></div>
+        <div class="panel-content">
+          <input type="search" id="search" class="product-search" placeholder="🔎 البحث عن الفاكهة أو الخضار">
+          <div id="categories" class="categories"></div>
+          <div id="products" class="products"></div>
+        </div>
+      </section>
+      <section class="panel cart-panel">
+        <div class="panel-head"><span>٣</span><h2>سلة الطلب الجديد</h2></div>
+        <div class="panel-content">
+          <div id="cart-items" class="cart-items"><div class="empty">اختر أصناف العميل لإعداد طلب.</div></div>
+          <div class="total"><span>إجمالي الأصناف</span><strong id="cart-total">0.000 د.ك</strong></div>
+          <button class="btn primary full" id="save-order" type="button">✅ حفظ الطلب ومزامنته</button>
+          <button class="btn outline full" id="print-order" type="button" disabled>🖨️ طباعة الفاتورة بنسختين</button>
+          <p class="muted">الحفظ يُنشئ الطلب على الخادم أولًا. لا يُعتبر الطلب محفوظًا عند انقطاع المزامنة.</p>
+        </div>
+      </section>
+    </div>
+    <section class="panel inbox-panel">
+      <div class="panel-head"><span>📥</span><h2>طلبات العملاء الواردة — تحديث مباشر</h2><button type="button" class="btn outline" id="refresh-orders">↻ تحديث</button></div>
+      <div class="inbox" id="inbox"><div class="empty">جارٍ التحقق من الطلبات…</div></div>
+    </section>
+  </section>
+</div>
+<section class="settings-overlay" id="settings-overlay" hidden>
+  <form id="settings-form" class="settings-card">
+    <h2>⚙️ إعدادات الربط</h2>
+    <p>رابط خادم مزامنة عمان. لا تضع هنا كلمة مرور قاعدة البيانات أو مفتاحًا سريًا.</p>
+    <label>عنوان خدمة المزامنة HTTPS<input type="url" id="api-url" required placeholder="https://...onrender.com"></label>
+    <div class="form-actions"><button type="button" class="btn outline" id="settings-cancel">إلغاء</button><button type="submit" class="btn primary">حفظ العنوان</button></div>
+  </form>
+</section>
+<div id="print-doc" hidden></div>
+</body>
+</html>
