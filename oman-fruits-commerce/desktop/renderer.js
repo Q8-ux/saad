@@ -13,6 +13,7 @@ function setMessage(message='',kind=''){const el=$('message');el.textContent=mes
 function connection(ok,text){const el=$('online-state');el.className='connection '+(ok?'online':'offline');el.textContent=(ok?'● ':'● ')+(text|| (ok?'متصل بالخادم':'غير متصل'))}
 function clearDraft(){cart=[];renderCart()}
 async function request(path,options={}){
+ if(!api||!api.startsWith('https://'))throw Error('خدمة المزامنة غير مهيأة. افتح الإعدادات وأدخل رابط الخدمة الرسمية بعد تفعيلها.');
  const headers={'Content-Type':'application/json',...(options.headers||{})};
  if(token)headers.Authorization='Bearer '+token;
  let response;
