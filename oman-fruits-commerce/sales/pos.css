@@ -139,3 +139,17 @@ body:has(#sales-content) .callcenter .cart .summary-row strong{font-size:20px}
 .oman-whatsapp-label small{font-size:13px;font-weight:650;color:#eaffed;white-space:nowrap;letter-spacing:.2px}
 @media(max-width:600px){.oman-whatsapp-float{bottom:12px;left:12px;min-height:53px;padding:6px 12px 6px 7px;gap:8px}.oman-whatsapp-icon{width:38px;height:38px;font-size:23px}.oman-whatsapp-label strong{font-size:15px}.oman-whatsapp-label small{font-size:11px}}
 @media print{.oman-whatsapp-float{display:none!important}}
+
+
+/* Full-width top WhatsApp order banner: logo + text link to the same Oman number. */
+.oman-wa-topbar{width:100%;background:#13884c;border-bottom:1px solid #0b6c39;font-family:'Cairo',Tahoma,sans-serif;color:#fff;position:relative;z-index:45}
+.oman-wa-topbar-link{display:flex;justify-content:center;align-items:center;gap:13px;min-height:65px;width:100%;padding:9px 16px;color:#fff!important;text-decoration:none!important;text-align:center;direction:rtl}
+.oman-wa-topbar-link:hover{background:#0e773f}
+.oman-wa-topbar-link:focus-visible{outline:3px solid #ffdf67;outline-offset:-3px}
+.oman-wa-topbar-icon{display:inline-flex;align-items:center;justify-content:center;border-radius:50%;background:#fff;color:#13884c;width:42px;height:42px;flex:0 0 42px}
+.oman-wa-topbar-icon svg{height:29px;width:29px}
+.oman-wa-topbar-title{font-weight:800;font-size:21px;line-height:1.4;color:#fff}
+.oman-wa-topbar-number{font:700 16px/1.35 'Cairo',Tahoma,sans-serif;color:#effff0;white-space:nowrap}
+.oman-wa-topbar-arrow{font-size:23px;line-height:1;color:white;opacity:.9}
+@media(max-width:600px){.oman-wa-topbar-link{min-height:58px;padding:8px 10px;gap:9px;flex-wrap:wrap}.oman-wa-topbar-icon{width:37px;height:37px;flex-basis:37px}.oman-wa-topbar-icon svg{height:25px;width:25px}.oman-wa-topbar-title{font-size:18px}.oman-wa-topbar-number{font-size:14px}.oman-wa-topbar-arrow{display:none}}
+@media print{.oman-wa-topbar{display:none!important}}
