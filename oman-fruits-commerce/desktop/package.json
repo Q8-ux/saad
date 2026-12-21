@@ -1,0 +1,60 @@
+{
+  "name": "oman-fruits-staff-windows",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Oman Fruits Windows Phone Order Reception",
+  "main": "main.js",
+  "author": "Oman Fruits & Vegetables",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win nsis portable --x64 --publish never",
+    "check": "node --check main.js && node --check preload.js && node --check renderer.js"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "kw.omanfruits.staff",
+    "productName": "Oman Fruits Staff",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "styles.css",
+      "renderer.js",
+      "catalog.json",
+      "assets/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Oman-Staff-${version}-${arch}-${target}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "portable": {
+      "artifactName": "Oman-Staff-Portable-${version}-${arch}.${ext}"
+    }
+  }
+}
