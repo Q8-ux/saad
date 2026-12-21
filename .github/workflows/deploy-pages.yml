@@ -358,6 +358,14 @@ jobs:
       - name: Keep Work Permits in the Pages package
         if: hashFiles('work-permits/index.html') != ''
         run: python work-permits/deployment/publish.py --add-to-build
+      - name: Preserve Oman owner access-control in every Pages artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p _site/oman-fruits-commerce/access-control
+          cp oman-fruits-commerce/access-control/index.html _site/oman-fruits-commerce/access-control/index.html
+          cmp oman-fruits-commerce/access-control/index.html _site/oman-fruits-commerce/access-control/index.html
+          grep -Fq 'تسجيل دخول المالك' _site/oman-fruits-commerce/access-control/index.html
       - name: Archive GitHub Pages artifact
         shell: bash
         run: |
@@ -380,6 +388,31 @@ jobs:
           script: |
             const deployPages = require('./.github/scripts/pages-deployment.cjs');
             await deployPages({github,context,core,artifactId:process.env.PAGES_ARTIFACT_ID});
+      - name: Verify Oman owner access-control is live for Oman publication
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ "$BEFORE_SHA" =~ ^[0-9a-f]{40}$ && ! "$BEFORE_SHA" =~ ^0+$ ]]; then
+            git fetch --no-tags --depth=1 origin "$BEFORE_SHA"
+            if ! git diff --name-only "$BEFORE_SHA" "$GITHUB_SHA" | grep -Eq '^(oman-fruits-commerce/|\.github/workflows/deploy-pages\.yml$)'; then
+              exit 0
+            fi
+          else
+            exit 0
+          fi
+          url="https://q8-ux.github.io/saad/oman-fruits-commerce/access-control/?revision=$GITHUB_SHA"
+          for attempt in 1 2 3 4 5 6 7 8; do
+            if curl --fail --location --silent --show-error --max-time 15 -H 'Cache-Control: no-cache' "$url" -o /tmp/oman-access-live.html && grep -Fq 'تسجيل دخول المالك' /tmp/oman-access-live.html && grep -Fq 'login-form' /tmp/oman-access-live.html; then
+              echo 'Oman owner access-control page verified live.' >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 8
+          done
+          echo '::error::Oman owner access-control did not return its live login page'
+          exit 1
       - name: Verify updated NLK public homepage
         if: steps.nlk.outputs.changed == 'true'
         shell: bash
