@@ -23,10 +23,10 @@ footer{padding:25px;text-align:center;color:#78907d;font-size:14px}
 <header><strong>🌿 شركة عمان للفواكه والخضروات</strong><span>🔒 لوحة إدارة المستخدمين — للمالك فقط</span></header>
 <main>
 <h1>المستخدمون والصلاحيات</h1><p class="subtitle">إنشاء الموظفين، توزيع الصلاحيات، إيقاف الحسابات ومراجعة سجل التغييرات — مستقلة عن صفحة العملاء والموظف.</p>
-<div id="notice" class="notice" role="status" aria-live="polite">هذه الصفحة موجودة على GitHub Pages، لكنها لا تنشئ حسابات حتى يتم تشغيل خادم عمان الرسمي وتسجيل دخول المالك.</div>
+<div id="notice" class="notice" role="status" aria-live="polite">الخادم الرسمي متصل بقاعدة عمان. سجّل دخول المالك لإدارة حسابات الموظفين وصلاحياتهم.</div>
 <section id="access" class="grid login-grid">
 <article class="panel intro"><h2>🛡️ حماية الحسابات</h2><p>لا يمكن لأي زائر إنشاء مستخدم أو منح نفسه صلاحيات. جميع العمليات الحساسة تُراجع من خادم الطلبات بعد التحقق من صلاحية المالك.</p><p class="muted">لا تضع مفاتيح قاعدة البيانات هنا. أدخل فقط عنوان خادم HTTPS مملوك للشركة وبيانات حساب المالك المصرح.</p></article>
-<form id="login-form" class="panel"><h2>تسجيل دخول المالك</h2><label for="api-url">رابط خادم عمان HTTPS</label><input id="api-url" type="url" required dir="ltr" placeholder="https://your-api.example.com" autocomplete="url"><label for="login-name">اسم المستخدم</label><input id="login-name" required autocomplete="username"><label for="login-password">كلمة المرور</label><input id="login-password" type="password" required autocomplete="current-password"><button type="submit" class="button primary full">🔐 دخول لوحة التحكم</button></form>
+<form id="login-form" class="panel"><h2>تسجيل دخول المالك</h2><label for="api-url">رابط خادم عمان HTTPS</label><input id="api-url" type="url" required dir="ltr" value="https://br-shiny-bar-bai0acic-omanapi.compute.c-8.eu-central-1.aws.neon.tech" placeholder="https://br-shiny-bar-bai0acic-omanapi.compute.c-8.eu-central-1.aws.neon.tech" autocomplete="url"><label for="login-name">اسم المستخدم</label><input id="login-name" required autocomplete="username"><label for="login-password">كلمة المرور</label><input id="login-password" type="password" required autocomplete="current-password"><button type="submit" class="button primary full">🔐 دخول لوحة التحكم</button></form>
 </section>
 <section id="dashboard" hidden>
 <div class="toolbar"><strong id="owner">حساب المالك</strong><div class="toolbar-actions"><button id="reload" type="button" class="button secondary">↻ تحديث</button><button id="logout" type="button" class="button secondary">خروج</button></div></div>
