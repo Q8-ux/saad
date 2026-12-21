@@ -26,7 +26,7 @@ footer{padding:25px;text-align:center;color:#78907d;font-size:14px}
 <div id="notice" class="notice" role="status" aria-live="polite">الخادم الرسمي متصل بقاعدة عمان. سجّل دخول المالك لإدارة حسابات الموظفين وصلاحياتهم.</div>
 <section id="access" class="grid login-grid">
 <article class="panel intro"><h2>🛡️ حماية الحسابات</h2><p>لا يمكن لأي زائر إنشاء مستخدم أو منح نفسه صلاحيات. جميع العمليات الحساسة تُراجع من خادم الطلبات بعد التحقق من صلاحية المالك.</p><p class="muted">لا تضع مفاتيح قاعدة البيانات هنا. أدخل فقط عنوان خادم HTTPS مملوك للشركة وبيانات حساب المالك المصرح.</p></article>
-<form id="login-form" class="panel"><h2>تسجيل دخول المالك</h2><label for="api-url">رابط خادم عمان HTTPS</label><input id="api-url" type="url" required dir="ltr" value="https://br-shiny-bar-bai0acic-omanapi.compute.c-8.eu-central-1.aws.neon.tech" placeholder="https://br-shiny-bar-bai0acic-omanapi.compute.c-8.eu-central-1.aws.neon.tech" autocomplete="url"><label for="login-name">اسم المستخدم</label><input id="login-name" required autocomplete="username"><label for="login-password">كلمة المرور</label><input id="login-password" type="password" required autocomplete="current-password"><button type="submit" class="button primary full">🔐 دخول لوحة التحكم</button></form>
+<form id="login-form" class="panel"><h2>تسجيل دخول المالك</h2><label for="api-url">رابط خادم عمان HTTPS</label><input id="api-url" type="url" required dir="ltr" value="https://br-shiny-bar-bai0acic-omanapi.compute.c-8.eu-central-1.aws.neon.tech" placeholder="https://br-shiny-bar-bai0acic-omanapi.compute.c-8.eu-central-1.aws.neon.tech" autocomplete="url"><label for="login-name">اسم المستخدم</label><input id="login-name" required autocomplete="username" value="oman-owner" dir="ltr"><label for="login-password">كلمة المرور</label><input id="login-password" type="password" required autocomplete="current-password"><button type="submit" class="button primary full">🔐 دخول لوحة التحكم</button></form>
 </section>
 <section id="dashboard" hidden>
 <div class="toolbar"><strong id="owner">حساب المالك</strong><div class="toolbar-actions"><button id="reload" type="button" class="button secondary">↻ تحديث</button><button id="logout" type="button" class="button secondary">خروج</button></div></div>
@@ -47,6 +47,16 @@ footer{padding:25px;text-align:center;color:#78907d;font-size:14px}
 <label for="edit-pass">كلمة مرور جديدة (اختياري)</label><input id="edit-pass" type="password" minlength="12" maxlength="128" autocomplete="new-password"><label class="switch"><input id="edit-active" type="checkbox"> الحساب فعّال</label></div>
 <div><h3>الصلاحيات المحددة</h3><div id="edit-permissions" class="permission-options"></div></div></div><div class="edit-actions"><button class="button primary" type="submit">حفظ الصلاحيات وسحب الجلسات القديمة</button><button class="button secondary" type="button" id="edit-cancel">إلغاء</button></div></form>
 <div class="panel" id="audit-panel"><h2>🧾 سجل عمليات المستخدمين</h2><div id="audit"></div></div>
+<form class="panel" id="owner-password-form" style="margin-top:20px" autocomplete="off">
+<h2>🔐 تغيير كلمة مرور المالك</h2>
+<p>بعد التغيير تُلغى الجلسات القديمة ويجب تسجيل الدخول بكلمة المرور الجديدة. لا تشارك كلمة مرورك مع الموظفين.</p>
+<div class="grid">
+<div><label for="owner-old-password">كلمة المرور الحالية</label><input id="owner-old-password" type="password" required autocomplete="current-password"></div>
+<div><label for="owner-new-password">كلمة المرور الجديدة — 12 حرفًا على الأقل</label><input id="owner-new-password" type="password" minlength="12" maxlength="128" required autocomplete="new-password"></div>
+</div>
+<label for="owner-confirm-password">تأكيد كلمة المرور الجديدة</label><input id="owner-confirm-password" type="password" minlength="12" maxlength="128" required autocomplete="new-password">
+<button type="submit" class="button primary" style="margin-top:15px">تحديث كلمة المرور وسحب الجلسات القديمة</button>
+</form>
 </section>
 </main><footer>شركة عمان للفواكه والخضروات — مركز إدارة صلاحيات الموظفين</footer>
 <script>
@@ -124,6 +134,19 @@ $("edit-panel").addEventListener("submit",async e=>{
  const payload={display_name:$("edit-display").value.trim(),role:$("edit-role").value,active:$("edit-active").checked,permissions:selected("edit-permissions")};
  if($("edit-pass").value)payload.password=$("edit-pass").value;
  try{await call("/api/admin/users/"+encodeURIComponent(editing),"PATCH",payload);editing="";$("edit-panel").hidden=true;await load();note("تم حفظ الصلاحيات وسحب الجلسات السابقة.","ok")}catch(err){note(err.message,"bad")}
+});
+$("owner-password-form").addEventListener("submit",async e=>{
+ e.preventDefault();
+ const current=$("owner-old-password").value,newPassword=$("owner-new-password").value,confirmation=$("owner-confirm-password").value;
+ if(newPassword!==confirmation){note("تأكيد كلمة المرور لا يطابق كلمة المرور الجديدة.","bad");return}
+ if(newPassword===current){note("اختر كلمة مرور جديدة مختلفة عن الحالية.","bad");return}
+ try{
+  await call("/api/staff/change-password","POST",{current_password:current,new_password:newPassword});
+  $("owner-password-form").reset();
+  jwt="";api="";users=[];editing="";
+  $("dashboard").hidden=true;$("access").hidden=false;$("login-password").value="";
+  note("تم تغيير كلمة مرور المالك وإلغاء الجلسات السابقة. سجل الدخول الآن بكلمة المرور الجديدة.","ok");
+ }catch(err){note(err.message,"bad")}
 });
 $("filter").addEventListener("input",renderRows);
 $("edit-cancel").addEventListener("click",()=>{editing="";$("edit-panel").hidden=true});
