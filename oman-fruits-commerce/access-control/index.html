@@ -119,7 +119,7 @@ $("create-form").addEventListener("submit",async e=>{
  e.preventDefault();const payload={username:$("new-username").value.trim(),display_name:$("new-display").value.trim(),password:$("new-pass").value,role:$("new-role").value,permissions:selected("new-permissions")};
  try{await call("/api/admin/users","POST",payload);$("create-form").reset();makeCheckboxes("new-permissions",defaultPermissions.receptionist);$("new-pass").value="";await load();note("تم إنشاء حساب الموظف بنجاح.","ok");}catch(err){note(err.message,"bad")}
 });
-$("edit-form").addEventListener("submit",async e=>{
+$("edit-panel").addEventListener("submit",async e=>{
  e.preventDefault();if(!editing)return;
  const payload={display_name:$("edit-display").value.trim(),role:$("edit-role").value,active:$("edit-active").checked,permissions:selected("edit-permissions")};
  if($("edit-pass").value)payload.password=$("edit-pass").value;
