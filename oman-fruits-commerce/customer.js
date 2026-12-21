@@ -4,7 +4,7 @@
 "use strict";
 const DESTINATION="96597797428", BASE="/saad/oman-fruits-commerce/";
 // Optional employee inbox sync. WhatsApp sending remains available when the sync API is offline.
-const SYNC_ENDPOINT="https://oman-fruits-orders-sync.onrender.com";
+const SYNC_ENDPOINT=""; // Disabled until an owned, operational HTTPS API is verified and configured.
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 const money=fils=>(Number(fils||0)/1000).toFixed(3)+" د.ك";
@@ -64,7 +64,7 @@ $("send-cart").addEventListener("click",()=>{
 if(!cart.length)return;
 // Create a provisional employee-inbox order without customer PII. Never delay or block WhatsApp itself.
 const uuid=(typeof crypto!=="undefined"&&crypto.randomUUID)?crypto.randomUUID():null;
-if(uuid){
+if(uuid&&SYNC_ENDPOINT){
  const itemSnapshots=cart.map(x=>({product_id:x.pId,variant_index:x.vId,qty:x.qty}));
  fetch(SYNC_ENDPOINT+"/api/public/orders",{method:"POST",mode:"cors",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({idempotency_key:uuid,items:itemSnapshots})})
   .then(async r=>{const data=await r.json().catch(()=>({}));if(!r.ok)throw Error(data.error||"sync unavailable");$("cart-status").textContent="تم تسجيل طلب مبدئي في نظام موظف عمان برقم "+data.order_ref+". أرسل رسالة واتساب الآن لتأكيد الطلب."})
