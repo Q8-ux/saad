@@ -4,7 +4,7 @@
 "use strict";
 const DESTINATION="96597797428", BASE="/saad/oman-fruits-commerce/";
 // Optional employee inbox sync. WhatsApp sending remains available when the sync API is offline.
-const SYNC_ENDPOINT=""; // Disabled until an owned, operational HTTPS API is verified and configured.
+const SYNC_ENDPOINT="https://br-shiny-bar-bai0acic-omanapi.compute.c-8.eu-central-1.aws.neon.tech"; // Verified Neon API attached to Oman database.
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 const money=fils=>(Number(fils||0)/1000).toFixed(3)+" د.ك";
