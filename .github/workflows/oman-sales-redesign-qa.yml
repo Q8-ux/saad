@@ -41,6 +41,11 @@ jobs:
               assert((await page.locator('h1').innerText()).includes('استقبال طلبات عمان'));
               const bodyText=await page.locator('body').innerText();
               assert(!bodyText.includes('لوحة المدير'),'Employee screen must not show admin dashboard');
+              const whatsapp=page.locator('a.oman-whatsapp-float');
+              assert.equal(await whatsapp.count(),1,'WhatsApp contact button missing');
+              assert.equal(await whatsapp.getAttribute('href'),'https://wa.me/96597797428','Incorrect WhatsApp chat destination');
+              assert.equal(await whatsapp.getAttribute('target'),'_blank','WhatsApp should open separately');
+              assert((await whatsapp.innerText()).includes('97797428'),'WhatsApp number not shown');
               assert(!bodyText.includes('تعذر تحميل المتجر'),'Cloudflare 1016 should not blank preview');
               const headingPx=await page.locator('.pos-panel-head h2').first().evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
               const productTitlePx=await page.locator('.pos-product-info h3').first().evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
