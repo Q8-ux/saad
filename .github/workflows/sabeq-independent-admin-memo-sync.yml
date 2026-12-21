@@ -3,12 +3,30 @@ on:
   push:
     paths:
       - sabeq-admin-preview/admin.js
-      - sabeq-admin-preview/tests/memo-sync-contract.test.mjs
+      - sabeq-admin-preview/tests/**
+      - sabeq-admin-preview/scripts/**
+      - sabeq-admin-preview/memo-documents.js
+      - sabeq-admin-preview/memo-print.css
+      - sabeq-admin-preview/fonts/**
+      - sabeq-legal/research-source/public/management/memo-documents.js
+      - sabeq-legal/research-source/public/management/memo-print.css
+      - sabeq-legal/research-source/public/management/fonts/**
+      - sabeq-legal/research-source/lib/pleading-document.ts
+      - sabeq-legal/research-source/lib/pleading-docx.ts
       - .github/workflows/sabeq-independent-admin-memo-sync.yml
   pull_request:
     paths:
       - sabeq-admin-preview/admin.js
-      - sabeq-admin-preview/tests/memo-sync-contract.test.mjs
+      - sabeq-admin-preview/tests/**
+      - sabeq-admin-preview/scripts/**
+      - sabeq-admin-preview/memo-documents.js
+      - sabeq-admin-preview/memo-print.css
+      - sabeq-admin-preview/fonts/**
+      - sabeq-legal/research-source/public/management/memo-documents.js
+      - sabeq-legal/research-source/public/management/memo-print.css
+      - sabeq-legal/research-source/public/management/fonts/**
+      - sabeq-legal/research-source/lib/pleading-document.ts
+      - sabeq-legal/research-source/lib/pleading-docx.ts
       - .github/workflows/sabeq-independent-admin-memo-sync.yml
 permissions:
   contents: read
@@ -21,4 +39,11 @@ jobs:
         with:
           node-version: '24'
       - run: node --check sabeq-admin-preview/admin.js
-      - run: node --test sabeq-admin-preview/tests/memo-sync-contract.test.mjs
+      - name: Install PDF inspection tools
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - name: Verify memo sync and rebuilt Word/PDF exports
+        env:
+          SABEQ_PDF_BROWSER: /usr/bin/google-chrome
+        run: |
+          test -x "$SABEQ_PDF_BROWSER"
+          node --test sabeq-admin-preview/tests/memo-sync-contract.test.mjs

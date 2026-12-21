@@ -1,3 +1,4 @@
+import './rebuilt-memo-exports.test.mjs';
 import './approved-export.test.mjs';
 import './live-memo-arrival.cases.mjs';
 import './memo-row-actions.test.mjs';
