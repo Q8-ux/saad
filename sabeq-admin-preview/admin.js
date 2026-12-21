@@ -31,7 +31,7 @@
   const badge = (value, type) => `<span class="badge ${esc(type || (/failed|blocked|cancelled|disconnected/.test(value)?'error':/needs_|pending|unconfigured|untested/.test(value)?'warning':''))}">${esc(states[value] || value)}</span>`;
   const memoHasOutput = (memo) => memo.has_output===1||memo.has_output===true||Boolean(String(memo.output_text||'').trim());
   const memoWithoutDraft = (memo) => memo.status==='needs_review'&&!memoHasOutput(memo);
-  const memoHasCheckpoint = (memo) => memo.has_checkpoint===1||memo.has_checkpoint===true||Boolean(memo.generationCheckpoint);
+  const memoHasCheckpoint = (memo) => memo.has_checkpoint===1||memo.has_checkpoint===true||Boolean(memo.generationCheckpoint&&memo.generationCheckpoint.kind!=='intake_working_copy');
   const memoStatusBadge = (memo) => !memoHasOutput(memo)&&memoHasCheckpoint(memo)?badge('نص أولي غير معتمد','warning'):memoWithoutDraft(memo)?badge('محفوظ بلا مسودة','warning'):badge(memo.status);
   function memoFailureReason(memo) {
     if(!memoHasOutput(memo)&&memoHasCheckpoint(memo))return {title:'نص أولي محفوظ للاسترداد — لم تكتمل الفحوص',explanation:'حُفظت نسخة خاصة من كتابة المحرك. لم تُعتمد كمذكرة مكتملة، ولم تُرسل أو تُصرف عليها الدفعة. بيانات الطلب الأصلية لم تتغير.',action:'افتح نسخة الاسترداد أسفل الطلب وراجع السبب والمرحلة قبل إعادة التوليد. وجود النص لا يثبت صحة أسانيده أو اكتمال الدفوع.'};
@@ -391,6 +391,7 @@
     const checkpoint=memo.generationCheckpoint;
     if(!checkpoint||checkpoint.verified!==false||!checkpoint.content)return '';
     const content=checkpoint.content;
+    if(checkpoint.kind==='intake_working_copy')return `<section class="record-section" aria-label="ورقة عمل للمكتب"><h3>ورقة عمل من الوقائع المحفوظة</h3><p class="service-status">${esc(content.legalResearchNotes||'لم تُعتمد أسانيد قانونية لهذه الورقة.')}</p>${[['الوقائع',content.facts],['الطلبات',content.requests]].filter(([,value])=>value).map(([title,value])=>`<h4>${title}</h4><article class="record-document record-prose" dir="rtl" lang="ar">${esc(value)}</article>`).join('')}</section>`;
     return `<section class="record-section" aria-label="نسخة استرداد غير معتمدة"><h3>نسخة استرداد أولية — غير معتمدة</h3><p class="banner warning">هذه نسخة كتابة أولية محفوظة للمكتب فقط، وليست المذكرة النهائية. لم يثبت اجتيازها فحوص المصادر والصفات والطلبات والدفوع. لا تُقدّم للمحكمة قبل مراجعتها.</p><p class="service-status">تاريخ الحفظ: ${date(checkpoint.savedAt)} · رمز المرحلة أو السبب: <bdi>${esc(memo.error_code||'غير محدد')}</bdi></p><details><summary>عرض النص الأولي المحفوظ</summary>${[['الوقائع',content.facts],['الأسباب والدفوع',content.grounds],['الطلبات',content.requests]].map(([title,text])=>`<h4>${title}</h4><article class="record-document record-prose" dir="rtl" lang="ar">${esc(text||'لم يُكتب نص لهذا القسم.')}</article>`).join('')}</details></section>`;
   }
   function memoProjectHistory(memo) {
