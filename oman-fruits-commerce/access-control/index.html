@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#176b46">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src https:; img-src 'self' data:; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'none'">
+<title>لوحة مستخدمي عمان والصلاحيات</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--pine:#176b46;--dark:#104d34;--line:#dae8db;--cream:#f7f9f5;--muted:#647e6c}
+*{box-sizing:border-box}body{margin:0;background:var(--cream);color:#213d2b;font:500 17px/1.7 Cairo,Tahoma,sans-serif}button,input,select{font:inherit}button{cursor:pointer}button:disabled{opacity:.55;cursor:not-allowed}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #82b992;outline-offset:2px}h1,h2,h3,p{margin-top:0}[hidden]{display:none!important}
+header{background:var(--pine);color:white;padding:16px max(20px,calc((100% - 1460px)/2));display:flex;justify-content:space-between;align-items:center;gap:20px}header strong{font-size:23px;font-weight:800}header span{color:#e8f6e9;font-size:15px}
+main{max-width:1510px;margin:auto;padding:25px}h1{font-size:34px;margin:0}h2{font-size:24px;margin-bottom:15px}h3{font-size:19px}.subtitle{font-size:18px;color:var(--muted)}.notice{background:#fff4df;border:1px solid #ead9b9;color:#845a1a;border-radius:13px;padding:12px 18px;font-size:16px;margin:17px 0}.notice.ok{color:#176442;background:#e6f5e9;border-color:#bde1c2}.notice.bad{color:#a13c35;background:#fbe8e6;border-color:#efc3be}
+.grid{display:grid;grid-template-columns:minmax(320px,0.83fr) minmax(400px,1.17fr);gap:18px}.login-grid{max-width:1100px;grid-template-columns:1fr 1fr;margin:45px auto}.panel,.stat{background:white;border:1px solid var(--line);border-radius:18px;box-shadow:0 6px 22px #17452c0b}.panel{padding:22px}.panel p{font-size:17px;color:#63806b}.panel.intro{background:linear-gradient(130deg,#e8f5e9,#fff)}.panel.intro p{font-size:20px}
+label{display:block;font-weight:800;font-size:17px;margin:12px 0 6px}input:not([type=checkbox]),select{width:100%;min-width:0;padding:10px 12px;background:white;border:1.5px solid #d4e3d5;border-radius:12px;min-height:50px;font-size:18px}.button{border:1.5px solid var(--pine);border-radius:12px;padding:10px 16px;min-height:48px;font-weight:800;font-size:17px}.primary{background:var(--pine);color:white}.primary:hover{background:var(--dark)}.secondary{background:white;color:var(--pine)}.full{width:100%;margin-top:16px}.muted{font-size:15px!important;color:var(--muted)!important}
+.toolbar{display:flex;justify-content:space-between;gap:15px;align-items:center;margin-bottom:15px}.toolbar strong{font-size:21px}.toolbar-actions{display:flex;gap:8px}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:18px 0}.stat{padding:15px;display:flex;align-items:center;justify-content:space-between;gap:10px}.stat span{font-size:17px;color:var(--muted)}.stat b{font-size:29px;color:var(--pine)}.permission-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}.permission-options label{margin:0;display:flex;gap:8px;align-items:center;border:1px solid var(--line);padding:9px;border-radius:10px;background:#f7faf7;font-size:15px}.permission-options input{height:20px;width:20px;accent-color:var(--pine)}
+table{width:100%;border-collapse:collapse}th,td{padding:13px 9px;text-align:right;border-bottom:1px solid #e9eee9;font-size:16px}th{color:#506a57}td strong{font-size:17px}.table-wrap{overflow-x:auto}.tag{display:inline-block;padding:4px 10px;border-radius:20px;background:#e7f4ea;color:#176b46;font-size:14px;font-weight:800}.tag.off{background:#ffebe7;color:#9a352b}.edit-grid{display:grid;grid-template-columns:1fr 1fr;gap:24px}.switch{display:flex;gap:8px;align-items:center}.edit-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:14px}#edit-panel,#audit-panel{margin-top:20px}.audit-row{display:flex;gap:12px;justify-content:space-between;border-bottom:1px solid var(--line);padding:11px 0;font-size:15px}
+footer{padding:25px;text-align:center;color:#78907d;font-size:14px}
+@media(max-width:940px){.grid,.login-grid,.edit-grid{grid-template-columns:1fr}.stats{grid-template-columns:1fr}.toolbar,header{flex-wrap:wrap}.permission-options{grid-template-columns:1fr}}@media(max-width:520px){main{padding:13px}.panel{padding:15px}h1{font-size:28px}header strong{font-size:19px}td,th{font-size:14px}.toolbar-actions{flex-wrap:wrap}}
+</style>
+</head>
+<body>
+<header><strong>🌿 شركة عمان للفواكه والخضروات</strong><span>🔒 لوحة إدارة المستخدمين — للمالك فقط</span></header>
+<main>
+<h1>المستخدمون والصلاحيات</h1><p class="subtitle">إنشاء الموظفين، توزيع الصلاحيات، إيقاف الحسابات ومراجعة سجل التغييرات — مستقلة عن صفحة العملاء والموظف.</p>
+<div id="notice" class="notice" role="status" aria-live="polite">هذه الصفحة موجودة على GitHub Pages، لكنها لا تنشئ حسابات حتى يتم تشغيل خادم عمان الرسمي وتسجيل دخول المالك.</div>
+<section id="access" class="grid login-grid">
+<article class="panel intro"><h2>🛡️ حماية الحسابات</h2><p>لا يمكن لأي زائر إنشاء مستخدم أو منح نفسه صلاحيات. جميع العمليات الحساسة تُراجع من خادم الطلبات بعد التحقق من صلاحية المالك.</p><p class="muted">لا تضع مفاتيح قاعدة البيانات هنا. أدخل فقط عنوان خادم HTTPS مملوك للشركة وبيانات حساب المالك المصرح.</p></article>
+<form id="login-form" class="panel"><h2>تسجيل دخول المالك</h2><label for="api-url">رابط خادم عمان HTTPS</label><input id="api-url" type="url" required dir="ltr" placeholder="https://your-api.example.com" autocomplete="url"><label for="login-name">اسم المستخدم</label><input id="login-name" required autocomplete="username"><label for="login-password">كلمة المرور</label><input id="login-password" type="password" required autocomplete="current-password"><button type="submit" class="button primary full">🔐 دخول لوحة التحكم</button></form>
+</section>
+<section id="dashboard" hidden>
+<div class="toolbar"><strong id="owner">حساب المالك</strong><div class="toolbar-actions"><button id="reload" type="button" class="button secondary">↻ تحديث</button><button id="logout" type="button" class="button secondary">خروج</button></div></div>
+<div class="stats"><div class="stat"><span>إجمالي المستخدمين</span><b id="total">0</b></div><div class="stat"><span>الفعّالون</span><b id="active-count">0</b></div><div class="stat"><span>الموقوفون</span><b id="disabled-count">0</b></div></div>
+<div class="grid">
+<form id="create-form" class="panel"><h2>➕ إضافة موظف</h2>
+<label for="new-display">اسم الموظف الظاهر</label><input id="new-display" required minlength="2" maxlength="100" placeholder="الاسم">
+<label for="new-username">اسم الدخول (إنجليزي)</label><input id="new-username" required minlength="3" maxlength="50" pattern="[A-Za-z0-9_.-]{3,50}" dir="ltr" autocomplete="off" placeholder="reception01">
+<label for="new-role">الدور الوظيفي</label><select id="new-role"><option value="receptionist">موظف استقبال</option><option value="supervisor">مشرف طلبات</option><option value="viewer">مستعرض</option></select>
+<label for="new-pass">كلمة مرور أولية (12 حرفًا فأكثر)</label><input id="new-pass" type="password" required minlength="12" maxlength="128" autocomplete="new-password">
+<h3>الصلاحيات التفصيلية</h3><div class="permission-options" id="new-permissions"></div><button type="submit" class="button primary full">إنشاء الحساب</button><p class="muted">المالك لا يُنشأ من نموذج الموظفين. لا تُعرض كلمة المرور بعد حفظها.</p>
+</form>
+<div class="panel"><h2>👥 قائمة الموظفين</h2><label for="filter">البحث عن اسم أو مستخدم</label><input id="filter" placeholder="🔎 ابحث..." autocomplete="off"><div class="table-wrap"><table><thead><tr><th>الاسم</th><th>الدور</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody id="users-list"></tbody></table></div></div>
+</div>
+<form id="edit-panel" class="panel" hidden><h2>✏️ تعديل حساب <span id="edit-title"></span></h2><div class="edit-grid"><div>
+<label for="edit-display">اسم الموظف</label><input id="edit-display" required minlength="2" maxlength="100">
+<label for="edit-role">الوظيفة</label><select id="edit-role"><option value="receptionist">موظف استقبال</option><option value="supervisor">مشرف طلبات</option><option value="viewer">مستعرض</option></select>
+<label for="edit-pass">كلمة مرور جديدة (اختياري)</label><input id="edit-pass" type="password" minlength="12" maxlength="128" autocomplete="new-password"><label class="switch"><input id="edit-active" type="checkbox"> الحساب فعّال</label></div>
+<div><h3>الصلاحيات المحددة</h3><div id="edit-permissions" class="permission-options"></div></div></div><div class="edit-actions"><button class="button primary" type="submit">حفظ الصلاحيات وسحب الجلسات القديمة</button><button class="button secondary" type="button" id="edit-cancel">إلغاء</button></div></form>
+<div class="panel" id="audit-panel"><h2>🧾 سجل عمليات المستخدمين</h2><div id="audit"></div></div>
+</section>
+</main><footer>شركة عمان للفواكه والخضروات — مركز إدارة صلاحيات الموظفين</footer>
+<script>
+"use strict";
+(function(){
+const $=id=>document.getElementById(id);
+const permissionLabels={"orders.read":"عرض الطلبات","orders.create":"إنشاء طلب","orders.edit_status":"تعديل حالة الطلب","customers.read":"البحث عن العميل","reports.read":"عرض التقارير"};
+const roleLabels={owner:"مالك النظام",supervisor:"مشرف طلبات",receptionist:"موظف استقبال",viewer:"مستعرض"};
+const defaultPermissions={receptionist:["orders.read","orders.create","customers.read"],supervisor:["orders.read","orders.create","orders.edit_status","customers.read","reports.read"],viewer:["orders.read"]};
+let api="",jwt="",users=[],editing="";
+function note(message,kind=""){const el=$("notice");el.textContent=message;el.className="notice "+kind;}
+function makeCheckboxes(container,selected){
+ const node=$(container);node.replaceChildren();
+ for(const [value,label] of Object.entries(permissionLabels)){const element=document.createElement("label");const input=document.createElement("input");input.type="checkbox";input.value=value;input.checked=selected.includes(value);element.append(input,document.createTextNode(label));node.append(element);}
+}
+const selected=id=>Array.from($(id).querySelectorAll("input:checked")).map(el=>el.value);
+async function call(path,method="GET",payload){
+ if(!api||!jwt)throw Error("تسجيل دخول المالك مطلوب");
+ let result;try{result=await fetch(api+path,{method,headers:{"Authorization":"Bearer "+jwt,"Content-Type":"application/json"},body:payload===undefined?undefined:JSON.stringify(payload),cache:"no-store",signal:AbortSignal.timeout(12000)});}catch{throw Error("خادم عمان غير متاح أو عنوانه غير صحيح")}
+ const output=await result.json().catch(()=>({}));
+ if(!result.ok)throw Error(output.error||"خطأ في الخادم: "+result.status);
+ return output;
+}
+function tr(text){const e=document.createElement("td");e.textContent=text;return e;}
+function renderRows(){
+ $("total").textContent=users.length;
+ $("active-count").textContent=users.filter(x=>x.active).length;
+ $("disabled-count").textContent=users.filter(x=>!x.active).length;
+ const term=$("filter").value.trim().toLowerCase(),tbody=$("users-list");tbody.replaceChildren();
+ for(const user of users.filter(x=>(x.display_name+" "+x.username).toLowerCase().includes(term))){
+  const row=document.createElement("tr");
+  const name=tr(user.display_name||user.username);const meta=document.createElement("small");meta.textContent=" — "+user.username;name.append(meta);
+  row.append(name,tr(roleLabels[user.role]||user.role),tr(user.active?"فعّال":"موقوف"));
+  const action=tr("");
+  if(user.role!=="owner"){
+   const b=document.createElement("button");b.className="button secondary";b.type="button";b.textContent="تعديل";b.addEventListener("click",()=>edit(user.username));action.append(b);
+  }else action.textContent="محمي";
+  row.append(action);tbody.append(row);
+ }
+ if(!tbody.childElementCount){const row=document.createElement("tr");const td=tr("لا توجد حسابات مطابقة");td.colSpan=4;row.append(td);tbody.append(row)}
+}
+async function load(){
+ const d=await call("/api/admin/users");users=d.users||[];renderRows();
+ try{const a=await call("/api/admin/audit");$("audit").replaceChildren();for(const event of a.events||[]){const row=document.createElement("div");row.className="audit-row";row.textContent=[event.action,event.actor_username,"←",event.target_username,new Date(event.created_at).toLocaleString("ar-KW")].join(" ");$("audit").append(row)}if(!a.events?.length)$("audit").textContent="لا توجد تغييرات مسجلة.";}catch{$("audit").textContent="سجل التدقيق غير متاح."}
+}
+function edit(username){
+ const user=users.find(x=>x.username===username);
+ if(!user||user.role==="owner")return;
+ editing=user.username;$("edit-title").textContent=user.username;$("edit-display").value=user.display_name||"";$("edit-role").value=user.role;$("edit-active").checked=Boolean(user.active);$("edit-pass").value="";makeCheckboxes("edit-permissions",user.permissions||[]);
+ $("edit-panel").hidden=false;$("edit-panel").scrollIntoView({behavior:"smooth",block:"start"});
+}
+$("login-form").addEventListener("submit",async e=>{
+ e.preventDefault();try{
+  const u=new URL($("api-url").value);
+  if(u.protocol!=="https:"||u.username||u.password||u.pathname!=="/"||u.search||u.hash)throw Error("أدخل نطاق HTTPS فقط، دون مسار أو كلمة مرور");
+  const base=u.origin;
+  const response=await fetch(base+"/api/staff/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("login-name").value.trim(),password:$("login-password").value}),signal:AbortSignal.timeout(12000)});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(data.error||"بيانات الدخول غير صحيحة");
+  if(data.role!=="owner")throw Error("هذه اللوحة لحساب المالك فقط");
+  api=base;jwt=data.token;
+  $("login-password").value="";$("owner").textContent="المالك: "+(data.display_name||data.username);
+  $("access").hidden=true;$("dashboard").hidden=false;await load();note("تم التحقق من حساب المالك وتحميل المستخدمين.","ok");
+ }catch(e){jwt="";$("access").hidden=false;$("dashboard").hidden=true;note(e.message,"bad")}
+});
+$("new-role").addEventListener("change",()=>makeCheckboxes("new-permissions",defaultPermissions[$("new-role").value]||[]));
+$("edit-role").addEventListener("change",()=>makeCheckboxes("edit-permissions",defaultPermissions[$("edit-role").value]||[]));
+makeCheckboxes("new-permissions",defaultPermissions.receptionist);
+$("create-form").addEventListener("submit",async e=>{
+ e.preventDefault();const payload={username:$("new-username").value.trim(),display_name:$("new-display").value.trim(),password:$("new-pass").value,role:$("new-role").value,permissions:selected("new-permissions")};
+ try{await call("/api/admin/users","POST",payload);$("create-form").reset();makeCheckboxes("new-permissions",defaultPermissions.receptionist);$("new-pass").value="";await load();note("تم إنشاء حساب الموظف بنجاح.","ok");}catch(err){note(err.message,"bad")}
+});
+$("edit-form").addEventListener("submit",async e=>{
+ e.preventDefault();if(!editing)return;
+ const payload={display_name:$("edit-display").value.trim(),role:$("edit-role").value,active:$("edit-active").checked,permissions:selected("edit-permissions")};
+ if($("edit-pass").value)payload.password=$("edit-pass").value;
+ try{await call("/api/admin/users/"+encodeURIComponent(editing),"PATCH",payload);editing="";$("edit-panel").hidden=true;await load();note("تم حفظ الصلاحيات وسحب الجلسات السابقة.","ok")}catch(err){note(err.message,"bad")}
+});
+$("filter").addEventListener("input",renderRows);
+$("edit-cancel").addEventListener("click",()=>{editing="";$("edit-panel").hidden=true});
+$("reload").addEventListener("click",()=>load().then(()=>note("تم تحديث الحسابات.","ok")).catch(e=>note(e.message,"bad")));
+$("logout").addEventListener("click",()=>{jwt="";api="";users=[];editing="";$("dashboard").hidden=true;$("access").hidden=false;$("login-password").value="";note("تم تسجيل الخروج.")});
+})();
+</script>
+</body></html>
