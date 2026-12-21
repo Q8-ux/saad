@@ -61,8 +61,7 @@ if(key==="minus")cart[index].qty--;else if(key==="plus")cart[index].qty++;else c
 $("send-cart").addEventListener("click",()=>{
 if(!cart.length)return;
 const url="https://wa.me/"+DESTINATION+"?text="+encodeURIComponent(makeMessage());
-const w=window.open(url,"_blank","noopener,noreferrer");
-if(!w)$("cart-status").textContent="إذا منع المتصفح النافذة الجديدة، استخدم رابط «اطلب عبر الواتساب» أعلى الصفحة.";
+const a=document.createElement("a");a.href=url;a.target="_blank";a.rel="noopener noreferrer";a.setAttribute("aria-label","فتح طلب عمان في واتساب");document.body.appendChild(a);a.click();a.remove();
 });
 $("clear-cart").addEventListener("click",()=>{if(!cart.length)return;if(!confirm("هل تريد إفراغ السلة؟"))return;cart=[];drawCart()});
 const categories=[["all","جميع الأصناف"],["fruits","🍎 الفواكه"],["vegetables","🥬 الخضروات"],["nuts","🥜 المكسرات"],["sweets","🍬 الحلويات"]];
