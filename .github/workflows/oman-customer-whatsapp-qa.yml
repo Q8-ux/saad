@@ -29,11 +29,13 @@ jobs:
           sales=(p/"sales/index.html").read_text()
           assert 'data-page="home"' not in home, "Public site must not redirect to staff"
           assert "customer.js" in home and "https://wa.me/96597797428" in home
-          assert 'اطلب عبر الواتساب' in home
+          assert 'class="top-order"' not in home, "Duplicate top WhatsApp bar should be removed"
+          assert 'id="send-cart"' in home and 'الطلب بالوتساب' in home, "Bottom CTA text is required"
+          assert '<b dir="ltr">+965 97797428</b>' not in home, "Phone must not show in bottom footer"
           assert 'oman-whatsapp-float' not in sales
           assert "oman-wa-topbar-link" in sales
           assert sales.count("https://wa.me/96597797428")==1
-          print("PASS: original customer URL, top WhatsApp logo, no floating sales overlay")
+          print("PASS: original customer URL, one bottom WhatsApp CTA, number hidden in customer UI")
           PY
       - name: Install Playwright and start local site
         shell: bash
@@ -44,7 +46,7 @@ jobs:
           ln -s ../oman-fruits-commerce saad/oman-fruits-commerce
           python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/oman-web.log 2>&1 &
           sleep 2
-      - name: Browser verify top WhatsApp button on desktop and mobile
+      - name: Browser verify single bottom WhatsApp order button on desktop and mobile
         run: |
           node --input-type=module <<'JS'
           import { chromium } from 'playwright';
@@ -56,13 +58,12 @@ jobs:
               const errors=[];page.on('pageerror',e=>errors.push(e.message));
               const response=await page.goto('http://127.0.0.1:8765/saad/oman-fruits-commerce/',{waitUntil:'domcontentloaded'});
               assert.equal(response.status(),200);
-              const wa=page.locator('.top-order a');
+              assert.equal(await page.locator('.top-order').count(),0,'Duplicate top WhatsApp bar must not exist');
+              const wa=page.locator('#send-cart');
               assert.equal(await wa.count(),1);
-              assert.equal(await wa.getAttribute('href'),'https://wa.me/96597797428');
-              assert.equal(await wa.locator('svg').count(),1);
-              const box=await wa.boundingBox();
-              assert(box?.y<100,'WhatsApp button must be in the top banner');
-              assert(box?.x+box.width>width/2,'WhatsApp call-to-action must be aligned to RTL top-right');
+              assert.equal(await wa.locator('svg').count(),1,'WhatsApp logo must remain on the bottom order button');
+              assert.equal((await wa.innerText()).trim(),'الطلب بالوتساب','Incorrect bottom CTA text');
+              assert(!/\d/.test(await wa.innerText()),'WhatsApp number must not be visible in CTA');
               await page.locator('.fruit-card').first().waitFor({timeout:10000});
               assert((await page.locator('.fruit-card').count())>=20);
               await page.locator('.fruit-card .add').first().click();
