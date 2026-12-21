@@ -1,1 +1,142 @@
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#176b46"><meta name="description" content="شركة عمان للفواكه والخضروات — متجر إلكتروني وطلب توصيل في الكويت"><title>شركة عمان للفواكه والخضروات | عمان للفواكه والخضروات</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="styles.css"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0" defer></script><script src="config.js" defer></script><script src="app.js" defer></script></head><body data-page="home"><div id="app"><main class="loading"><span class="spin"></span> جارٍ تحميل متجر عمان...</main></div><div id="print-root" hidden></div><noscript>الموقع يحتاج تشغيل JavaScript</noscript></body></html>
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#176b46">
+<meta name="description" content="شركة عمان للفواكه والخضروات في الكويت — اختر الفواكه والخضروات الطازجة وأرسل طلبك عبر واتساب عمان">
+<title>شركة عمان للفواكه والخضروات | اطلب عبر الواتساب</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--green:#176b46;--dark:#104b30;--muted:#6a8171;--line:#dfe9de;--cream:#f6f7f2;--mint:#e8f5ea}
+*{box-sizing:border-box}
+body{margin:0;color:#213f2d;background:var(--cream);font:500 17px/1.7 'Cairo',Tahoma,Arial,sans-serif}
+button,input,select{font:inherit}button{cursor:pointer}img{max-width:100%}a{text-decoration:none;color:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #d6aa39;outline-offset:3px}
+.wrap{max-width:1420px;margin:0 auto;padding:0 24px}
+.top-order{background:var(--green);color:white}
+.top-order .wrap{display:flex;justify-content:space-between;align-items:center;gap:18px;padding-top:10px;padding-bottom:10px}
+.top-order a{display:inline-flex;align-items:center;gap:13px;padding:8px 18px;border:2px solid #ffffff55;border-radius:14px;background:#ffffff12;color:#fff;min-height:62px;transition:background .2s}
+.top-order a:hover{background:#ffffff25}
+.whatsapp-logo{display:grid;place-items:center;width:46px;height:46px;flex:0 0 46px;background:white;border-radius:50%;color:#158b50}
+.whatsapp-logo svg{width:30px;height:30px}
+.order-words strong{display:block;font-weight:800;font-size:23px;line-height:1.4}
+.order-words small{display:block;font-size:15px;font-weight:700;color:#e5f8e8;direction:ltr;text-align:right}
+.top-explain{font-size:16px;font-weight:700;color:#ebfaef}
+.customer-header{background:#fff;border-bottom:1px solid var(--line)}
+.customer-header .wrap{display:flex;align-items:center;justify-content:space-between;min-height:92px;gap:15px}
+.brand{display:flex;align-items:center;gap:13px}
+.brand-symbol{display:grid;place-items:center;width:57px;height:57px;border-radius:16px;background:#e8f5ea;font-size:32px}
+.brand strong{display:block;font-size:25px;line-height:1.4;color:var(--dark)}
+.brand small{display:block;font-size:14px;color:var(--muted)}
+.customer-header nav{display:flex;gap:14px;align-items:center}
+.customer-header nav a{padding:11px 15px;border-radius:10px;font-size:16px;font-weight:800;color:#275841}
+.customer-header nav a:hover{background:var(--mint)}
+.hero{background:linear-gradient(110deg,#e6f1df,#f9faf1);border-bottom:1px solid #e0e9d9}
+.hero .wrap{padding-top:36px;padding-bottom:37px}
+.hero h1{font-size:clamp(27px,3.5vw,44px);line-height:1.35;margin:0 0 10px;font-weight:800;color:#164c31}
+.hero p{font-size:19px;margin:0;color:#456a50}
+.main{padding-top:30px;padding-bottom:55px}
+.market-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(310px,.33fr);gap:22px;align-items:start}
+.panel{background:#fff;border:1px solid #e0e9df;border-radius:20px;box-shadow:0 8px 25px #1b4a2610}
+.panel-header{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:20px 22px;border-bottom:1px solid var(--line)}
+.panel h2{font-size:26px;line-height:1.5;margin:0;font-weight:800}
+#product-count{color:#508060;font-weight:800;font-size:16px}
+.catalog-content{padding:20px}
+.search{display:block;margin-bottom:18px}
+.search input{width:100%;padding:13px 17px;min-height:53px;border:1.5px solid #d9e5d8;border-radius:13px;background:#fff;font-size:19px}
+.categories{display:flex;gap:9px;flex-wrap:wrap;margin-bottom:19px}
+.categories button{border:1px solid #cfdfce;background:#fff;color:#406850;border-radius:25px;padding:8px 16px;min-height:46px;font-size:17px;font-weight:800}
+.categories button.active{background:var(--green);border-color:var(--green);color:#fff}
+.products{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.fruit-card{overflow:hidden;border:1.5px solid #e2ebdf;border-radius:17px;background:#fff;display:flex;flex-direction:column}
+.fruit-visual{height:190px;background:#eff6eb;overflow:hidden}
+.fruit-photo{width:100%;height:100%;background:url('./assets/product-atlas.webp') no-repeat;background-size:600% 600%;background-color:#edf6e9}
+.fruit-fallback{display:grid;place-items:center;height:100%;font-size:65px}
+.fruit-info{padding:14px;display:flex;flex-direction:column;gap:7px;flex:1}
+.origin{font-size:14px;color:var(--muted)}
+.fruit-info h3{font-size:20px;min-height:53px;line-height:1.5;margin:0;font-weight:800}
+.price{font-weight:800;font-size:24px;color:#126a42}
+.unit-label{font-size:15px;font-weight:800;color:#5c7964;margin-top:auto}
+.unit-label select{display:block;width:100%;border:1px solid #d9e6d8;background:white;border-radius:11px;padding:9px 8px;font-size:15px;margin-top:5px;min-height:46px}
+.add{width:100%;background:#e4f4e7;border:1px solid #bde0c5;border-radius:11px;color:#12633c;font-size:18px;font-weight:800;min-height:48px;padding:9px}
+.add:hover{background:#d4eedb}
+.cart{position:sticky;top:14px}
+.cart-inside{padding:20px}
+.line{padding:12px 0;border-bottom:1px solid #e7eee5;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;align-items:center}
+.line-info strong{display:block;font-size:17px}
+.line-info small{display:block;color:var(--muted);font-size:14px}
+.line-controls{display:flex;gap:8px;align-items:center}
+.line-controls button,.remove{width:34px;height:34px;background:#f4faf3;border:1px solid #cfe4d2;border-radius:9px;font-size:19px;color:#22643c}
+.line-sum{font-size:18px;color:#14643c}
+.remove{justify-self:end;color:#af3838;background:#fff2f2;border-color:#efd4d4}
+.empty-cart{padding:24px 10px;text-align:center;font-size:42px}
+.empty-cart p{font-size:19px;margin:0;font-weight:800}
+.empty-cart small{display:block;font-size:14px;color:var(--muted)}
+.total-row{display:flex;justify-content:space-between;gap:10px;border-top:1px solid #dbe8d9;margin:17px 0;padding-top:15px;font-size:20px;font-weight:800}
+.total-row strong{color:#12653d}
+.send-order{width:100%;min-height:54px;border:0;border-radius:12px;background:#14804c;color:#fff;font-size:20px;font-weight:800;padding:11px 14px}
+.send-order:hover{background:#0e683d}
+.send-order:disabled{opacity:.5;cursor:not-allowed}
+.clear-order{width:100%;margin-top:9px;border:1px solid #d6e4d6;border-radius:11px;background:white;min-height:44px;font-size:16px;font-weight:800;color:#677a6c}
+.cart-note,.text-note{font-size:14px;color:#738477;line-height:1.8}
+.text-note{margin-bottom:15px}
+#cart-status{min-height:26px;color:#296444;font-size:15px}
+.empty-products{grid-column:1/-1;color:#587360;padding:25px;text-align:center}
+footer{text-align:center;background:#fff;border-top:1px solid var(--line);color:#59735d;padding:20px}
+@media(max-width:1200px){.products{grid-template-columns:repeat(2,minmax(0,1fr))}.market-layout{grid-template-columns:minmax(0,1fr) 315px}.fruit-visual{height:155px}}
+@media(max-width:830px){.wrap{padding-left:14px;padding-right:14px}.market-layout{grid-template-columns:1fr}.cart{position:static}.brand strong{font-size:20px}.customer-header nav a{font-size:14px}.top-explain{font-size:13px}}
+@media(max-width:520px){.top-order .wrap{gap:8px}.top-order a{gap:8px;padding:7px 11px;min-height:55px}.whatsapp-logo{width:39px;height:39px;flex-basis:39px}.whatsapp-logo svg{width:27px;height:27px}.order-words strong{font-size:18px}.order-words small{font-size:12px}.top-explain{display:none}.customer-header nav{gap:0}.customer-header nav a{font-size:13px;padding:7px}.brand-symbol{width:42px;height:42px;font-size:24px}.brand strong{font-size:17px}.brand small{font-size:11px}.hero .wrap{padding-top:24px;padding-bottom:24px}.hero p{font-size:17px}.panel-header{padding:14px}.panel h2{font-size:23px}.catalog-content,.cart-inside{padding:12px}.products{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.fruit-visual{height:130px}.fruit-info{padding:9px}.fruit-info h3{font-size:16px;min-height:70px}.price{font-size:19px}.unit-label select{font-size:13px;padding:6px}.add{font-size:15px}}
+</style>
+<script src="./customer.js?v=20261221b" defer></script>
+</head>
+<body>
+<header>
+<div class="top-order">
+  <div class="wrap">
+    <a href="https://wa.me/96597797428" target="_blank" rel="noopener noreferrer" aria-label="اطلب عبر واتساب شركة عمان على الرقم +965 97797428" title="اطلب عبر الواتساب">
+      <span class="whatsapp-logo" aria-hidden="true">
+        <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" width="30" height="30" fill="currentColor"><path d="M13.601 2.326A7.854 7.854 0 0 0 7.994 0C3.592 0 .006 3.58 .004 7.981a7.95 7.95 0 0 0 1.06 3.983L0 16l4.141-1.086a8 8 0 0 0 3.85.98h.003c4.4 0 7.987-3.58 7.99-7.981a7.936 7.936 0 0 0-2.383-5.587m-5.607 12.24a6.6 6.6 0 0 1-3.36-.92l-.241-.144-2.494.654.666-2.433-.157-.249a6.63 6.63 0 0 1-.984-3.493 6.58 6.58 0 0 1 6.582-6.576A6.579 6.579 0 0 1 14.58 7.98a6.58 6.58 0 0 1-6.586 6.586m3.614-4.928c-.197-.099-1.17-.578-1.351-.643-.181-.066-.313-.099-.445.099-.132.197-.511.643-.626.775-.115.132-.23.148-.428.05-.197-.1-.833-.307-1.587-.98-.587-.523-.983-1.168-1.098-1.365-.115-.198-.012-.304.087-.403.09-.089.198-.23.297-.346.099-.115.132-.198.198-.33.066-.132.033-.248-.016-.346-.05-.099-.445-1.073-.61-1.47-.16-.386-.323-.334-.445-.34l-.379-.007c-.132 0-.346.05-.527.248-.181.198-.692.676-.692 1.65 0 .973.708 1.913.807 2.045.099.132 1.394 2.13 3.378 2.987.472.203.84.324 1.127.415.474.15.906.129 1.247.078.38-.057 1.17-.478 1.335-.94.165-.462.165-.857.115-.94-.05-.082-.181-.132-.379-.23Z"/></svg>
+      </span>
+      <span class="order-words"><strong>اطلب عبر الواتساب</strong><small>+965 97797428</small></span>
+    </a>
+    <span class="top-explain">واتساب شركة عمان الرسمي للطلبات والاستفسارات</span>
+  </div>
+</div>
+<div class="customer-header"><div class="wrap">
+  <div class="brand"><span class="brand-symbol">🧺</span><span><strong>شركة عمان للفواكه والخضروات</strong><small>فواكه وخضروات مختارة • الكويت</small></span></div>
+  <nav><a href="#catalog">المنتجات</a><a href="#order-cart">سلة الطلب</a></nav>
+</div></div>
+</header>
+<section class="hero"><div class="wrap"><h1>الطازج من عمان لبيتك 🥬</h1><p>اختر منتجاتك، ثم أرسل طلبك مباشرة إلى واتساب الشركة.</p></div></section>
+<main class="wrap main">
+  <div class="market-layout">
+    <section class="panel" id="catalog">
+      <div class="panel-header"><h2>🥬 منتجات عمان الطازجة</h2><span id="product-count"></span></div>
+      <div class="catalog-content">
+        <label class="search"><input type="search" id="product-search" placeholder="🔎 ابحث باسم الصنف أو بلد المنشأ" autocomplete="off"></label>
+        <div class="categories" id="categories" role="group" aria-label="أقسام المنتجات"></div>
+        <p id="load-note" class="text-note">جارٍ تحميل أصناف عمان...</p>
+        <div class="products" id="products"></div>
+        <p class="text-note">الصنف الذي لم يُعتمد سعره أو وحدة بيعه لا يُعرض للطلب حتى مراجعته.</p>
+      </div>
+    </section>
+    <aside class="panel cart" id="order-cart">
+      <div class="panel-header"><h2>🛒 سلة طلبك</h2><span id="cart-count">0</span></div>
+      <div class="cart-inside">
+        <div id="cart-items"></div>
+        <div class="total-row"><span>الإجمالي التقديري</span><strong id="cart-total">0.000 د.ك</strong></div>
+        <button type="button" class="send-order" id="send-cart" disabled>إرسال الطلب إلى واتساب عمان</button>
+        <button type="button" class="clear-order" id="clear-cart">إفراغ السلة</button>
+        <p class="cart-note">الأسعار تقديرية للأصناف فقط، والتوفر ورسوم التوصيل يؤكدهما موظف عمان عبر واتساب.</p>
+        <p id="cart-status" role="status" aria-live="polite"></p>
+      </div>
+    </aside>
+  </div>
+</main>
+<footer>شركة عمان للفواكه والخضروات • الطلبات عبر واتساب <b dir="ltr">+965 97797428</b></footer>
+<noscript>لتصفح المنتجات تحتاج إلى تشغيل JavaScript. يمكنك التواصل مع شركة عمان عبر الرابط https://wa.me/96597797428</noscript>
+</body>
+</html>
