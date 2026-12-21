@@ -1,0 +1,29 @@
+name: Oman Order Sync API Checks
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'oman-fruits-commerce/sync-api/**'
+      - '.github/workflows/oman-sync-api-checks.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate API syntax and contracts
+        run: |
+          node --check oman-fruits-commerce/sync-api/server.js
+          node -e "const p=require('./oman-fruits-commerce/sync-api/package.json'); if(!p.dependencies.pg) throw Error('Postgres client missing')"
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path('oman-fruits-commerce/sync-api/server.js').read_text()
+          for t in ['api/public/orders','api/staff/orders','api/staff/events','authorization','pg_notify','pending_whatsapp']:
+            assert t in s, f'Missing contract: {t}'
+          print('PASS: order synchronization API source contract')
+          PY
