@@ -45,7 +45,7 @@
           ]
         }
       ],
-      "artifactName": "Oman-Staff-${version}-${arch}-${target}.${ext}"
+      "artifactName": "Oman-Staff-Setup-${version}-${arch}.${ext}"
     },
     "nsis": {
       "oneClick": false,
