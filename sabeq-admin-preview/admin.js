@@ -72,7 +72,7 @@
     const requestToken=token;
     const listParams=path.startsWith('memos?')?new URLSearchParams(path.slice(6)):null,trashList=listParams?.get('view')==='trash'&&!listParams.has('id');
     const endpoint=trashList?'memo-trash?'+new URLSearchParams({offset:listParams.get('offset')||'0'}):path;
-    const response=await fetch(API+endpoint,{method:method || (body?'POST':'GET'),headers:{...(requestToken?{Authorization:'Bearer '+requestToken}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(path==='memo-generation'?300_000:35_000)]):AbortSignal.timeout(path==='memo-generation'?300_000:30_000)});
+    const response=await fetch(API+endpoint,{method:method || (body?'POST':'GET'),headers:{...(requestToken?{Authorization:'Bearer '+requestToken}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(path==='memo-repair'?340_000:path==='memo-generation'?300_000:35_000)]):AbortSignal.timeout(path==='memo-repair'?340_000:path==='memo-generation'?300_000:30_000)});
     const data=await response.json().catch(()=>({error:'لم تصل استجابة قابلة للقراءة.'}));
     if(response.status===401 && token===requestToken && !['exchange','password-login','password-recovery-request','password-recovery-confirm'].includes(path)) {token='';manager=null;sessionStorage.removeItem(SESSION);loginScreen('انتهت الجلسة. سجّل الدخول للمتابعة.');}
     if(!response.ok)throw Object.assign(Error(data.error||'تعذر الاتصال بخدمة الإدارة.'),{status:response.status});
@@ -406,9 +406,38 @@
   function memoDocumentLabel(row){const result=row.documentClassification;return `<strong>${esc(result?.label||'غير محدد')}</strong>${result?.needsReview?'<small>تعارض مع الصيغة المطلوبة — يحتاج مراجعة</small>':''}`;}
   function memoRowControls(row){return `<div class="memo-row-controls"><button type="button" class="secondary" data-memo-actions="${esc(row.id)}" aria-label="إجراءات مذكرة ${esc(row.client_name||row.case_number||'الطلب')}">الإجراءات</button>${memoDirectExportControls(row)}</div>`;}
   function memoDirectExportControls(memo){
-    if(!canReviewMemos()||!memoHasOutput(memo)||memo.status==='running'||memo.isTrashed)return '';
+    if(!canReviewMemos()||memo.isTrashed)return '';
     const id=esc(memo.id);
-    return `<div class="memo-direct-export" role="group" aria-label="تصدير المذكرة"><button type="button" data-memo-row-id="${id}" data-memo-row-action="word">تصدير Word</button><button type="button" data-memo-row-id="${id}" data-memo-row-action="print" title="يفتح نافذة الطباعة لحفظ المذكرة بصيغة PDF">حفظ PDF / طباعة</button></div>`;
+    return `<div class="memo-direct-export" role="group" aria-label="التصدير والتصحيح الذكي">${memoHasOutput(memo)&&memo.status!=='running'?`<button type="button" data-memo-row-id="${id}" data-memo-row-action="word">تصدير Word</button><button type="button" data-memo-row-id="${id}" data-memo-row-action="print" title="يفتح نافذة الطباعة لحفظ المذكرة بصيغة PDF">حفظ PDF / طباعة</button>`:''}${memoSmartRepairButton(memo)}</div>`;
+  }
+
+  const smartMemoRepairs=new Set();
+  function memoSmartRepairButton(memo){
+    if(manager?.role!=='administrator'||memo.isTrashed)return '';
+    const id=esc(memo.id),eligible=/^[A-Za-z0-9_-]+$/.test(memo.id)&&['failed','cancelled','needs_information','needs_review','generated'].includes(memo.status),running=smartMemoRepairs.has(memo.id);
+    return `<button class="memo-smart-repair" type="button" data-memo-row-id="${id}" data-memo-row-action="repair"${eligible&&!running?'':' disabled'} title="${eligible?'إعادة التحليل والصياغة وحفظ النسخة في نفس السجل':'غير متاح لسجل الأرشيف أو المذكرة الجارية أو المراجعة'}">${running?'جارٍ التصحيح الذكي…':'استكشاف الأخطاء وتصحيحها'}</button>`;
+  }
+  async function runSmartMemoRepair(id){
+    if(manager?.role!=='administrator'||!/^[A-Za-z0-9_-]+$/.test(id)||smartMemoRepairs.has(id))return;
+    const session=token,account=manager,revision=++memoOpenRevision;
+    smartMemoRepairs.add(id);
+    openDetail(`<header class="record-heading"><h2 id="memo-detail-title" class="detail-title">المصحح الذكي للمذكرة</h2></header><div class="record-scroll"><div class="banner" role="status" aria-live="polite"><strong>جارٍ استكشاف الأخطاء والتصحيح…</strong><p>يعيد المحرك تحليل الوقائع والصفة والمحكمة والدفوع والمصادر، ثم يصوغ المذكرة كاملة. قد تستغرق العملية عدة دقائق. لن يُنشأ طلب آخر ولن يُستبدل الأصل دون اجتياز الفحوص.</p></div></div>`,true);
+    try{
+      const result=await api('memo-repair',{id});
+      if(session!==token||account!==manager)return;
+      if(result.requestId!==id)throw Error('لم تطابق النتيجة المذكرة المختارة.');
+      if(revision===memoOpenRevision&&section==='memos'&&dialog.open){
+        await openMemo(id);
+        if(!result.saved)toast(result.message||'لم يحفظ التصحيح؛ الأصل محفوظ.');
+        else toast(result.message);
+      }else toast(result.saved?'حُفظ التصحيح في المذكرة نفسها.':'لم يحفظ التصحيح؛ الأصل محفوظ.');
+      if(section==='memos')await load();
+    }catch(error){
+      if(session===token&&account===manager){
+        if(revision===memoOpenRevision&&section==='memos'&&dialog.open)await openMemo(id).catch(()=>{});
+        toast(error.message||'تحقق من السجل قبل إعادة التصحيح.');
+      }
+    }finally{smartMemoRepairs.delete(id);if(session===token&&account===manager&&section==='memos')void refreshLive();}
   }
   function memoActionControls(memo){
     const review=canReviewMemos(),hasText=memoHasOutput(memo)&&memo.status!=='running';
@@ -416,7 +445,7 @@
     return `<div class="memo-action-grid">${action('view','عرض المذكرة والطلب')}${review?[
       action('edit','تعديل وحفظ',hasText&&memo.edit?.editable),
       action('text','حفظ نسخة نصية',hasText),action('word','تصدير Word',hasText),
-      action('print','طباعة / حفظ PDF',hasText),action('share','مشاركة',hasText),
+      action('print','طباعة / حفظ PDF',hasText),memoSmartRepairButton(memo),action('share','مشاركة',hasText),
       action('history','سجل النسخ والأصل',hasText&&memo.edit?.editable),
       action('file','تنزيل ملف الطلب والردود')].join(''):''}</div>${!hasText?'<p class="service-status">يُتاح تصدير المذكرة ومشاركتها بعد حفظ النص وانتهاء التوليد. يمكنك تنزيل ملف الطلب والردود الآن.</p>':''}${review&&hasText&&!memo.edit?.editable?'<p class="service-status">هذا السجل للقراءة؛ تعديل النص غير متاح له.</p>':''}<p class="service-status">حفظ التعديلات يتم داخل المحرر. الصادرات والمشاركة تخص هذه المذكرة وحدها، وتبقى خاضعة للمراجعة القانونية.</p>`;
   }
@@ -586,6 +615,7 @@
   }
   async function handleMemoRowAction(button){
     const id=button.dataset.memoRowId,action=button.dataset.memoRowAction;
+    if(action==='repair'){await runSmartMemoRepair(id);return;}
     if(['view','edit','history'].includes(action)){await openMemo(id,action);return;}
     if(!canReviewMemos())throw Error('هذا الإجراء متاح للمشرف فقط.');
     const session=token,account=manager,revision=++memoOpenRevision;
@@ -637,8 +667,8 @@
     return `<section class="record-section memo-office-needs" aria-label="استكمال بيانات القضية"><h3>مطلوب استكماله من المكتب</h3><p>الطلب محفوظ. تُراجع النواقص داخل اللوحة دون مطالبة الزائر بإعادة إدخال القضية.</p><ol>${questions.map(item=>`<li>${esc(item.question)}</li>`).join('')}</ol>${manager?.role==='administrator'&&/^[A-Za-z0-9_-]+$/.test(memo.id)&&memo.status!=='running'?'<button type="button" class="primary" data-memo-generate="true">استكمال بيانات هذه القضية</button>':''}</section>`;
   }
   function memoRecord(memo) {
-    const actions = `${memoDirectExportControls(memo)}${memoRevisionControls(memo)}${canReviewMemos()?'<div class="actions"><button type="button" data-memo-file="true">تنزيل ملف الطلب والردود</button></div>':''}${manager?.role==='administrator'&&/^[A-Za-z0-9_-]+$/.test(memo.id)&&memo.status!=='running'?'<div class="actions"><button data-memo-generate="true">مراجعة البيانات وتوليد نسخة مستقلة</button></div>':''}`;
-    return `<header class="record-heading"><h2 id="memo-detail-title" class="detail-title">${esc(memo.client_name || 'طلب مذكرة')}</h2><p class="detail-meta">آخر تعديل: ${date(memo.updated_at||memo.created_at)} · تاريخ الإنشاء: ${date(memo.created_at)}${memo.case_type?` · ${esc(memo.case_type)}`:''}</p><p class="detail-meta">صيغة المستند: ${memoDocumentLabel(memo)}</p>${memoStatusBadge(memo)}${actions?`<details class="memo-actions"><summary>إجراءات المذكرة</summary><div class="memo-actions-body">${actions}</div></details>`:''}</header><div class="record-scroll" tabindex="0" role="region" aria-label="تفاصيل الطلب والمذكرة">${memoFailureNotice(memo)}${memoOfficeNeeds(memo)}${memoContactDetails(memo)}<section class="record-section" aria-labelledby="record-input-title"><h3 id="record-input-title">بيانات الطلب</h3>${requestDetails(memo.input_json)}</section><section class="record-section" aria-labelledby="record-output-title"><h3 id="record-output-title">المذكرة المحفوظة</h3><article class="record-document record-prose" dir="rtl" lang="ar">${memoOCRNotice(memo.output_text)}${memoContent(memo.output_text)}</article></section>${memoCheckpointNotice(memo)}${memoProjectHistory(memo)}</div>`;
+    const actions = `${memoRevisionControls(memo)}${canReviewMemos()?'<div class="actions"><button type="button" data-memo-file="true">تنزيل ملف الطلب والردود</button></div>':''}${manager?.role==='administrator'&&/^[A-Za-z0-9_-]+$/.test(memo.id)&&memo.status!=='running'?'<div class="actions"><button data-memo-generate="true">مراجعة البيانات وتوليد نسخة مستقلة</button></div>':''}`;
+    return `<header class="record-heading"><h2 id="memo-detail-title" class="detail-title">${esc(memo.client_name || 'طلب مذكرة')}</h2><p class="detail-meta">آخر تعديل: ${date(memo.updated_at||memo.created_at)} · تاريخ الإنشاء: ${date(memo.created_at)}${memo.case_type?` · ${esc(memo.case_type)}`:''}</p><p class="detail-meta">صيغة المستند: ${memoDocumentLabel(memo)}</p>${memoStatusBadge(memo)}${memoDirectExportControls(memo)}${actions?`<details class="memo-actions"><summary>إجراءات المذكرة</summary><div class="memo-actions-body">${actions}</div></details>`:''}</header><div class="record-scroll" tabindex="0" role="region" aria-label="تفاصيل الطلب والمذكرة">${memoFailureNotice(memo)}${memoOfficeNeeds(memo)}${memoContactDetails(memo)}<section class="record-section" aria-labelledby="record-input-title"><h3 id="record-input-title">بيانات الطلب</h3>${requestDetails(memo.input_json)}</section><section class="record-section" aria-labelledby="record-output-title"><h3 id="record-output-title">المذكرة المحفوظة</h3><article class="record-document record-prose" dir="rtl" lang="ar">${memoOCRNotice(memo.output_text)}${memoContent(memo.output_text)}</article></section>${memoCheckpointNotice(memo)}${memoProjectHistory(memo)}</div>`;
   }
   async function openMemoGeneration(id, documentKind) {
     if(manager?.role!=='administrator')throw Error('التوليد متاح للمسؤول فقط.');

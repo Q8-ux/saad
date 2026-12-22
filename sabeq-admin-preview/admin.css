@@ -99,3 +99,9 @@ html:has(dialog.memo-detail[open]){overflow:hidden}
 #memo-trash-operation-status{white-space:pre-wrap;overflow-wrap:anywhere;font-size:17px;line-height:1.9}
 @media(max-width:600px){.memo-selection-toolbar{padding:16px;align-items:stretch}.memo-selection-toolbar .actions{inline-size:100%;margin-inline-start:0}.memo-selection-toolbar .actions button{flex:1;min-inline-size:130px}.memo-selection-column{padding-inline:8px;min-inline-size:64px}.memo-select-control{flex-direction:column;gap:3px}.memo-trash-confirm-list{padding-inline-start:20px}}
 
+.memo-direct-export{grid-template-columns:repeat(3,minmax(0,1fr));margin-block:10px}
+.memo-row-action .memo-direct-export{grid-template-columns:1fr;margin:0}
+.memo-direct-export button,.memo-smart-repair{min-block-size:44px;inline-size:100%;white-space:normal!important;overflow-wrap:anywhere}
+.memo-smart-repair{background:var(--teal,#17677a);color:#fff;border-color:var(--teal,#17677a);font-weight:700}
+.memo-smart-repair:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:600px){.memo-direct-export{grid-template-columns:1fr}}
