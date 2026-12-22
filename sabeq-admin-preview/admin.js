@@ -72,7 +72,8 @@
     const requestToken=token;
     const listParams=path.startsWith('memos?')?new URLSearchParams(path.slice(6)):null,trashList=listParams?.get('view')==='trash'&&!listParams.has('id');
     const endpoint=trashList?'memo-trash?'+new URLSearchParams({offset:listParams.get('offset')||'0'}):path;
-    const response=await fetch(API+endpoint,{method:method || (body?'POST':'GET'),headers:{...(requestToken?{Authorization:'Bearer '+requestToken}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(path==='memo-repair'?340_000:path==='memo-generation'?300_000:35_000)]):AbortSignal.timeout(path==='memo-repair'?340_000:path==='memo-generation'?300_000:30_000)});
+    const timeout=path==='memo-repair'&&body?.action==='advance'?100_000:path.startsWith('memo-repair')?15_000:path==='memo-generation'?300_000:35_000;
+    const response=await fetch(API+endpoint,{method:method || (body?'POST':'GET'),headers:{...(requestToken?{Authorization:'Bearer '+requestToken}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout)});
     const data=await response.json().catch(()=>({error:'لم تصل استجابة قابلة للقراءة.'}));
     if(response.status===401 && token===requestToken && !['exchange','password-login','password-recovery-request','password-recovery-confirm'].includes(path)) {token='';manager=null;sessionStorage.removeItem(SESSION);loginScreen('انتهت الجلسة. سجّل الدخول للمتابعة.');}
     if(!response.ok)throw Object.assign(Error(data.error||'تعذر الاتصال بخدمة الإدارة.'),{status:response.status});
@@ -411,33 +412,55 @@
     return `<div class="memo-direct-export" role="group" aria-label="التصدير والتصحيح الذكي">${memoHasOutput(memo)&&memo.status!=='running'?`<button type="button" data-memo-row-id="${id}" data-memo-row-action="word">تصدير Word</button><button type="button" data-memo-row-id="${id}" data-memo-row-action="print" title="يفتح نافذة الطباعة لحفظ المذكرة بصيغة PDF">حفظ PDF / طباعة</button>`:''}${memoSmartRepairButton(memo)}</div>`;
   }
 
-  const smartMemoRepairs=new Set();
+  const smartMemoRepairs=new Map();
+  const activeRepairStatuses=new Set(['starting','queued','running','retry']);
+  const repairStageLabels={extraction:'استخراج الوقائع',generation:'تهيئة القضية',openai_planning:'خطة البحث',retrieval:'البحث القانوني',openai_case_plan:'تحليل القضية',openai_draft:'صياغة المذكرة',source_review:'مراجعة الأسانيد',meta_review:'المراجعة المستقلة',defense_review:'تدقيق الدفوع',openai_revision:'تصحيح الدفوع',source_recheck:'مطابقة المصادر',saving:'الحفظ',completed:'اكتمل'};
+  let repairPumpBusy=false,repairSession='',repairDiscovery=0;
+  function resetRepairSession(){if(repairSession!==token){repairSession=token;smartMemoRepairs.clear();repairDiscovery=0;}}
   function memoSmartRepairButton(memo){
     if(manager?.role!=='administrator'||memo.isTrashed)return '';
-    const id=esc(memo.id),eligible=/^[A-Za-z0-9_-]+$/.test(memo.id)&&['failed','cancelled','needs_information','needs_review','generated'].includes(memo.status),running=smartMemoRepairs.has(memo.id);
-    return `<button class="memo-smart-repair" type="button" data-memo-row-id="${id}" data-memo-row-action="repair"${eligible&&!running?'':' disabled'} title="${eligible?'إعادة التحليل والصياغة وحفظ النسخة في نفس السجل':'غير متاح لسجل الأرشيف أو المذكرة الجارية أو المراجعة'}">${running?'جارٍ التصحيح الذكي…':'استكشاف الأخطاء وتصحيحها'}</button>`;
+    resetRepairSession();
+    const id=esc(memo.id),eligible=/^[A-Za-z0-9_-]+$/.test(memo.id)&&['failed','cancelled','needs_information','needs_review','generated'].includes(memo.status),job=smartMemoRepairs.get(memo.id),running=activeRepairStatuses.has(job?.status);
+    const label=running?'جارٍ التصحيح — '+(repairStageLabels[job.stage]||'المعالجة'):job?.status==='paused'?'استئناف التصحيح':job?.status==='blocked'?'استكشاف الأخطاء وتصحيحها':'استكشاف الأخطاء وتصحيحها';
+    return `<button class="memo-smart-repair" type="button" data-memo-row-id="${id}" data-memo-row-action="repair"${eligible&&!running?'':' disabled'} title="${eligible?'إعادة التحليل والصياغة وحفظ النسخة في نفس السجل':'غير متاح لسجل الأرشيف أو المذكرة الجارية أو المراجعة'}">${esc(label)}</button>${job?.completedSteps?'<small>مراحل محفوظة: '+n(job.completedSteps)+' · '+n(Math.round((job.elapsedMs||0)/1000))+' ث</small>':''}${job?.status==='paused'?'<small>حُفظ التقدم ويمكن استئنافه من المرحلة المتعثرة.</small>':''}`;
   }
   async function runSmartMemoRepair(id){
-    if(manager?.role!=='administrator'||!/^[A-Za-z0-9_-]+$/.test(id)||smartMemoRepairs.has(id))return;
-    const session=token,account=manager,revision=++memoOpenRevision;
-    smartMemoRepairs.add(id);
-    openDetail(`<header class="record-heading"><h2 id="memo-detail-title" class="detail-title">المصحح الذكي للمذكرة</h2></header><div class="record-scroll"><div class="banner" role="status" aria-live="polite"><strong>جارٍ استكشاف الأخطاء والتصحيح…</strong><p>يعيد المحرك تحليل الوقائع والصفة والمحكمة والدفوع والمصادر، ثم يصوغ المذكرة كاملة. قد تستغرق العملية عدة دقائق. لن يُنشأ طلب آخر ولن يُستبدل الأصل دون اجتياز الفحوص.</p></div></div>`,true);
+    resetRepairSession();
+    if(manager?.role!=='administrator'||!/^[A-Za-z0-9_-]+$/.test(id)||activeRepairStatuses.has(smartMemoRepairs.get(id)?.status))return;
+    const session=token;
+    smartMemoRepairs.set(id,{status:'starting',stage:'extraction'});
     try{
       const result=await api('memo-repair',{id});
-      if(session!==token||account!==manager)return;
-      if(result.requestId!==id)throw Error('لم تطابق النتيجة المذكرة المختارة.');
-      if(revision===memoOpenRevision&&section==='memos'&&dialog.open){
-        await openMemo(id);
-        if(!result.saved)toast(result.message||'لم يحفظ التصحيح؛ الأصل محفوظ.');
-        else toast(result.message);
-      }else toast(result.saved?'حُفظ التصحيح في المذكرة نفسها.':'لم يحفظ التصحيح؛ الأصل محفوظ.');
-      if(section==='memos')await load();
+      if(session!==token)return;
+      if(result.requestId!==id||!result.jobId)throw Error('لم تطابق نتيجة بدء التصحيح المذكرة المختارة.');
+      smartMemoRepairs.set(id,result);
+      toast('بدأ التصحيح في الخلفية. يمكنك مواصلة استخدام اللوحة.');
     }catch(error){
-      if(session===token&&account===manager){
-        if(revision===memoOpenRevision&&section==='memos'&&dialog.open)await openMemo(id).catch(()=>{});
-        toast(error.message||'تحقق من السجل قبل إعادة التصحيح.');
+      if(session===token){smartMemoRepairs.delete(id);repairDiscovery=0;toast(error.message||'تحقق من السجل قبل إعادة التصحيح.');}
+    }finally{if(session===token){if(section==='memos')void refreshLive();void repairPump();}}
+  }
+  async function repairPump(){
+    if(!token||manager?.role!=='administrator'||repairPumpBusy)return;
+    resetRepairSession();
+    const session=token;repairPumpBusy=true;
+    try{
+      if(Date.now()-repairDiscovery>=20_000){
+        const data=await api('memo-repair');
+        if(token!==session)return;
+        for(const job of data.jobs||[])if(job.requestId&&job.jobId&&!['starting'].includes(smartMemoRepairs.get(job.requestId)?.status))smartMemoRepairs.set(job.requestId,job);
+        repairDiscovery=Date.now();
       }
-    }finally{smartMemoRepairs.delete(id);if(session===token&&account===manager&&section==='memos')void refreshLive();}
+      const job=[...smartMemoRepairs.values()].find(j=>j.jobId&&activeRepairStatuses.has(j.status));
+      if(!job)return;
+      const updated=await api('memo-repair',{id:job.requestId,jobId:job.jobId,action:'advance'});
+      if(token!==session||updated.requestId!==job.requestId||updated.jobId!==job.jobId)return;
+      smartMemoRepairs.set(updated.requestId,updated);
+      if(!activeRepairStatuses.has(updated.status)){
+        toast(updated.saved?(updated.code==='meta_review_pending'?'حُفظت المسودة المصححة في سجلها، والمراجعة المستقلة ما زالت معلقة.':'حُفظ التصحيح في المذكرة نفسها. افتح السجل لمراجعتها وتصديرها.'):updated.status==='paused'?'حُفظت المراحل؛ يمكن استئناف التصحيح.':'لم يجتز التصحيح الفحوص؛ الأصل محفوظ.');
+      }
+      if(section==='memos')void refreshLive();
+    }catch{/* The durable lease/checkpoints are recovered by the next poll. */}
+    finally{repairPumpBusy=false;}
   }
   function memoActionControls(memo){
     const review=canReviewMemos(),hasText=memoHasOutput(memo)&&memo.status!=='running';
@@ -879,6 +902,7 @@
     }finally{autoRefreshBusy=false;}
   }
   setInterval(()=>{if(section==='memos')return refreshLive();},5_000);
+  setInterval(()=>void repairPump(),2_000);
   setInterval(()=>{if(section!=='memos')return refreshLive();},45_000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)return refreshLive();});
   void boot();
