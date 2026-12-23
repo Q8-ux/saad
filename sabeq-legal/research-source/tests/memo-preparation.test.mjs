@@ -25,3 +25,13 @@ test('an assistant-only identity cannot become a missing party name',()=>{
  const result=prepareMemoDraft({facts:'وصف اصطناعي للقضية دون ذكر اسم الخصم أو رقم القضية.',conversationTranscript:'المساعد القانوني: اسم مستنتج'}, {otherParty:'اسم مستنتج'});
  assert.match(result.input.otherParty,/غير مذكور/);
 });
+test('optional matter details remain office review notes and never become a generation stop',()=>{
+ const result=prepareMemoDraft({
+  caseType:'عمالي قطاع أهلي',court:'المحكمة الكلية',courtCircuit:'الدائرة العمالية',
+  clientName:'عامل اصطناعي',otherParty:'شركة اصطناعية',partyRole:'مدعٍ',
+  facts:'يطالب عامل اصطناعي بأجر متأخر من شركة اصطناعية دون بيان مسماه الوظيفي.',
+  requests:'إلزام الشركة بأداء الأجر المتأخر.'
+ });
+ assert.equal(result.input.draftMode,'available_evidence');
+ assert.equal(result.input.facts,'يطالب عامل اصطناعي بأجر متأخر من شركة اصطناعية دون بيان مسماه الوظيفي.');
+});
