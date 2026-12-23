@@ -12,6 +12,12 @@ test('a misdemeanor cannot enter the administrative circuit or silently become a
 test('an unknown subject cannot become a civil claim by default, including available-evidence mode',()=>{
  for(const draftMode of ['', 'available_evidence']) assert.throws(()=>validateMemoInput({...base,caseType:'أخرى',courtCircuit:'',draftMode}),e=>e.stage==='legal_route_review');
 });
+test('missing optional employment details do not stop a review draft',()=>{
+ const result=validateMemoInput({...base,caseType:'عمالي قطاع أهلي',courtCircuit:'الدائرة العمالية',facts:'عامل اصطناعي يطالب شركة اصطناعية بأجر شهري متأخر دون بيان مسماه الوظيفي.',requests:'إلزام الشركة بأداء الأجر المتأخر.'});
+ assert.equal(result.caseType,'عمالي قطاع أهلي');
+ assert.equal(result.legalRoute.status,'ready');
+ assert.equal(result.preparationNotes.length,0);
+});
 
 const api=load('../lib/legal-drafting-routes.ts');
 const resolve=(input={})=>api.resolveLegalDraftingRoute({...base,...input});
