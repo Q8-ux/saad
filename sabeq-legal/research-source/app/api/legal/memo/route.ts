@@ -122,11 +122,9 @@ export async function POST(request: Request) {
     if (management) await management.onStarted(managementRequestId);
     requestStage = "generation";
     const primaryProvider = memoWriterProvider(await resolveTextEnvironment(env as unknown as TextProviderEnvironment));
+    // Keep the assessment available for observability and later review, but never
+    // turn optional or inferable matter details into a generation gate.
     const matter=assessMatterFacts(facts+" "+requests+" "+allParties);
-    if(!matter.ready && raw.draftMode !== availableEvidenceMode) {
-      await finishMemoRequest(managementRequestId, "needs_information", "", "fact_clarification");
-      return privateJson({requestId:managementRequestId,error:"قبل إعداد المذكرة، يلزم توضيح وقائع لتحديد التشريع المناسب: "+matter.missing.map(g=>g.ar).slice(0,3).join(" "),stage:"fact_clarification",missingFacts:matter.missing.map(g=>({key:g.key,question:g.ar})),sourceScope:"bound_file_only"},422);
-    }
     const memoInput: PleadingInput = await arabicMemoInput({ ...extraFields, court, courtCircuit, caseNumber, clientName, partyRole, otherParty, allParties, caseType, facts, requests, conversationTranscript, conversationSummary, assistantResearch, documentKind, caseStage }, generateText);
     for (const key of Object.keys(extraFields)) extraFields[key] = memoInput[key];
     const kind = legalRoute.kind;
