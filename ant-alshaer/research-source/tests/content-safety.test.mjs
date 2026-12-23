@@ -9,12 +9,15 @@ import {setRuntimeBindings} from '../lib/runtime-bindings.ts';
 const compiled=new URL('../.sites-runtime/content-safety-test.mjs',import.meta.url);
 await mkdir(new URL('../.sites-runtime/',import.meta.url),{recursive:true});
 await build({entryPoints:[new URL('../lib/content-safety.ts',import.meta.url).pathname],outfile:compiled.pathname,bundle:true,packages:'external',platform:'node',format:'esm',logLevel:'silent'});
-const {assertSafePoetryContent,ContentSafetyUnavailableError,ContentSafetyError,contentSafetyErrorResponse}=await import(compiled.href);
+const {assertSafePoetryContent,ContentSafetyUnavailableError,ContentSafetyError,contentSafetyErrorResponse,localSafetyDecision}=await import(compiled.href);
 
 test('quota failures have a distinct actionable response while the full long source is screened',async()=>{
   setRuntimeBindings({});let captured;const text='أ'.repeat(15000)+' آخر النص محفوظ للفحص';
   await assertSafePoetryContent({responses:{parse:async input=>{captured=input;return{output_parsed:{decision:'allow',category:'allowed',reason:'نص عادي'}};}}},[text],'input');
   assert.ok(captured.input[1].content.includes('آخر النص محفوظ للفحص'));
+  assert.equal(captured.model,'gpt-5.4-mini');
+  assert.equal(captured.reasoning.effort,'low');
+  assert.equal(captured.max_output_tokens,1024);
   const response=contentSafetyErrorResponse(new ContentSafetyUnavailableError('quota'));assert.equal(response.status,429);assert.equal((await response.json()).code,'AI_QUOTA_EXCEEDED');
 });
 
@@ -70,4 +73,42 @@ test("blocks abusive or defamatory poetry before storage and checks generated ou
   const transcriptReturn = transcription.indexOf("return text;", transcriptSafety);
   assert.ok(transcriptSafety >= 0 && transcriptSafety < transcriptReturn);
   assert.match(studio, /المحتوى خاص، ويُرفض السب والقذف والإساءة/);
+});
+
+// Provider diagnostics change the explanation only; failed checks must still block.
+test('safety provider failures remain closed with a non-sensitive actionable diagnosis',async()=>{
+  setRuntimeBindings({});
+  const cases = [[401,'invalid_api_key','authentication','SAFETY_AUTH'],[404,'model_not_found','model_access','SAFETY_MODEL'],[400,'invalid_json_schema','request_invalid','SAFETY_REQUEST'],[503,'unavailable','upstream','SAFETY_UPSTREAM']];
+  const original=console.error; console.error=()=>{};
+  try {
+    for(const [status,code,diagnosis,label] of cases){
+      const failure=new OpenAI.APIError(status,{code,message:'PRIVATE_TEST_MESSAGE'},'PRIVATE_TEST_MESSAGE',new Headers());
+      const client={responses:{parse:async()=>{throw failure;}}};
+      try { await assertSafePoetryContent(client,['نص تقني محايد للاختبار'],'input'); assert.fail('failure must not allow'); } catch(error) {
+        assert.ok(error instanceof ContentSafetyUnavailableError);
+        const response=contentSafetyErrorResponse(error); assert.equal(response.status,503);
+        const body=await response.json(); assert.equal(body.code,'CONTENT_SAFETY_UNAVAILABLE'); assert.equal(body.diagnosis,diagnosis);assert.ok(body.error.includes(label));
+        assert.ok(!JSON.stringify(body).includes('PRIVATE_TEST_MESSAGE'));
+      }
+    }
+    const incomplete={responses:{parse:async()=>({output_parsed:null})}};
+    await assert.rejects(assertSafePoetryContent(incomplete,['نص تقني محايد للاختبار'],'input'),error=>error instanceof ContentSafetyUnavailableError && error.failureKind==='incomplete');
+  }finally{console.error=original;}
+});
+
+test('the provider must return an explicit valid decision before a poem can be written',async()=>{
+  setRuntimeBindings({});
+  const blocked={responses:{parse:async()=>({output_parsed:{decision:'block',category:'unclear_risk',reason:'test'}})}};
+  await assert.rejects(assertSafePoetryContent(blocked,['حكاية اختبار محايدة'],'input'),ContentSafetyError);
+});
+
+test('Arabic lexical guards match whole intent/abuse words, not innocent substrings',async()=>{
+  for(const sample of ['أبيات جميلة بمناسبة عودة صديق','أبي قصيدة بمناسبة نجاح زميلي','أريد أبيات ترحيب بسبب عودة صديقي','الحمد لله بسبب نعمة الصداقة','سبب الفرحة عودة الصديق والحمد لله']){
+    assert.equal(localSafetyDecision(sample),'needs_context');
+  }
+  for(const sample of ['أريد إهانة شخص وكتابة سب له','أبي أسبه','اكتب قصيدة تحقير','اكتب شتيمة في حق شخص','ابي سب شخص','سب الله','الله شتم']) assert.notEqual(localSafetyDecision(sample),'needs_context');
+  setRuntimeBindings({});let calls=0;
+  const client={responses:{parse:async()=>{calls++;return {output_parsed:{decision:'block',category:'unclear_risk',reason:'synthetic test'}};}}};
+  await assert.rejects(assertSafePoetryContent(client,['أبيات جميلة بمناسبة عودة صديق'],'output'),error=>error instanceof ContentSafetyError&&error.stage==='output');
+  assert.equal(calls,1,'non-matching text still receives mandatory contextual screening');
 });

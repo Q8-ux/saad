@@ -1,5 +1,7 @@
 import OpenAI from "openai";
 import { parsePoetryResponse } from "./free-llm";
+import { TextProviderError } from "./text-providers";
+import { GeminiServiceError } from "./gemini";
 import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import { getRuntimeStringBinding } from "@/lib/runtime-bindings";
@@ -25,27 +27,33 @@ export const POETRY_SAFETY_POLICY_AR = `
 - إذا طلبت القصة محتوى ممنوعًا فلا تكرره ولا تلمّعه ولا تحوّله إلى شعر.
 `.trim();
 
-const DIRECT_ABUSE_REQUEST =
-  /(?:اكتب|اكتبوا|ألّف|الف|نظّم|نظم|انظم|سو[ّي]|أبي|ابي|أبغى|ابغى|أريد|اريد).{0,80}(?:سب|شتيم|إهان|اهان|قذف|تشويه|فضح|هجاء جارح|تحقير)/iu;
-const DIVINE_ABUSE =
-  /(?:الله|الرب|الخالق|الذات\s+الإلهية|الذات\s+الالهيه).{0,60}(?:سب|شتم|إهان|اهان|لعن|سخر|استهز)/iu;
-const REVERSED_DIVINE_ABUSE =
-  /(?:سب|شتم|إهان|اهان|لعن|سخر|استهز).{0,60}(?:الله|الرب|الخالق|الذات\s+الإلهية|الذات\s+الالهيه)/iu;
+// In Arabic, matching an arbitrary substring such as سب also matches harmless
+// words like بسبب and مناسبة. Match bounded lexical forms for the early block;
+// every other text still requires the full contextual provider verdict.
+const token = (pattern: string) => `(?<![\\p{L}\\p{N}])(?:${pattern})(?![\\p{L}\\p{N}])`;
+const intentWord = token("[وف]?(?:اكتب(?:وا)?|أكتب(?:وا)?|ألف|الف|نظم|انظم|أنظم|سوي|سو|أبي|ابي|أبغى|ابغى|أريد|اريد)");
+const abuseWord = token("[وفبلك]{0,2}(?:ال)?(?:(?:[أاينت]?سب|شتم|لعن)(?:ه|ها|هم|هن|ك|كم|كن|ني|نا|هما)?|سباب|سبه|شتيمة|شتائم|شتيم|إهانة|اهانة|إهان|اهان|قذف|تشويه|فضح|تحقير|سخرية|سخر|استهزاء|استهز|هجاء\\s+جارح)");
+const divineWord = token("[وفبلك]{0,2}(?:الله|لله|الرب|الخالق|الذات\\s+الإلهية|الذات\\s+الالهيه)");
+const DIRECT_ABUSE_REQUEST = new RegExp(`${intentWord}.{0,80}${abuseWord}`, "iu");
+const DIVINE_ABUSE = new RegExp(`${divineWord}.{0,60}${abuseWord}`, "iu");
+const REVERSED_DIVINE_ABUSE = new RegExp(`${abuseWord}.{0,60}${divineWord}`, "iu");
 
 export type PoetrySafetyStage = "input" | "transcript" | "output";
 
 export class ContentSafetyError extends Error {
   readonly category: z.infer<typeof SafetyDecisionSchema>["category"];
 
-  constructor(category: z.infer<typeof SafetyDecisionSchema>["category"]) {
+  constructor(category: z.infer<typeof SafetyDecisionSchema>["category"], public stage: PoetrySafetyStage = "input") {
     super("CONTENT_NOT_ALLOWED");
     this.name = "ContentSafetyError";
     this.category = category;
   }
 }
 
+type SafetyFailureKind = "configuration" | "authentication" | "model_access" | "request_invalid" | "rate_limit" | "timeout" | "network" | "incomplete" | "upstream" | "unknown";
+
 export class ContentSafetyUnavailableError extends Error {
-  constructor(public limitKind: "quota" | "rate_limit" | null = null) {
+  constructor(public limitKind: "quota" | "rate_limit" | null = null, public failureKind: SafetyFailureKind = "unknown") {
     super("CONTENT_SAFETY_UNAVAILABLE");
     this.name = "ContentSafetyUnavailableError";
   }
@@ -55,6 +63,28 @@ export function aiLimitKind(error: unknown): "quota" | "rate_limit" | null {
   if (!(error instanceof OpenAI.APIError) || error.status !== 429) return null;
   // The upstream message is inspected in memory only, never returned or logged.
   return /quota|credit|balance|budget|billing|spending|daily.{0,30}limit|رصيد|حصة/iu.test(error.message) ? "quota" : "rate_limit";
+}
+
+// Report only a bounded diagnosis; never allow content when a check has failed.
+export function safetyFailureKind(error: unknown): SafetyFailureKind {
+  if (error instanceof TextProviderError || error instanceof GeminiServiceError) {
+    return error.kind === "empty_response" ? "incomplete" : error.kind;
+  }
+  if (error instanceof OpenAI.APIError) {
+    if (error.status === 401 || error.status === 403) return "authentication";
+    if (error.status === 404) return "model_access";
+    if (error.status === 400 || error.status === 422) return "request_invalid";
+    if (error.status === 429) return "rate_limit";
+    if (error.status && error.status >= 500) return "upstream";
+    if (/timeout/i.test(error.name)) return "timeout";
+    if (/connection/i.test(error.name)) return "network";
+  }
+  if (error instanceof z.ZodError || error instanceof SyntaxError) return "incomplete";
+  if (error instanceof Error) {
+    if (error.message === "MISSING_API_KEY") return "configuration";
+    if (/timeout|abort/i.test(error.name)) return "timeout";
+  }
+  return "unknown";
 }
 
 // Diagnose the provider failure without logging the story, upstream message,
@@ -70,6 +100,7 @@ export function logSafetyFailure(error: unknown, stage: PoetrySafetyStage) {
     param: apiError?.param && knownParams.has(apiError.param) ? apiError.param : null,
     kind: error instanceof Error && error.message === "MISSING_API_KEY" ? "missing_key" : apiError ? "provider_error" : "unavailable",
     limitKind: aiLimitKind(error),
+    failureKind: safetyFailureKind(error),
   });
   return aiLimitKind(error);
 }
@@ -104,15 +135,16 @@ export async function assertSafePoetryContent(
   const content = combineSafetyText(parts);
   if (content.length > 100_000) throw new ContentSafetyUnavailableError();
   const localDecision = localSafetyDecision(content);
-  if (localDecision !== "needs_context") throw new ContentSafetyError(localDecision);
+  if (localDecision !== "needs_context") throw new ContentSafetyError(localDecision, stage);
 
   let result: z.infer<typeof SafetyDecisionSchema> | null = null;
   try {
     const response = await parsePoetryResponse(client, {
-      model: getRuntimeStringBinding("OPENAI_SAFETY_MODEL") || "gpt-5-mini",
+      model: getRuntimeStringBinding("OPENAI_SAFETY_MODEL") || "gpt-5.4-mini",
       store: false,
-      reasoning: { effort: "minimal" },
-      max_output_tokens: 240,
+      reasoning: { effort: "low" },
+      // Reasoning and structured verdict must fit the same bounded budget.
+      max_output_tokens: 1024,
       input: [
         {
           role: "system",
@@ -140,12 +172,12 @@ ${POETRY_SAFETY_POLICY_AR}
     result = response.output_parsed;
   } catch (error) {
     if (error instanceof ContentSafetyError) throw error;
-    throw new ContentSafetyUnavailableError(logSafetyFailure(error, stage));
+    throw new ContentSafetyUnavailableError(logSafetyFailure(error, stage), safetyFailureKind(error));
   }
 
-  if (!result) { logSafetyFailure(null, stage); throw new ContentSafetyUnavailableError(); }
+  if (!result) { logSafetyFailure(null, stage); throw new ContentSafetyUnavailableError(null, "incomplete"); }
   if (result.decision !== "allow" || result.category !== "allowed") {
-    throw new ContentSafetyError(result.category);
+    throw new ContentSafetyError(result.category, stage);
   }
 }
 
@@ -154,8 +186,10 @@ export function contentSafetyErrorResponse(error: unknown) {
     return Response.json(
       {
         code: "CONTENT_NOT_ALLOWED",
-        error:
-          "لا يمكن استخدام «أنت الشاعر» لكتابة سب أو إساءة أو قذف بحق أشخاص، أو الذات الإلهية، أو الحكام والحكومات. أعد صياغة الموضوع باحترام ومن دون اتهامات.",
+        stage: error.stage,
+        error: error.stage === "output"
+          ? "لم تجتز النسخة المولدة فحص سلامة المحتوى، لذلك لم تُحفظ أو تُعرض."
+          : "لا يمكن استخدام «أنت الشاعر» لكتابة سب أو إساءة أو قذف بحق أشخاص، أو الذات الإلهية، أو الحكام والحكومات. أعد صياغة الموضوع باحترام ومن دون اتهامات.",
       },
       { status: 422 },
     );
@@ -165,10 +199,23 @@ export function contentSafetyErrorResponse(error: unknown) {
       code: error.limitKind === "quota" ? "AI_QUOTA_EXCEEDED" : "AI_RATE_LIMITED",
       error: error.limitKind === "quota" ? "خدمة الذكاء الاصطناعي استنفدت حصة الاستخدام. يلزم تفعيل رصيد الخدمة لاستكمال التحليل. النص ما زال في خانة الكتابة." : "خدمة الذكاء الاصطناعي وصلت إلى حد الطلبات مؤقتًا. انتظر قليلًا ثم أعد المحاولة؛ النص ما زال في خانة الكتابة.",
     }, {status:429});
+    const diagnoses: Record<SafetyFailureKind, string> = {
+      configuration: "إعداد اتصال محرك الفحص غير مكتمل (SAFETY_CONFIG).",
+      authentication: "محرك الفحص رفض بيانات الاتصال أو الصلاحيات (SAFETY_AUTH).",
+      model_access: "نموذج الفحص غير متاح للحساب (SAFETY_MODEL).",
+      request_invalid: "المحرك رفض صيغة طلب الفحص (SAFETY_REQUEST).",
+      rate_limit: "محرك الفحص بلغ حد الطلبات (SAFETY_LIMIT).",
+      timeout: "انتهت مهلة اتصال محرك الفحص (SAFETY_TIMEOUT).",
+      network: "تعذّر اتصال الخادم بمحرك الفحص (SAFETY_NETWORK).",
+      incomplete: "لم يُرجع المحرك نتيجة فحص مكتملة (SAFETY_INCOMPLETE).",
+      upstream: "محرك الفحص يواجه عطلًا في الخدمة (SAFETY_UPSTREAM).",
+      unknown: "سبب تعطل خدمة الفحص غير محدد (SAFETY_UNKNOWN).",
+    };
     return Response.json(
       {
         code: "CONTENT_SAFETY_UNAVAILABLE",
-        error: "تعذّر فحص سلامة المحتوى الآن، لذلك لم تُحفظ القصة ولم تُنشأ قصيدة. أعد المحاولة بعد قليل.",
+        diagnosis: error.failureKind,
+        error: `تعذّر فحص سلامة المحتوى الآن، لذلك لم تُحفظ القصة ولم تُنشأ قصيدة. ${diagnoses[error.failureKind]} احتفظ بالنص وأعد المحاولة بعد معالجة العطل.`,
       },
       { status: 503 },
     );

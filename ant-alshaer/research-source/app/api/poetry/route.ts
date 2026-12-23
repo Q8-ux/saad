@@ -142,7 +142,7 @@ const meterNames = NABATI_METERS.map((meter) => meter.name).join("، ");
 const rhymeSeedGuide = RHYME_FAMILIES.map(
   (family) => `صدر «ـ${family.sadrSuffix}» / عجز «ـ${family.ajzSuffix}»`,
 ).join("، ");
-const FAST_MODEL = "gpt-5-mini";
+const FAST_MODEL = "gpt-5.4-mini";
 const REQUEST_TIMEOUT_MS = 42_000;
 const MAX_OUTPUT_TOKENS = 2_200;
 const MAX_STORY_CHARS_FOR_GENERATION = 2_200;
@@ -336,8 +336,8 @@ async function analyzeStory(client: OpenAI | null, story: string) {
   const response = await parsePoetryResponse(client, {
     model: getRuntimeStringBinding("OPENAI_ANALYSIS_MODEL") || FAST_MODEL,
     store: false,
-    reasoning: { effort: "minimal" },
-    max_output_tokens: 1_200,
+    reasoning: { effort: "low" },
+    max_output_tokens: 2_400,
     input: [
       {
         role: "system",
