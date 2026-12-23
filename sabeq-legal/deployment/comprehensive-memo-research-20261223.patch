@@ -263,6 +263,32 @@ index 3c3cc88..838464a 100644
    for(let position=0;position<Math.max(0,...resultSets.map(set=>set.length));position++)for(const set of resultSets){
      const evidence=set[position];if(!evidence)continue;
      const key=`${evidence.documentId}:${evidence.reference||evidence.text.slice(0,80)}`;
+diff --git a/lib/memo-preparation.ts b/lib/memo-preparation.ts
+index bbff9af..c25b2f7 100644
+--- a/lib/memo-preparation.ts
++++ b/lib/memo-preparation.ts
+@@ -76,7 +76,20 @@ export function reconcileMemoSelections(raw: Record<string, unknown>) {
+   const priorAppeal=position.level==="appeal"&&position.intendedAppeal===true&&!position.conflict&&!position.needsActor&&hasPriorCaseJudgment(context);
+   // The form occasionally carries a document/degree label instead of a subject.
+   // Correct it only for a grounded current appeal, never for conflicting facts.
+-  const proceduralOnlyType=priorAppeal&&/^(?:صحيفة\s+)?(?:ال)?استئناف$/u.test(selectedType);
++  const normalizedType=selectedType.normalize("NFKC").replace(/[أإآ]/gu,"ا");
++  const currentRelief=text(raw.requests).normalize("NFKC").replace(/[أإآ]/gu,"ا");
++  // An appeal of a judgment deciding a travel-ban grievance is a civil
++  // procedural appeal, not a new enforcement application. The original
++  // execution and debt stay in the facts; do not relabel another subject.
++  const explicitCivilAppeal=input.documentKind==="appeal"&&text(raw.court)==="محكمة الاستئناف"&&/^(?:ال)?مست[أا]نف(?:ة)?$/u.test(text(raw.partyRole));
++  const travelBanAppealType=(position.level==="appeal"||explicitCivilAppeal)&&!position.conflict&&!position.needsActor&&
++    (position.intendedAppeal===true||explicitCivilAppeal)&&hasPriorCaseJudgment(context)&&
++    /^(?:تظلم(?:\s+تنفيذ)?(?:\s+من)?\s+(?:امر\s+)?منع\s+السفر|تنفيذ)$/u.test(normalizedType)&&
++    /(?:الغاء|الطعن\s+على)\s+(?:الحكم\s+المستانف|الحكم)/u.test(currentRelief)&&
++    /الغاء\s+(?:امر\s+)?منع\s+السفر/u.test(currentRelief)&&
++    /تظلم/u.test(active)&&/منع\s+السفر/u.test(active)&&
++    inferred.caseType==="مدني"&&!typeConflict&&!courtConflict;
++  const proceduralOnlyType=travelBanAppealType||priorAppeal&&/^(?:صحيفة\s+)?(?:ال)?استئناف$/u.test(selectedType);
+   const simpleType=proceduralOnlyType||[...intakeCaseTypes,"أخرى","جنح","جنايات","عمالي"].some(type=>type===selectedType);
+   const normalizedEvidence=active.normalize("NFKC").replace(/[أإآ]/gu,"ا").replace(/[\u064b-\u065f\u0670ـ]/gu,"");
+   const selfLoan=/(?:اقرضت|سلفت|(?:اقترض|استلف)\s+مني)/u.test(normalizedEvidence);
 diff --git a/lib/memo-substance-quality.ts b/lib/memo-substance-quality.ts
 index 5a4d86c..8c12355 100644
 --- a/lib/memo-substance-quality.ts
@@ -387,10 +413,10 @@ index 0000000..d3d15f2
 +Reuse existing case reasoning, route, separate legal search and formal substance validators. Add bounded interleaving of legal search phrases (not case data sent to outside services), expand topic triggers, reserve independent study of legislation and reviewed judgments, raise memo-only candidate cap and include judicial linked statutes. Strengthen planner and audit coverage instructions, and use all planned issues in existing depth gate. External source catalog additions are candidates retained separately for review; preserve the bound-file-only module. Synthetic regression first; then targeted tests and deployment status separately.
 diff --git a/specs/305-comprehensive-memo-research/protected-research.json b/specs/305-comprehensive-memo-research/protected-research.json
 new file mode 100644
-index 0000000..3149c9c
+index 0000000..775507b
 --- /dev/null
 +++ b/specs/305-comprehensive-memo-research/protected-research.json
-@@ -0,0 +1,405 @@
+@@ -0,0 +1,434 @@
 +{
 +  "revision": "305-comprehensive-memo-research",
 +  "baseCommit": "1cce0667991e27b9b53e9436cdb8da40e894e6b3",
@@ -793,15 +819,44 @@ index 0000000..3149c9c
 +          ]
 +        }
 +      ]
++    },
++    "lib/memo-preparation.ts": {
++      "baseSha256": "b94080807a82a5e93d112dbddbb59ebdedd1f5a09b336f10ed3934f62592bb40",
++      "reviewedSha256": "aca477567a5a993569b4f30c563b223c71e79520bccadd7589b97d6b9a494171",
++      "hunks": [
++        {
++          "start": 79,
++          "newCount": 14,
++          "after": [
++            "  const normalizedType=selectedType.normalize(\"NFKC\").replace(/[أإآ]/gu,\"ا\");",
++            "  const currentRelief=text(raw.requests).normalize(\"NFKC\").replace(/[أإآ]/gu,\"ا\");",
++            "  // An appeal of a judgment deciding a travel-ban grievance is a civil",
++            "  // procedural appeal, not a new enforcement application. The original",
++            "  // execution and debt stay in the facts; do not relabel another subject.",
++            "  const explicitCivilAppeal=input.documentKind===\"appeal\"&&text(raw.court)===\"محكمة الاستئناف\"&&/^(?:ال)?مست[أا]نف(?:ة)?$/u.test(text(raw.partyRole));",
++            "  const travelBanAppealType=(position.level===\"appeal\"||explicitCivilAppeal)&&!position.conflict&&!position.needsActor&&",
++            "    (position.intendedAppeal===true||explicitCivilAppeal)&&hasPriorCaseJudgment(context)&&",
++            "    /^(?:تظلم(?:\\s+تنفيذ)?(?:\\s+من)?\\s+(?:امر\\s+)?منع\\s+السفر|تنفيذ)$/u.test(normalizedType)&&",
++            "    /(?:الغاء|الطعن\\s+على)\\s+(?:الحكم\\s+المستانف|الحكم)/u.test(currentRelief)&&",
++            "    /الغاء\\s+(?:امر\\s+)?منع\\s+السفر/u.test(currentRelief)&&",
++            "    /تظلم/u.test(active)&&/منع\\s+السفر/u.test(active)&&",
++            "    inferred.caseType===\"مدني\"&&!typeConflict&&!courtConflict;",
++            "  const proceduralOnlyType=travelBanAppealType||priorAppeal&&/^(?:صحيفة\\s+)?(?:ال)?استئناف$/u.test(selectedType);"
++          ],
++          "before": [
++            "  const proceduralOnlyType=priorAppeal&&/^(?:صحيفة\\s+)?(?:ال)?استئناف$/u.test(selectedType);"
++          ]
++        }
++      ]
 +    }
 +  }
 +}
 diff --git a/specs/305-comprehensive-memo-research/spec.md b/specs/305-comprehensive-memo-research/spec.md
 new file mode 100644
-index 0000000..8af4198
+index 0000000..7555c92
 --- /dev/null
 +++ b/specs/305-comprehensive-memo-research/spec.md
-@@ -0,0 +1,10 @@
+@@ -0,0 +1,12 @@
 +# Comprehensive case-grounded legal memoranda
 +## Scope
 +Improve new public and office memo generation (the same native route) for every legal family and degree; do not copy an existing client's facts, modify old memoranda, change payment, or change the approved export template. No artificial defense quota or unsupported article/judgment. Candidate research includes procedural and substantive questions, evidence and burden, each claim's conditions, opposing arguments, exceptions and remedies; strongest decisive defenses first. Aim for 6–12 distinct issues when the material admits them; simple cases may need fewer. Preserve the bound corpus and reviewed judgments only for automatic citation. Additional external public catalogues are review candidates, not citable or automatically fetched with client facts.
@@ -812,6 +867,8 @@ index 0000000..8af4198
 +- Existing source/role/case isolation, no invented case number, user's relief, missing-source review and payment protections remain.
 +- Depth gate checks every planned defense up to 12, not only eight. No approval solely due to length; individual applications, rebuttals and source gates remain mandatory.
 +- Document the distinction between official/reviewed source availability and external discovery; no claim of legal completeness or live deployment without evidence.
++
++- When the original debt is an older enforcement matter but the explicit current proceeding is a grounded appeal of a travel-ban grievance, normalize the descriptive execution label to the civil procedural appeal route without changing facts, relief or docket; preserve conflicts and first-instance applications.
 diff --git a/specs/305-comprehensive-memo-research/tasks.md b/specs/305-comprehensive-memo-research/tasks.md
 new file mode 100644
 index 0000000..322a533
@@ -828,10 +885,10 @@ index 0000000..322a533
 +- [ ] T7 Reconcile the pre-existing protected-core manifest discrepancies through explicit review; complete full build and live provider verification before deployment.
 diff --git a/specs/305-comprehensive-memo-research/verification.md b/specs/305-comprehensive-memo-research/verification.md
 new file mode 100644
-index 0000000..c5ee9b5
+index 0000000..3ced1a9
 --- /dev/null
 +++ b/specs/305-comprehensive-memo-research/verification.md
-@@ -0,0 +1,10 @@
+@@ -0,0 +1,13 @@
 +# Verification — 2026-12-23
 +Native checkout base: 1cce0667991e27b9b53e9436cdb8da40e894e6b3. This is the source checked in the running site's project, not the older GitHub mirror.
 +- Initial four targeted regression cases failed before implementation.
@@ -842,6 +899,9 @@ index 0000000..c5ee9b5
 +- Full npm build stopped at historic protected-core verification. Three of the old protection tests also failed on a clean detached worktree of the exact native base, without changes from this revision. Prior native fixes have changed the route and reasoning bytes since their reviewed manifests. Three old tests still fail after the scoped restoration; the additional restoration test passes. Do not skip the protected checks or publish unverified code.
 +- Tests exercise synthetic fixtures; no real model/provider benchmark or production deployment for this revision.
 +- Registry entries remain non-citable discovery candidates. Runtime uses the approved bound corpus and reviewed judgment records; broader collection, current-law verification and licensed access must be separately completed.
++
++### Follow-up: travel-ban appeal intake
++A synthetic descriptive travel-ban enforcement label reproduced the actual classification rejection (422). The correction is limited to explicit appellant/court/appeal intent, existing prior judgment, cancellation relief for both judgment and travel ban, a civil inferred subject, and no factual conflict. The 42 routing, appeal/intake and preparation tests passed, including the regression and the first-instance/conflict negative fixture. No live case data or identifiers are included in these changes.
 diff --git a/tests/agent-pipeline.test.mjs b/tests/agent-pipeline.test.mjs
 index 6a5c58a..b9defd0 100644
 --- a/tests/agent-pipeline.test.mjs
@@ -949,3 +1009,27 @@ index b652123..644e221 100644
   const api=load('../app/api/legal/memo/route.ts',{
    'cloudflare:workers':{env:runtime},
    '@/lib/text-runtime':{resolveTextEnvironment:async()=>runtime},
+diff --git a/tests/travel-ban-appeal-routing.test.mjs b/tests/travel-ban-appeal-routing.test.mjs
+new file mode 100644
+index 0000000..2055f43
+--- /dev/null
++++ b/tests/travel-ban-appeal-routing.test.mjs
+@@ -0,0 +1,18 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {load} from './template-harness.mjs';
++const security=load('../lib/request-security.ts',{'@/db':{getD1(){throw Error('No live database allowed');}}});
++const {validateMemoInput}=load('../lib/memo-input.ts',{'@/lib/request-security':security});
++const {prepareMemoDraft}=load('../lib/memo-preparation.ts');
++// Synthetic facts; no production case names, numbers or documents.
++const raw={draftMode:'available_evidence',clientName:'طرف اختباري ألف',otherParty:'طرف اختباري باء',court:'محكمة الاستئناف',partyRole:'مستأنف',documentKind:'appeal',caseType:'تظلم تنفيذ من أمر منع السفر',caseStage:'استئناف حكم في تظلم من أمر منع السفر',caseNumber:'',judgmentNumber:'111/2024',judgmentDate:'1/1/2025',judgmentOperative:'عدم جواز نظر الدعوى لسبق الفصل فيها',facts:'صدر الحكم في التظلم بطلب إلغاء أمر منع السفر بعدم جواز نظر الدعوى لسبق الفصل فيها. السند الأصلي حكم إيجارات كلي، والمدين يدعي سداداً جزئياً وإعساراً وحاجة إلى العلاج بالخارج.',requests:'قبول الاستئناف شكلاً وفي الموضوع إلغاء الحكم المستأنف والقضاء مجدداً بإلغاء أمر منع السفر.'};
++test('a grounded civil procedural appeal of a travel-ban grievance is not blocked by the execution subject label',()=>{
++ const x=validateMemoInput(raw);
++ assert.equal(x.legalRoute.degree,'appeal');assert.equal(x.legalRoute.kind,'appeal');assert.equal(x.legalRoute.status,'ready');assert.equal(x.caseType,'مدني');assert.equal(x.facts,raw.facts);assert.equal(x.requests,raw.requests);assert.equal(x.extraFields.judgmentNumber,raw.judgmentNumber);assert.equal(x.caseNumber,'');
++});
++test('first-instance applications and competing current claims are not silently converted to a civil appeal',()=>{
++ const first={...raw,court:'المحكمة الكلية',documentKind:'claim',partyRole:'مدع',requests:'أطلب إلغاء أمر منع السفر',caseStage:'تظلم أول درجة'};
++ assert.notEqual(prepareMemoDraft(first).legalRoute.degree,'appeal');
++ const conflicting={...raw,facts:raw.facts+'\nنوع القضية: جنحة\nأطالب أيضاً بالحضانة ونفقة الأطفال'};
++ assert.throws(()=>validateMemoInput(conflicting),e=>e.status===422);
++});
