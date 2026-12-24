@@ -33,10 +33,10 @@ function fixture(options={}){
   vm.runInContext(documents,context);
   vm.runInContext(source.replace('void boot();',`manager={role:'administrator'};token='synthetic-session';section='memos';globalThis.actions={openMemo,handleMemoRowAction,memoActionControls,memoRowControls,sharePreparedMemo,editMemo,handleClick,setRole:role=>manager={role},logout:()=>{token='';manager=null;},getCurrent:()=>currentMemo};`),context);
   const button=(id,action)=>({dataset:{memoRowId:id,memoRowAction:action}});
-  const form=(id,text)=>({dataset:{form:'memo-revision',memoId:id,memoHash:id+'-hash',memoRevision:'2'},values:{text},matches:()=>true,querySelector:()=>({disabled:false})});
+  const form=(id,text,options={})=>({dataset:{form:'memo-revision',memoId:id,memoHash:id+'-hash',memoRevision:'2',...options.dataset},values:{text,...options.values},matches:()=>true,querySelector:()=>({disabled:false})});
   return {api:context.actions,context,memos,node,calls,downloads,blobs,shared,copied,
     action:(id,action)=>context.actions.handleMemoRowAction(button(id,action)),
-    submit:(id,text)=>events.get('submit')({target:form(id,text),preventDefault(){}})};
+    submit:(id,text,options)=>events.get('submit')({target:form(id,text,options),preventDefault(){}})};
 }
 
 test('every row has an ID-bound accessible actions button and supervisor controls',()=>{
@@ -45,6 +45,32 @@ test('every row has an ID-bound accessible actions button and supervisor control
   f.api.setRole('memo_supervisor');const html=f.api.memoActionControls(f.memos['case-A']);
   for(const name of ['edit','text','word','print','share','history','file'])assert.match(html,new RegExp('data-memo-row-action="'+name+'"'));
   assert.doesNotMatch(html,/case-B/);
+});
+test('administrator links only reviewed judgments to the opened memo using the memo and judgment IDs',async()=>{
+  const memoId='memo-synthetic-a',reviewed={id:2,appealNumber:200,appealYear:2020,chamber:'إداري',decisionDate:'2021-01-01',status:'reviewed',quote:'مقتطف اختبار مراجع',sourceUrl:'https://example.invalid/synthetic.pdf'};
+  let linked=false;
+  const f=fixture({respond(url,init){
+    const path=new URL(url).pathname;
+    if(path.endsWith('/memo-judgments')&&init.method==='POST'){
+      assert.deepEqual(JSON.parse(init.body),{memoId,judgmentId:2});linked=true;
+      return Response.json({memoId,judgmentId:2,linked:true});
+    }
+    if(path.endsWith('/memo-judgments'))return Response.json({memoId,links:linked?[{...reviewed,judgmentId:2}]:[]});
+    if(path.endsWith('/judgments'))return Response.json({judgments:[reviewed,{...reviewed,id:3,status:'pending',quote:'اختبار حكم معلق'}]});
+  }});
+  f.memos[memoId]=sample(memoId);
+  await f.action(memoId,'judgments');
+  const details=f.node('detail-content');
+  assert.match(details.innerHTML,/data-memo-link-judgment="2"/);
+  assert.doesNotMatch(details.innerHTML,/اختبار حكم معلق/);
+  await f.api.handleClick({target:{closest:()=>({dataset:{memoLinkJudgment:'2',memoLinkId:'memo-synthetic-b'}})}});
+  assert.equal(linked,false);
+  await f.api.handleClick({target:{closest:()=>({dataset:{memoLinkJudgment:'2',memoLinkId:memoId}})}});
+  assert.equal(linked,true);
+  assert.doesNotMatch(details.innerHTML,/data-memo-link-judgment="2"/);
+  assert.match(details.innerHTML,/200\/2020/);
+  f.api.setRole('memo_supervisor');
+  assert.doesNotMatch(f.api.memoActionControls(f.memos[memoId]),/ربط حكم تمييز/);
 });
 test('exports use selected A despite B being open, preserve quotes, and never include private inputs',async()=>{
   const f=fixture();await f.api.openMemo('case-B');
@@ -102,6 +128,45 @@ test('revision conflict or disconnection preserves the unsaved editor',async()=>
     assert.match(f.node('notice').textContent,/اختبار/);
   }
 });
+const officeCandidate=id=>({...sample(id),has_output:0,output_text:'',error_code:'source_review',edit:{...sample(id).edit,canSaveOfficeDraft:true,editable:false,officeDraftHash:id+'-office-hash'},generationCheckpoint:{verified:false,content:{facts:'استرداد اصطناعي'}}});
+const officeForm=(id,confirmed=true)=>({dataset:{memoOfficeDraft:'true',memoHash:id+'-office-hash'},values:confirmed?{confirmOfficeDraft:'yes'}:{}});
+test('eligible office draft saves the manually confirmed text into the exact same request with distinct provenance',async()=>{
+  const id='case-A',text='نص اصطناعي مستقل للمراجعة القانونية فقط. '.repeat(8);
+  const f=fixture({respond(url,init){
+    if(!new URL(url).pathname.endsWith('/memo-revision')||init.method!=='POST')return;
+    assert.deepEqual(JSON.parse(init.body),{id,text,expectedHash:id+'-office-hash',expectedRevision:2,officeDraft:true});
+    Object.assign(f.memos[id],{output_text:text,has_output:1,error_code:'manual_revision',input_json:JSON.stringify({managementOfficeDraft:{sourceVerification:'not_performed'}})});
+    return Response.json({requestId:id,status:'needs_review',humanReviewRequired:true,revision:3});
+  }});
+  f.memos[id]=officeCandidate(id);
+  await f.api.openMemo(id);
+  assert.match(f.node('detail-content').innerHTML,/حفظ مسودة للمراجعة/);
+  await f.action(id,'office-draft');
+  assert.match(f.node('detail-content').innerHTML,/name="confirmOfficeDraft"/);
+  assert.doesNotMatch(f.node('detail-content').innerHTML,/استرداد اصطناعي/);
+  await f.submit(id,text,officeForm(id,false));
+  assert.equal(f.calls.filter(c=>c.init.method==='POST').length,0);
+  await f.submit(id,text,officeForm(id));
+  assert.match(f.node('detail-content').innerHTML,/مسودة مكتب — بانتظار المراجعة/);
+  assert.match(f.node('detail-content').innerHTML,/سجل الاسترداد السابق/);
+  assert.doesNotMatch(f.node('detail-content').innerHTML,/سبب عدم حفظ المسودة|رمز المرحلة أو السبب/);
+});
+test('office draft rejects unauthorized, stale and unconfirmed receipts without changing the editor',async()=>{
+  const id='case-A',text='نص اصطناعي غير محفوظ '.repeat(8);
+  const f=fixture({respond(url,init){if(init.method==='POST')return Response.json({requestId:'case-B',status:'needs_review',humanReviewRequired:true});}});
+  f.memos[id]=officeCandidate(id);
+  f.api.setRole('memo_supervisor');
+  assert.doesNotMatch(f.api.memoActionControls(f.memos[id]),/حفظ مسودة للمراجعة/);
+  await assert.rejects(f.action(id,'office-draft'),/غير متاح/);
+  f.api.setRole('administrator');
+  await f.action(id,'office-draft');
+  const editor=f.node('detail-content').innerHTML;
+  await f.submit(id,text,officeForm('case-B'));
+  assert.equal(f.calls.filter(c=>c.init.method==='POST').length,0);
+  await f.submit(id,text,officeForm(id));
+  assert.match(f.node('notice').textContent,/تعذر تأكيد حفظ المسودة/);
+  assert.equal(f.node('detail-content').innerHTML,editor);
+});
 test('share is prepared separately, contains selected text only and supports cancellation/copy',async()=>{
   const f=fixture({shareError:{name:'AbortError'}});await f.api.openMemo('case-B');await f.action('case-A','share');
   assert.equal(f.shared.length,0);assert.match(f.node('detail-content').innerHTML,/case-A/);assert.doesNotMatch(f.node('detail-content').innerHTML,/case-B|مدخلات خاصة/);
@@ -113,9 +178,12 @@ test('share is prepared separately, contains selected text only and supports can
 });
 test('generated documents are mirrored and both entrypoints load exports before the admin',()=>{
   assert.equal(documents,readFileSync(new URL('../../sabeq-legal/research-source/public/management/memo-documents.js',import.meta.url),'utf8'));
-  for(const path of ['../index.html','../../sabeq-legal/research-source/public/management/index.html']){
-    const html=readFileSync(new URL(path,import.meta.url),'utf8');assert.ok(html.indexOf('./memo-documents.js')<html.indexOf('./admin.js'));assert.match(html,/admin\.js\?v=20261217-memo-trash1/);
-  }
+  const versions=['../index.html','../../sabeq-legal/research-source/public/management/index.html'].map(path=>{
+    const html=readFileSync(new URL(path,import.meta.url),'utf8'),exportsIndex=html.indexOf('./memo-documents.js'),adminIndex=html.indexOf('./admin.js');
+    assert.ok(exportsIndex>=0&&exportsIndex<adminIndex);
+    return /admin\.js\?v=([\w-]+)"/.exec(html)?.[1];
+  });
+  assert.ok(versions[0]);assert.equal(versions[0],versions[1]);
 });
 
 test('saved memos expose Word and print/PDF directly in row and expanded record detail',async()=>{
