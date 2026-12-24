@@ -11,12 +11,49 @@
  const accessLabel=s=>/unavailable|no_digital_text/.test(s||'')?'النص الكامل لم يتاح':/indexed|excerpt|search/.test(s||'')?'مقتطف أو محتوى مفهرس':'مرجع رسمي فُتح؛ اكتمال سلسلة التعديلات غير مثبت';
  const sectionStatus=s=>/effective_date_unresolved/.test(s)?'تشريع لاحق؛ موعد النفاذ يحتاج استكمالًا':/post_edition_amendment_confirmed|later_amendment_found/.test(s)?'تعديل لاحق لنسخة أبريل':/proposal/.test(s)?'مشروع تعديل؛ صدوره النهائي غير مثبت':/regulatory/.test(s)?'تغيير متعلق باللائحة':/constitutional|suspension/.test(s)?'أثر دستوري يحتاج مراجعة':/lead/.test(s)?'قرينة بحث تحتاج نصًا رسميًا':'سلسلة التعديلات والنفاذ غير مكتملة';
  let root,api,fileApi,notify,controller,stamp=0,data,search,sectionId='',query='',page='',pageOffset=0,articles,article,articleNumber='',articleOffset=0,view,objectUrl='',working=false;
- function leave(){stamp++;controller?.abort();if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl='';root=null;data=null;search=null;articles=null;article=null;view=null;working=false;}
+ let registry=null,registryError='',registryOffset=0;
+ function leave(){stamp++;controller?.abort();if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl='';root=null;data=null;search=null;articles=null;article=null;view=null;registry=null;registryError='';registryOffset=0;working=false;}
+ function renderRegistry(){
+  if(registryError)return `<p role="alert" class="banner error">${esc(registryError)}</p><button type="button" data-leg-act="judgments-retry">إعادة قراءة سجل الأحكام</button>`;
+  if(!registry)return '<p role="status">جارٍ قراءة سجل أحكام التمييز…</p>';
+  const form=`<details id="leg-judgment-create"><summary>إضافة حكم تمييز</summary>
+   <form data-leg-form="judgment-create" class="toolbar">
+    <label class="field"><span>رقم الطعن</span><input name="appealNumber" inputmode="numeric" maxlength="9" required></label>
+    <label class="field"><span>سنة الطعن</span><input name="appealYear" inputmode="numeric" maxlength="4" required></label>
+    <label class="field"><span>الدائرة</span><input name="chamber" minlength="2" maxlength="80" placeholder="مثل مدني/2 أو إداري" required></label>
+    <label class="field"><span>تاريخ الجلسة</span><input name="decisionDate" type="date" required></label>
+    <label class="field"><span>عنوان المرجع الرسمي</span><input name="sourceBook" minlength="3" maxlength="200" required></label>
+    <label class="field"><span>رابط المرجع الرسمي</span><input name="sourceUrl" type="url" maxlength="2000" dir="ltr" required></label>
+    <label class="field"><span>رقم صفحة PDF</span><input name="pdfPage" type="number" min="1" max="20000" required></label>
+    <label class="field"><span>موضوعان على الأقل، بينهما فاصلة</span><input name="issueTags" maxlength="620" required></label>
+    <label class="field"><span>المقتطف الحرفي المطابق للصفحة الرسمية</span><textarea name="quote" rows="5" minlength="40" maxlength="4000" required></textarea></label>
+    <button class="primary" type="submit">حفظ للمراجعة</button><p role="status" data-leg-status></p>
+   </form></details>`;
+  const rows=registry.judgments.map(row=>{
+   const href=url(row.sourceUrl);
+   return `<details class="leg-result"><summary>طعن <bdi>${esc(row.appealNumber)}/${esc(row.appealYear)}</bdi> · ${esc(row.chamber)} · <bdi>${esc(row.decisionDate)}</bdi> — ${row.status==='reviewed'?'تمت مراجعة المرجع':'بانتظار المراجعة'}</summary>
+    <p>${href?`<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(row.sourceBook)} – صفحة ${esc(row.pdfPage)}</a>`:esc(row.sourceBook)}</p>
+    <pre class="leg-quote">${esc(row.quote)}</pre>
+    ${row.status==='pending'?`<form data-leg-form="judgment-review"><input type="hidden" name="id" value="${esc(row.id)}"><label><input name="confirmed" type="checkbox" required> طابقت رقم الطعن والدائرة والجلسة والمقتطف مع الصفحة الرسمية.</label><button type="submit">تأكيد مراجعة المرجع</button><p role="status" data-leg-status></p></form>`:`<p class="service-status">مرجع قابل للاختيار؛ انطباقه على القضية يحتاج مراجعة مستقلة.</p>`}
+   </details>`;
+  }).join('');
+  return form+(rows||'<p>لا توجد أحكام مسجلة في هذا السجل.</p>')+(registryOffset||registry.hasMore?`<div class="pager"><button type="button" data-leg-act="judgments-previous" ${registryOffset?'':'disabled'}>السابق</button><button type="button" data-leg-act="judgments-next" ${registry.hasMore?'':'disabled'}>التالي</button></div>`:'');
+ }
+ function paintRegistry(){const target=root?.querySelector('#leg-judgments');if(target)target.innerHTML=renderRegistry();}
+ async function loadRegistry(saved,offset=registryOffset){
+  try{
+   const result=await api('judgments?'+new URLSearchParams({offset:String(offset)}),undefined,undefined,controller.signal);
+   if(!root||saved!==stamp)return;
+   registry=result;registryError='';registryOffset=offset;
+  }catch(e){if(!root||saved!==stamp||e.name==='AbortError')return;registryError=e.message||'تعذرت قراءة سجل الأحكام.';}
+  paintRegistry();
+ }
  function render(){
   if(!root||!data)return;
   const s=data.source,summary=data.review.summary,selected=data.sections.find(s=>s.id===sectionId),images=data.images;
   const stats=[['صفحات الأصل',s.pageCount],['أقسام مفهرسة',s.sectionCount],['صور روجعت',summary.reviewed_image_pages],['حقول تحتاج أصلًا أوضح',summary.unresolved_image_fields]];
   root.innerHTML=`<div class="section-intro"><div><h2>التشريعات ومراجعة المصادر</h2><p>تصفّح إصدار أبريل وأدلته، وحدد مواضع المراجعة قبل الاستناد.</p></div></div><div class="stats">${stats.map(([t,v])=>`<div class="stat"><span class="stat-label">${esc(t)}</span><b>${n(v)}</b></div>`).join('')}</div>`+
+   panel('سجل أحكام التمييز',`<div id="leg-judgments">${renderRegistry()}</div>`)+
    panel('المصدران واستخدامهما',`<div class="table-scroll" tabindex="0" role="region" aria-label="مقارنة مصادر التشريعات"><table><thead><tr><th>المصدر</th><th>تاريخ النسخة</th><th>الصفحات</th><th>الاستخدام الحالي</th></tr></thead><tbody><tr><td>الأرشيف المراجع</td><td><bdi class="leg-nowrap">${esc(s.editionClaim)}</bdi></td><td>${n(s.pageCount)}</td><td>تصفح وبحث؛ حقول الصور المطابقة متاحة لبحث المساعد</td></tr><tr><td>مصدر التوليد الحالي</td><td><bdi class="leg-nowrap">${esc(data.comparison.active.editionClaim)}</bdi></td><td>${n(data.comparison.active.pages)}</td><td>المساعد ومولد المذكرات؛ اكتمال السريان يحتاج مراجعة</td></tr></tbody></table></div><p class="service-status">تاريخ النسخة لا يثبت سريان كل نص. المقارنة هنا لهوية الفهرسة، ولا تعني تطابق مواد الإصدارين. ${n(s.articleUnits)} وحدة مواد في الأرشيف، وحدودها ومحارفها تحتاج المراجعة.</p><div class="actions"><button data-leg-act="source">تنزيل ملف التشريعات الأصلي</button>${data.reports.map(r=>`<button class="primary" data-leg-report="${esc(r.id)}">تنزيل تقرير المراجعة</button>`).join('')}</div>`)+
    `<div class="banner">حقول الصور المطابقة تدخل بحث المساعد للشرح من الملف مع الصفحة والإصدار. لا تعتمد تلقائيًا في المذكرات، وتبقى الحقول غير المحسومة وOCR خارج النص الموثوق.</div>`+
    panel('البحث في الأرشيف',`<form data-leg-form="search" class="toolbar"><label class="field"><span>الكلمة أو الاسم أو الرمز</span><input name="q" value="${esc(query)}" maxlength="200" placeholder="مثل ALLOBARBITAL أو P4-1"></label><label class="field"><span>صفحة PDF اختيارية</span><input name="page" value="${esc(page)}" inputmode="numeric" type="number" min="1" max="1549"></label><button type="submit" class="primary">بحث</button>${sectionId?'<button type="button" data-leg-act="all">البحث في كل الأقسام</button>':''}</form>${selected?`<p>القسم المحدد: <strong>${esc(selected.title)}</strong></p>`:''}<div id="leg-search">${renderSearch()}</div>`)+
@@ -51,6 +88,8 @@
  async function showImage(page){const m=data.images.find(i=>i.pdf_page===page);if(!m)return;const {b,type}=await bytes('legislation-asset?'+new URLSearchParams({kind:'image',page:String(page)}),m.sourceImageSha256);if(!root)return;if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=URL.createObjectURL(new Blob([b],{type}));const image=document.createElement('img');image.src=objectUrl;image.alt='صورة المصدر الأصلية للصفحة '+page;image.className='leg-source-image';root.querySelector('#leg-image')?.replaceChildren(image);}
  async function action(event){const b=event.target.closest('button');if(!b)return;event.stopPropagation();if(b.type==='submit'&&b.form)return;if(working)return;const saved=stamp;working=true;b.disabled=true;try{
   if(b.dataset.legAct==='retry'){await loadDashboard();return;}
+  if(b.dataset.legAct==='judgments-retry'){await loadRegistry(saved);return;}
+  if(b.dataset.legAct==='judgments-next'||b.dataset.legAct==='judgments-previous'){const direction=b.dataset.legAct.endsWith('next')?1:-1;await loadRegistry(saved,Math.max(0,registryOffset+direction*25));return;}
   if(b.dataset.legReport){const r=data.reports.find(r=>r.id===b.dataset.legReport);if(r)await download('legislation-report?'+new URLSearchParams({id:r.id}),r.filename,r.sha256);return;}
   if(b.dataset.legAct==='source'){await download('legislation-asset?kind=source','Sabeq_Legislation_20260401.pdf',data.source.sourceSha256);return;}
   if(b.dataset.legImage){await showImage(Number(b.dataset.legImage));return;}
@@ -64,12 +103,28 @@
   if(b.dataset.legArticlePage){articleOffset=Math.max(0,articleOffset+(b.dataset.legArticlePage==='next'?30:-30));await loadArticles();}
   if(root&&stamp===saved){render();if(b.dataset.legPage)root.querySelector('#leg-image')?.closest('section')?.scrollIntoView({behavior:'smooth',block:'start'});}
  }catch(e){if(root&&stamp===saved&&e.name!=='AbortError')notify(e.message||'تعذر إكمال القراءة.');}finally{if(stamp===saved)working=false;b.disabled=false;}}
- async function submit(event){if(!event.target.matches('[data-leg-form]'))return;event.preventDefault();event.stopPropagation();if(working)return;const saved=stamp,values=new FormData(event.target);working=true;try{
+ async function submit(event){if(!event.target.matches('[data-leg-form]'))return;event.preventDefault();event.stopPropagation();if(working)return;const saved=stamp,form=event.target,values=new FormData(form),kind=form.dataset.legForm;working=true;try{
+  if(kind==='judgment-create'||kind==='judgment-review'){
+   const button=form.querySelector('button[type="submit"]'),status=form.querySelector('[data-leg-status]');
+   const create=kind==='judgment-create';
+   if(!create&&!values.has('confirmed')){status.textContent='أكّد مطابقة المرجع أولًا.';return;}
+   button.disabled=true;status.textContent='جارٍ الحفظ في الخادم…';
+   try{
+    const payload=create?{...Object.fromEntries(values),action:'create'}:{action:'review',id:Number(values.get('id')),confirmed:true};
+    const receipt=await api('judgments',payload,'POST',controller.signal);
+    if(!receipt.judgment?.id)throw Error('تعذر تأكيد حفظ الحكم. راجع السجل قبل إعادة المحاولة.');
+    if(!root||stamp!==saved)return;
+    await loadRegistry(saved,create?0:registryOffset);
+    if(root&&stamp===saved)notify(create?'حُفظ الحكم بانتظار المراجعة.':'حُفظت مراجعة المرجع.');
+   }catch(e){if(root&&stamp===saved&&e.name!=='AbortError')status.textContent=e.message||'لم تُحفظ البيانات.';}
+   finally{button.disabled=false;}
+   return;
+  }
   if(event.target.dataset.legForm==='search'){query=String(values.get('q')||'').trim();page=String(values.get('page')||'').trim();pageOffset=0;view=null;await loadSearch();}
   if(event.target.dataset.legForm==='articles'){articleNumber=String(values.get('number')||'').trim();articleOffset=0;await loadArticles();}
   if(root&&stamp===saved)render();
  }catch(e){if(root&&stamp===saved&&e.name!=='AbortError')notify(e.message||'تعذر البحث.');}finally{if(stamp===saved)working=false;}}
- async function loadDashboard(){const saved=stamp;try{const result=await api('legislation-workbench',undefined,undefined,controller.signal);if(root&&saved===stamp){data=result;render();}}catch(e){if(root&&saved===stamp)root.innerHTML=`<div class="banner error" role="alert">${esc(e.message||'تعذر قراءة الأرشيف. لم تعرض بيانات بديلة.')}</div><button data-leg-act="retry">إعادة المحاولة</button>`;}}
- async function mount(node,callApi,getFile,toast){leave();root=node;api=callApi;fileApi=getFile;notify=toast;controller=new AbortController();sectionId='';query='';page='';pageOffset=0;articleNumber='';articleOffset=0;root.addEventListener('click',action,{signal:controller.signal});root.addEventListener('submit',submit,{signal:controller.signal});root.innerHTML='<div class="skeleton" role="status">جارٍ قراءة الأرشيف ومراجعاته…</div>';await loadDashboard();}
+ async function loadDashboard(){const saved=stamp;try{const result=await api('legislation-workbench',undefined,undefined,controller.signal);if(root&&saved===stamp){data=result;render();}}catch(e){if(root&&saved===stamp)root.innerHTML=panel('سجل أحكام التمييز',`<div id="leg-judgments">${renderRegistry()}</div>`)+`<div class="banner error" role="alert">${esc(e.message||'تعذر قراءة الأرشيف. لم تعرض بيانات بديلة.')}</div><button data-leg-act="retry">إعادة المحاولة</button>`;}}
+ async function mount(node,callApi,getFile,toast){leave();root=node;api=callApi;fileApi=getFile;notify=toast;controller=new AbortController();sectionId='';query='';page='';pageOffset=0;articleNumber='';articleOffset=0;root.addEventListener('click',action,{signal:controller.signal});root.addEventListener('submit',submit,{signal:controller.signal});root.innerHTML='<div class="skeleton" role="status">جارٍ قراءة الأرشيف ومراجعاته…</div>';await Promise.all([loadDashboard(),loadRegistry(stamp)]);}
  globalThis.SabeqLegislation={mount,leave};
 })();
