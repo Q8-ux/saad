@@ -67,12 +67,13 @@
   const input = (name,label,value='',options='') => `<label class="field"><span>${esc(label)}</span><input name="${esc(name)}" value="${esc(value)}" ${options}></label>`;
   let token='',manager=null,section='overview',snapshot=null,wa=null,mail=null,gmail=null,gmailInboxRows=[],verificationMail=null,notificationMail=null,mailboxData=null,paymentsData=null,rows=[],offset=0,query='',memoStatus='',memoView='all',recoveryReport=null,memoArchiveAvailable=false,memoArchiveError='',pendingMemoId='',hasMore=false,busy=false,autoRefreshBusy=false,refreshRevision=0,toastTimer;
   let memoRenderedParams=null;
+  let officeReportPreview=null,officeReportSending=false;
   try { token=sessionStorage.getItem(SESSION)||''; } catch { /* storage is checked when signing in */ }
   async function api(path,body,method,signal) {
     const requestToken=token;
     const listParams=path.startsWith('memos?')?new URLSearchParams(path.slice(6)):null,trashList=listParams?.get('view')==='trash'&&!listParams.has('id');
     const endpoint=trashList?'memo-trash?'+new URLSearchParams({offset:listParams.get('offset')||'0'}):path;
-    const timeout=path==='memo-repair'&&body?.action==='advance'?100_000:path.startsWith('memo-repair')?15_000:path==='memo-generation'?300_000:35_000;
+    const timeout=path==='memo-repair'&&body?.action==='advance'?100_000:path.startsWith('memo-repair')?15_000:path==='memo-generation'?300_000:path==='office-report'?60_000:35_000;
     const response=await fetch(API+endpoint,{method:method || (body?'POST':'GET'),headers:{...(requestToken?{Authorization:'Bearer '+requestToken}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout)});
     const data=await response.json().catch(()=>({error:'لم تصل استجابة قابلة للقراءة.'}));
     if(response.status===401 && token===requestToken && !['exchange','password-login','password-recovery-request','password-recovery-confirm'].includes(path)) {token='';manager=null;sessionStorage.removeItem(SESSION);loginScreen('انتهت الجلسة. سجّل الدخول للمتابعة.');}
@@ -507,7 +508,42 @@
     return panel('إشعارات البريد',`<form class="panel-body" data-form="notification-email"><p>إشعارات الحسابات وطلبات المذكرات مرتبطة بسجلات الموقع المحفوظة. تستخدم إعداد إرسال الرموز أدناه، بينما إرسال أصل المسودة عبر Gmail مستقل.</p><p class="service-status">${v.deliveryConfigured?'إعداد مزود الإرسال محفوظ. يلزم توثيق نطاق المرسل والتحقق من وصول رسالة اختبار.':'احفظ عنوان المرسل ومفتاحه في إعداد إرسال الرموز أولاً.'}</p>${check('enabled','تفعيل إشعارات البريد',v.enabled)}${input('recipients','بريد المكتب لاستقبال الإشعارات — حتى خمسة عناوين',(v.recipients||[]).join(', '),'dir="ltr" maxlength="1000" placeholder="office@example.com"')}${check('userCreated','إنشاء مستخدم جديد',events.userCreated)}${check('memoCreated','استلام طلب مذكرة',events.memoCreated)}${check('memoUpdated','تغير حالة طلب المذكرة',events.memoUpdated)}${check('notifyUsers','إشعار المستخدم صاحب البريد المتحقق بتأكيد حسابه وطلباته',v.notifyUsers)}<p class="service-status">لا يرسل النظام نصوص القضايا أو المستندات ضمن هذه التنبيهات، ولا يعيد إرسال أحداث قديمة عند التفعيل. إنشاء المستخدم من اللوحة لا يؤكد ملكية بريده؛ التحقق يتم من الموقع.</p><button class="primary" type="submit">حفظ ربط الإشعارات</button></form><div class="panel-body"><h4>آخر رسائل الإشعارات</h4><p class="service-status">قبول المزود لا يثبت الوصول إلى صندوق الوارد. إعادة المحاولة تحافظ على الرسالة ومفتاح منع التكرار.</p>${deliveries?`<div class="table-scroll" tabindex="0" role="region" aria-label="سجل إشعارات البريد"><table><thead><tr><th>الحدث</th><th>المستلم</th><th>الحالة</th><th>الإجراء</th></tr></thead><tbody>${deliveries}</tbody></table></div>`:'<p>لا توجد رسائل إشعارات مسجلة بعد.</p>'}</div>`);
   }
   function renderMail(){content().innerHTML=heading()+notificationEmailPanel()+gmailPanel()+verificationEmailPanel()+panel('صناديق بريد النطاق',`<div class="panel-body"><p>إنشاء عناوين مستقلة مثل <bdi>info@sabeq.legal</bdi> يتم لدى مزود استضافة البريد، مع صندوق ودخول خاصين لكل حساب.</p><p class="service-status">لم تُنشأ صناديق جديدة من هذه اللوحة. الإعدادات أدناه خاصة باستقبال نسخة من البريد وعرضها هنا بعد تجهيز المزود.</p></div>`)+`<div class="grid"><div>`+panel('إعداد صندوق المكتب',`<form class="panel-body" data-form="mail"><div class="key-state">${icon('shield')}${mail.hasApiKey?'مفتاح مزود البريد محفوظ بصورة مشفرة':'صندوق البريد غير متصل بعد'}</div>${input('address','عنوان البريد المراد متابعته',mail.address,'required type="email" dir="ltr" maxlength="180"')}${input('apiKey',mail.hasApiKey?'مفتاح Resend جديد — اختياري':'مفتاح Resend API','','type="password" dir="ltr" autocomplete="new-password" maxlength="500"')}${input('signingSecret','مفتاح توقيع Webhook موجود — اختياري','','type="password" dir="ltr" autocomplete="new-password" maxlength="500"')}<button class="primary" type="submit">حفظ إعدادات البريد</button></form>`)+`</div><div>`+panel('فحص واستقبال البريد',`<div class="panel-body"><p>يعرض الوارد رسائل عنوان المكتب المحدد فقط، بعد إعداد استقبال البريد لدى المزود أو تحويل رسائل المكتب إليه.</p><div class="source-row"><div><strong>التحقق من المزود</strong><small>${mail.testedAt?date(mail.testedAt):'لم يجر اختبار اتصال بعد'}</small></div>${badge(mail.testedAt?'تم الاختبار':'غير مهيأ',mail.testedAt?'':'warning')}</div><p>${mail.webhookConfigured?badge('توقيع استقبال محفوظ'):badge('استقبال البريد غير مهيأ','warning')}</p><div class="actions"><button data-mail="test">اختبار المفتاح دون إرسال بريد</button><button data-mail="webhook">ربط استقبال البريد</button></div><label class="field"><span>رابط الاستقبال</span><input readonly dir="ltr" value="${esc(mail.webhookUrl)}"></label><p class="service-status">هذا الموصل خاص بـ Resend. بريد Google أو Microsoft الموجود حالياً يحتاج تحويلاً إلى عنوان استقبال معتمد، أو موصلاً مناسباً لمزوده. لا تغيّر سجلات بريد النطاق الحالي دون خطة نقل.</p></div>`)+`</div></div>`;}
-  function renderUpdates(data){content().innerHTML=heading()+connectionNotice(snapshot.official.available)+panel('الإصدار ومصادر التشغيل',`<div class="panel-body">${currentSiteConnection(snapshot)}<div class="source-row"><div><strong>مركز الإدارة</strong><small><bdi>independent-admin-8-programmer</bdi></small></div>${badge('منشور')}</div><div class="source-row"><div><strong>أرشيف الخدمة السابقة</strong><small><bdi>${esc(snapshot.official.revision||'لم يرجع إصداراً متحققاً')}</bdi></small></div>${badge(snapshot.official.available?'متصل':'غير متاح',snapshot.official.available?'':'warning')}</div><p class="service-status">سجل المصدر يوضح تغييرات GitHub. ظهور التزام جديد وحده لا يثبت نشره على كل الخدمات.</p></div>`)+panel('آخر تغييرات مصدر سابق',data.available?(data.commits.length?data.commits.map(row=>`<article class="update"><a href="${esc(row.url)}" target="_blank" rel="noopener noreferrer">${esc(row.title)}</a><small>${esc(row.area)} · ${date(row.date)} · <span class="commit-id">${esc(row.sha.slice(0,7))}</span></small></article>`).join(''):empty('لا توجد تغييرات متاحة.')):`<div class="banner">تعذر جلب سجل GitHub الآن. أعد المحاولة لاحقاً.</div>`);}
+  function officeReportPanel(){
+    if(manager?.role!=='administrator')return '';
+    return panel('إرسال تقرير تحديث',`<form class="panel-body" data-form="office-report-preview"><p>الإرسال من <bdi dir="ltr">noreply@sabeq.legal</bdi> إلى العناوين الثلاثة المعتمدة. اكتب تقريرًا تشغيليًا لا يتضمن بيانات قضية أو مرفقات أو مفاتيح.</p>${input('subject','عنوان التقرير','','required minlength="3" maxlength="160"')}<label class="field"><span>نص التقرير</span><textarea name="body" rows="8" required minlength="20" maxlength="12000"></textarea></label><button type="submit" class="primary">معاينة التقرير</button></form>`);
+  }
+  function previewOfficeReport(values){
+    if(manager?.role!=='administrator'||section!=='updates'||officeReportSending)throw Error('إرسال التقارير متاح للمدير من تحديثات النظام.');
+    const rawSubject=String(values.subject||''),rawBody=String(values.body||'');
+    if(/[\x00-\x1f\x7f]/u.test(rawSubject)||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u.test(rawBody))throw Error('أزل أحرف التحكم غير الصالحة قبل المعاينة.');
+    const subject=rawSubject.normalize('NFC').replace(/\s+/g,' ').trim(),body=rawBody.normalize('NFC').replace(/\r\n?/g,'\n').trim();
+    if(subject.length<3||body.length<20||subject.length>160||body.length>12000)throw Error('أكمل عنوان التقرير ونصه ضمن الحدود الظاهرة.');
+    if(/#memos\?|\brecord=[a-f\d-]{16,}/iu.test(body))throw Error('التقارير العامة لا تقبل روابط سجلات القضايا.');
+    const preview={session:token,subject,body};
+    openDetail(`<h2 class="detail-title">معاينة تقرير التحديث</h2><p>من <bdi dir="ltr">noreply@sabeq.legal</bdi> إلى العناوين الثلاثة المعتمدة.</p><h3>${esc(subject)}</h3><div class="mail-preview">${esc(body)}</div><form data-form="office-report-send"><label class="checkbox"><input type="checkbox" name="confirm" required> أؤكد إرسال هذه النسخة إلى القائمة المعتمدة</label><button type="submit" class="primary">إرسال التقرير الآن</button><p class="service-status" role="status" data-office-report-result></p></form>`);
+    officeReportPreview=preview;
+  }
+  async function sendOfficeReportFromConsole(form){
+    const draft=officeReportPreview;
+    if(officeReportSending||manager?.role!=='administrator'||section!=='updates'||!dialog.open||!draft||draft.session!==token||!form.elements.confirm.checked)throw Error('راجع المعاينة وأكّد طلب الإرسال.');
+    const resultNode=form.querySelector('[data-office-report-result]');
+    form.elements.confirm.checked=false;
+    officeReportSending=true;
+    resultNode.textContent='جارٍ إرسال التقرير…';
+    try {
+      const receipt=await api('office-report',{subject:draft.subject,body:draft.body,confirmed:true});
+      if(draft.session!==token||officeReportPreview!==draft||!form.isConnected)return;
+      const {accepted,recipientCount,failed,uncertain,inProgress}=receipt;
+      const counts=[accepted,failed,uncertain,inProgress];
+      if(recipientCount!==3||!counts.every(value=>Number.isInteger(value)&&value>=0&&value<=recipientCount)||counts.reduce((sum,value)=>sum+value,0)!==recipientCount)throw Error('لم تصل نتيجة إرسال قابلة للتحقق.');
+      const text=`قبِل المزوّد ${n(accepted)} من ${n(recipientCount)}. تعذر: ${n(failed)}، غير مؤكد: ${n(uncertain)}، جارٍ: ${n(inProgress)}. قبول المزوّد لا يثبت الوصول إلى صندوق الوارد.`;
+      if(accepted===recipientCount){officeReportPreview=null;form.replaceChildren(resultNode);}
+      resultNode.textContent=text;
+    }catch(error){
+      if(draft.session===token&&officeReportPreview===draft&&form.isConnected)resultNode.textContent=`${error.message} لا تُرسل نسخة أخرى قبل التحقق من النتيجة؛ تكرار النص نفسه يحافظ على إيصالاته.`;
+    }finally{officeReportSending=false;}
+  }
+  function renderUpdates(data){content().innerHTML=heading()+officeReportPanel()+connectionNotice(snapshot.official.available)+panel('الإصدار ومصادر التشغيل',`<div class="panel-body">${currentSiteConnection(snapshot)}<div class="source-row"><div><strong>مركز الإدارة</strong><small><bdi>independent-admin-8-programmer</bdi></small></div>${badge('منشور')}</div><div class="source-row"><div><strong>أرشيف الخدمة السابقة</strong><small><bdi>${esc(snapshot.official.revision||'لم يرجع إصداراً متحققاً')}</bdi></small></div>${badge(snapshot.official.available?'متصل':'غير متاح',snapshot.official.available?'':'warning')}</div><p class="service-status">سجل المصدر يوضح تغييرات GitHub. ظهور التزام جديد وحده لا يثبت نشره على كل الخدمات.</p></div>`)+panel('آخر تغييرات مصدر سابق',data.available?(data.commits.length?data.commits.map(row=>`<article class="update"><a href="${esc(row.url)}" target="_blank" rel="noopener noreferrer">${esc(row.title)}</a><small>${esc(row.area)} · ${date(row.date)} · <span class="commit-id">${esc(row.sha.slice(0,7))}</span></small></article>`).join(''):empty('لا توجد تغييرات متاحة.')):`<div class="banner">تعذر جلب سجل GitHub الآن. أعد المحاولة لاحقاً.</div>`);}
   function openDetail(html, memo = false) {
     preparedMemoShare=null;
     dialog.classList.toggle('memo-detail', memo);
@@ -866,6 +902,8 @@
       if(kind==='sadad-reconcile'){paymentsData=await api('payments',{...values,action:'reconcile'});dialog.close();renderPayments();toast('تمت مطابقة الفاتورة والتحقق من بياناتها.');}
       if(kind==='sadad'){paymentsData=await api('payments',{...values,action:'save',publicCheckoutEnabled:form.elements.publicCheckoutEnabled.checked,required:form.elements.required.checked,accountConfirmed:form.elements.accountConfirmed.checked,callbacksConfirmed:form.elements.callbacksConfirmed.checked});renderPayments();toast('حُفظت إعدادات سداد في الخادم.');}
       if(kind==='memo-generation'){await submitMemoGeneration(form,event.submitter?.value||'generate');return;}
+      if(kind==='office-report-preview'){previewOfficeReport(values);return;}
+      if(kind==='office-report-send'){await sendOfficeReportFromConsole(form);return;}
       if(kind==='memo-judgment-search'){await openMemoJudgments(currentMemo,values);return;}
       if(kind==='memo-revision'){
         const id=form.dataset.memoId,expectedHash=form.dataset.memoHash,expectedRevision=Number(form.dataset.memoRevision);
@@ -904,7 +942,7 @@
   });
   document.addEventListener('change',async event=>{const node=event.target;if(node.dataset?.memoSelect!==undefined||node.dataset?.memoSelectPage!==undefined){changeMemoSelection(node);return;}if(node.name==='publicCheckoutEnabled'){const required=node.form.elements.required;required.disabled=!node.checked;if(!node.checked)required.checked=false;return;}if(!node.dataset.commandStatus)return;node.disabled=true;try{await api('commands',{id:node.dataset.commandStatus,status:node.value});toast('تم تحديث حالة الأمر.');}catch(error){toast(error.message);await load();}finally{node.disabled=false;}});
   dialog.addEventListener('cancel',()=>{memoTrashEpoch++;memoTrashConfirmation=null;});
-  dialog.addEventListener('close',()=>{memoTrashEpoch++;memoTrashConfirmation=null;memoOpenRevision++;preparedMemoShare=null;detail.replaceChildren();currentMemo=null;});
+  dialog.addEventListener('close',()=>{memoTrashEpoch++;memoTrashConfirmation=null;memoOpenRevision++;preparedMemoShare=null;officeReportPreview=null;detail.replaceChildren();currentMemo=null;});
   async function boot(){
     try{
       const url=new URL(location.href),code=url.searchParams.get('code'),state=url.searchParams.get('state'),loginError=url.searchParams.get('login_error');
