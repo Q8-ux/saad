@@ -1,7 +1,7 @@
 {
   "release": "2026-12-24-public-office-review-flow",
-  "clientSource": "899c361cfa309248decac36295ad9d33b77da833",
-  "backendSource": "899c361cfa309248decac36295ad9d33b77da833",
+  "clientSource": "8742fa3d9805bb33b9752cb6d057152c1d06b59a",
+  "backendSource": "8742fa3d9805bb33b9752cb6d057152c1d06b59a",
   "assistant": "indirect-intake-completeness-1",
   "voice": "gulf-male-voice-4",
   "tools": "legal-tools-1",
