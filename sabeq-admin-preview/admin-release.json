@@ -1,13 +1,13 @@
 {
   "revision": "office-completion-20261213",
-  "backendSource": "c35e52dc9dc36c79ad9ad4a7dadee60b0456845d",
+  "backendSource": "6f2d7c4aa543b4704d6c4367007fb9b10a469773",
   "sourceRepository": "https://github.com/Q8-ux/saad",
   "paymentVisibility": "admin-only-by-default",
   "paymentsLink": "#payments",
   "programmerLink": "#programmer",
   "programmerScope": "advice-and-explicit-follow-up",
   "fccGateway": "requires-independent-configured-service",
-  "backendVersion": 279,
+  "backendVersion": 328,
   "projectProviderConfigured": true,
   "liveInferenceVerified": false,
   "localChecksPassed": 49,
@@ -154,5 +154,6 @@
     "combinedClientAndViewerTestsPassed": 65,
     "providerBillingIsOfficeTask": true,
     "realEmailSentInTests": false
-  }
+  },
+  "officeReport": "confirmed-plain-text-to-three-existing-approved-recipients-no-late-duplicate"
 }
