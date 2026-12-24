@@ -1375,7 +1375,7 @@ export default function PoetryStudio() {
             <div className="action-row">
               <div className="privacy-note">
                 <LockKeyhole size={14} />
-                المحتوى خاص، ويُرفض السب والقذف والإساءة
+                المحتوى خاص. المزاح والضحك والسبّ لا تمنع التوليد؛ يُرفض القذف والاتهام غير الموثّق.
               </div>
               <button
                 type="button"

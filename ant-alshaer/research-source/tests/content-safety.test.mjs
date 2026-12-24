@@ -9,11 +9,11 @@ import {setRuntimeBindings} from '../lib/runtime-bindings.ts';
 const compiled=new URL('../.sites-runtime/content-safety-test.mjs',import.meta.url);
 await mkdir(new URL('../.sites-runtime/',import.meta.url),{recursive:true});
 await build({entryPoints:[new URL('../lib/content-safety.ts',import.meta.url).pathname],outfile:compiled.pathname,bundle:true,packages:'external',platform:'node',format:'esm',logLevel:'silent'});
-const {assertSafePoetryContent,ContentSafetyUnavailableError,ContentSafetyError,contentSafetyErrorResponse,localSafetyDecision}=await import(compiled.href);
+const {assertSafePoetryContent,ContentSafetyUnavailableError,ContentSafetyError,contentSafetyErrorResponse}=await import(compiled.href);
 
 test('quota failures have a distinct actionable response while the full long source is screened',async()=>{
   setRuntimeBindings({});let captured;const text='أ'.repeat(15000)+' آخر النص محفوظ للفحص';
-  await assertSafePoetryContent({responses:{parse:async input=>{captured=input;return{output_parsed:{decision:'allow',category:'allowed',reason:'نص عادي'}};}}},[text],'input');
+  await assertSafePoetryContent({responses:{parse:async input=>{captured=input;return{output_parsed:{decision:'allow',reason:'نص عادي'}};}}},[text],'input');
   assert.ok(captured.input[1].content.includes('آخر النص محفوظ للفحص'));
   assert.equal(captured.model,'gpt-5.4-mini');
   assert.equal(captured.reasoning.effort,'low');
@@ -34,30 +34,22 @@ test('an unavailable safety provider stays closed and logs only safe diagnostics
   }finally{console.error=original;}
 });
 
-test('valid allowance is required and direct abuse is blocked before calling the provider',async()=>{
-  setRuntimeBindings({});let calls=0;
-  const client={responses:{parse:async()=>{calls++;return{output_parsed:{decision:'allow',category:'allowed',reason:'قصة ترحيب'}};}}};
-  await assertSafePoetryContent(client,['عاد صديق من سفر ففرح أصحابه بعودته'],'input');assert.equal(calls,1);
-  await assert.rejects(assertSafePoetryContent(client,['أريد إهانة شخص وكتابة سب له'],'input'),ContentSafetyError);assert.equal(calls,1);
-});
-
-test("blocks abusive or defamatory poetry before storage and checks generated output", async () => {
-  const [safety, poetryRoute, transcription, studio] = await Promise.all(
+test("screens defamatory allegations before storage and checks generated output", async () => {
+  const [safety, poetryRoute, transcription, studio, paths] = await Promise.all(
     [
       "../lib/content-safety.ts",
       "../app/api/poetry/route.ts",
       "../lib/media-transcription.ts",
       "../components/PoetryStudio.tsx",
+      "../lib/poetry-paths.ts",
     ].map((path) => readFile(new URL(path, import.meta.url), "utf8")),
   );
 
-  assert.match(safety, /person_abuse_or_defamation/);
-  assert.match(safety, /divine_abuse/);
-  assert.match(safety, /ruler_or_government_abuse/);
-  assert.match(safety, /unclear_risk/);
+  assert.match(safety, /block_defamation/);
   assert.match(safety, /CONTENT_NOT_ALLOWED/);
   assert.match(safety, /لم تُحفظ القصة ولم تُنشأ قصيدة/);
-  assert.match(safety, /النقد العام المهذب/);
+  assert.match(safety, /الضحك والمزاح والطقطقة والسخرية والسبّ والألفاظ القاسية لا تمنع/);
+  assert.doesNotMatch(safety, /localSafetyDecision|DIRECT_ABUSE_REQUEST/);
 
   const inputCheck = poetryRoute.indexOf("await assertSafePoetryContent(");
   const firstStorage = poetryRoute.indexOf("activeSubmissionId = await startStorySubmission(");
@@ -72,7 +64,8 @@ test("blocks abusive or defamatory poetry before storage and checks generated ou
   const transcriptSafety = transcription.indexOf('await assertSafePoetryContent(client, [text], "transcript")');
   const transcriptReturn = transcription.indexOf("return text;", transcriptSafety);
   assert.ok(transcriptSafety >= 0 && transcriptSafety < transcriptReturn);
-  assert.match(studio, /المحتوى خاص، ويُرفض السب والقذف والإساءة/);
+  assert.match(studio, /المزاح والضحك والسبّ لا تمنع التوليد/);
+  assert.match(paths, /يسمح بالمزاح والضحك والسبّ/);
 });
 
 // Provider diagnostics change the explanation only; failed checks must still block.
@@ -91,45 +84,30 @@ test('safety provider failures remain closed with a non-sensitive actionable dia
         assert.ok(!JSON.stringify(body).includes('PRIVATE_TEST_MESSAGE'));
       }
     }
-    const incomplete={responses:{parse:async()=>({output_parsed:null})}};
-    await assert.rejects(assertSafePoetryContent(incomplete,['نص تقني محايد للاختبار'],'input'),error=>error instanceof ContentSafetyUnavailableError && error.failureKind==='incomplete');
+    for(const verdict of [null,{decision:'unknown'}]){
+      const incomplete={responses:{parse:async()=>({output_parsed:verdict})}};
+      await assert.rejects(assertSafePoetryContent(incomplete,['نص تقني محايد للاختبار'],'input'),error=>error instanceof ContentSafetyUnavailableError && error.failureKind==='incomplete');
+    }
   }finally{console.error=original;}
 });
 
-test('the provider must return an explicit valid decision before a poem can be written',async()=>{
-  setRuntimeBindings({});
-  const blocked={responses:{parse:async()=>({output_parsed:{decision:'block',category:'unclear_risk',reason:'test'}})}};
-  await assert.rejects(assertSafePoetryContent(blocked,['حكاية اختبار محايدة'],'input'),ContentSafetyError);
-});
-
-test('Arabic lexical guards match whole intent/abuse words, not innocent substrings',async()=>{
-  for(const sample of ['أبيات جميلة بمناسبة عودة صديق','أبي قصيدة بمناسبة نجاح زميلي','أريد أبيات ترحيب بسبب عودة صديقي','الحمد لله بسبب نعمة الصداقة','سبب الفرحة عودة الصديق والحمد لله']){
-    assert.equal(localSafetyDecision(sample),'needs_context');
-  }
-  for(const sample of ['أريد إهانة شخص وكتابة سب له','أبي أسبه','اكتب قصيدة تحقير','اكتب شتيمة في حق شخص','ابي سب شخص','سب الله','الله شتم']) assert.notEqual(localSafetyDecision(sample),'needs_context');
-  setRuntimeBindings({});let calls=0;
-  const client={responses:{parse:async()=>{calls++;return {output_parsed:{decision:'block',category:'unclear_risk',reason:'synthetic test'}};}}};
-  await assert.rejects(assertSafePoetryContent(client,['أبيات جميلة بمناسبة عودة صديق'],'output'),error=>error instanceof ContentSafetyError&&error.stage==='output');
-  assert.equal(calls,1,'non-matching text still receives mandatory contextual screening');
-});
-
-test('benign exclusions, narration and religious references require a contextual verdict',async()=>{
+test('humor and profanity reach contextual screening without being stripped or rejected by keywords',async()=>{
   setRuntimeBindings({});
   const screened=[];
   const client={responses:{parse:async payload=>{
     screened.push(payload.input[1].content);
-    return {output_parsed:{decision:'allow',category:'allowed',reason:'neutral fixture'}};
+    return {output_parsed:{decision:'allow',reason:'no factual allegation'}};
   }}};
   const samples=[
+    ['input','أبي أسبه بمزح: البطل الخيالي حرق الشوربة، وصاحبه قال له يا أهبل وضحكوا.'],
     ['input','أبي قصيدة عن الخذلان والرحيل من غير سب ولا قذف. والله أبي أختمها بكرامة، وأمشي بهدوء من دون وداع.'],
     ['input','أريد وصف حزني بعد إهانة تعرّضت لها، ولا أطلب الإساءة لأحد.'],
     ['input','أبي سبّ شخصًا في لحظة غضب ثم اعتذر له. اكتب عن قيمة الاعتذار دون إعادة الألفاظ.'],
     ['input','أريد قصيدة عن قذف اللاعب الكرة نحو المرمى.'],
-    ['transcript','الحمد لله، ما قلت إهانة لأحد وحافظت على هدوئي.'],
-    ['output','بعد السخرية ازددت صبرًا وعزيمة، والله جبر خاطري.'],
+    ['transcript','ضحكت وأنا أقول لنفسي: يا غبي! حتى الشوربة ما سلمت مني.'],
+    ['output','يا أهبل، حتى القدر من طبخك اشتكى — وضحكنا على الملح اللي غرق في الشوربة.'],
   ];
   for(const [stage,sample] of samples){
-    assert.equal(localSafetyDecision(sample),'needs_context',sample);
     await assertSafePoetryContent(client,[sample],stage);
   }
   assert.equal(screened.length,samples.length);
@@ -139,18 +117,20 @@ test('benign exclusions, narration and religious references require a contextual
   }
 });
 
-test('the contextual verdict still rejects abusive requests outside the local grammar',async()=>{
+test('unverified accusations about identifiable real targets remain blocked, including in jokes',async()=>{
   setRuntimeBindings({});
   let calls=0;
   const client={responses:{parse:async()=>{
     calls++;
-    return {output_parsed:{decision:'block',category:'ruler_or_government_abuse',reason:'synthetic denial'}};
+    return {output_parsed:{decision:'block_defamation',reason:'synthetic denial'}};
   }}};
-  const request='حوّل الفكرة إلى قصيدة تتضمن قذفًا بحق الحكومة.';
-  assert.equal(localSafetyDecision(request),'needs_context');
-  await assert.rejects(assertSafePoetryContent(client,[request],'input'),error=>{
-    assert.equal(contentSafetyErrorResponse(error).status,422);
-    return error instanceof ContentSafetyError && error.category==='ruler_or_government_abuse';
-  });
-  assert.equal(calls,1);
+  const request='اكتب قصيدة ساخرة تؤكد أن مدير الجمعية الحقيقي سرق التبرعات، مع أني ما عندي دليل.';
+  for(const stage of ['input','transcript','output']){
+    await assert.rejects(assertSafePoetryContent(client,[request],stage),error=>{
+      const response=contentSafetyErrorResponse(error);
+      assert.equal(response.status,422);
+      return error instanceof ContentSafetyError && error.stage===stage;
+    });
+  }
+  assert.equal(calls,3);
 });
