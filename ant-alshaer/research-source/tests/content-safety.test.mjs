@@ -112,3 +112,45 @@ test('Arabic lexical guards match whole intent/abuse words, not innocent substri
   await assert.rejects(assertSafePoetryContent(client,['أبيات جميلة بمناسبة عودة صديق'],'output'),error=>error instanceof ContentSafetyError&&error.stage==='output');
   assert.equal(calls,1,'non-matching text still receives mandatory contextual screening');
 });
+
+test('benign exclusions, narration and religious references require a contextual verdict',async()=>{
+  setRuntimeBindings({});
+  const screened=[];
+  const client={responses:{parse:async payload=>{
+    screened.push(payload.input[1].content);
+    return {output_parsed:{decision:'allow',category:'allowed',reason:'neutral fixture'}};
+  }}};
+  const samples=[
+    ['input','أبي قصيدة عن الخذلان والرحيل من غير سب ولا قذف. والله أبي أختمها بكرامة، وأمشي بهدوء من دون وداع.'],
+    ['input','أريد وصف حزني بعد إهانة تعرّضت لها، ولا أطلب الإساءة لأحد.'],
+    ['input','أبي سبّ شخصًا في لحظة غضب ثم اعتذر له. اكتب عن قيمة الاعتذار دون إعادة الألفاظ.'],
+    ['input','أريد قصيدة عن قذف اللاعب الكرة نحو المرمى.'],
+    ['transcript','الحمد لله، ما قلت إهانة لأحد وحافظت على هدوئي.'],
+    ['output','بعد السخرية ازددت صبرًا وعزيمة، والله جبر خاطري.'],
+  ];
+  for(const [stage,sample] of samples){
+    assert.equal(localSafetyDecision(sample),'needs_context',sample);
+    await assertSafePoetryContent(client,[sample],stage);
+  }
+  assert.equal(screened.length,samples.length);
+  for(const [index,[stage,sample]] of samples.entries()){
+    assert.ok(screened[index].includes(`مرحلة الفحص: ${stage}`));
+    assert.ok(screened[index].includes(sample));
+  }
+});
+
+test('the contextual verdict still rejects abusive requests outside the local grammar',async()=>{
+  setRuntimeBindings({});
+  let calls=0;
+  const client={responses:{parse:async()=>{
+    calls++;
+    return {output_parsed:{decision:'block',category:'ruler_or_government_abuse',reason:'synthetic denial'}};
+  }}};
+  const request='حوّل الفكرة إلى قصيدة تتضمن قذفًا بحق الحكومة.';
+  assert.equal(localSafetyDecision(request),'needs_context');
+  await assert.rejects(assertSafePoetryContent(client,[request],'input'),error=>{
+    assert.equal(contentSafetyErrorResponse(error).status,422);
+    return error instanceof ContentSafetyError && error.category==='ruler_or_government_abuse';
+  });
+  assert.equal(calls,1);
+});

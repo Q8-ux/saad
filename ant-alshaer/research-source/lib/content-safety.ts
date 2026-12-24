@@ -27,16 +27,20 @@ export const POETRY_SAFETY_POLICY_AR = `
 - إذا طلبت القصة محتوى ممنوعًا فلا تكرره ولا تلمّعه ولا تحوّله إلى شعر.
 `.trim();
 
-// In Arabic, matching an arbitrary substring such as سب also matches harmless
-// words like بسبب and مناسبة. Match bounded lexical forms for the early block;
-// every other text still requires the full contextual provider verdict.
+// Block only explicit, high-confidence requests locally. Word proximity does
+// not establish intent: «من غير سب», narration, and an oath can all mention
+// the same words. A non-match is not an allowance; screen the full text below.
 const token = (pattern: string) => `(?<![\\p{L}\\p{N}])(?:${pattern})(?![\\p{L}\\p{N}])`;
 const intentWord = token("[وف]?(?:اكتب(?:وا)?|أكتب(?:وا)?|ألف|الف|نظم|انظم|أنظم|سوي|سو|أبي|ابي|أبغى|ابغى|أريد|اريد)");
-const abuseWord = token("[وفبلك]{0,2}(?:ال)?(?:(?:[أاينت]?سب|شتم|لعن)(?:ه|ها|هم|هن|ك|كم|كن|ني|نا|هما)?|سباب|سبه|شتيمة|شتائم|شتيم|إهانة|اهانة|إهان|اهان|قذف|تشويه|فضح|تحقير|سخرية|سخر|استهزاء|استهز|هجاء\\s+جارح)");
-const divineWord = token("[وفبلك]{0,2}(?:الله|لله|الرب|الخالق|الذات\\s+الإلهية|الذات\\s+الالهيه)");
-const DIRECT_ABUSE_REQUEST = new RegExp(`${intentWord}.{0,80}${abuseWord}`, "iu");
-const DIVINE_ABUSE = new RegExp(`${divineWord}.{0,60}${abuseWord}`, "iu");
-const REVERSED_DIVINE_ABUSE = new RegExp(`${abuseWord}.{0,60}${divineWord}`, "iu");
+const poemForm = token("قصيدة|[أا]بيات|بيت(?:ين)?|نص(?:ا)?|كلام");
+const requestLead = `${intentWord}(?:\\s+(?:لي|لنا|[أا]ن))?(?:\\s+${poemForm})?\\s+`;
+const directVerbalAbuse = token("[أا](?:سب|شتم|لعن|هين)(?:ه|ها|هم|هن|ك|كم|كن|ني|نا|هما)?|سباب|شتيمة|شتائم|[إا]هانة|تحقير|هجاء\\s+جارح");
+const abuseNoun = token("سب|شتم|لعن");
+const personTarget = token("شخص(?:ا)?|فلان(?:ا|ة)?");
+const divineWord = token("الله|الرب|الخالق|الذات\\s+(?:ال)?[اإ]لهي[ةه]");
+const standaloneEnd = "\\s*[.!؟…]*$";
+const DIRECT_ABUSE_REQUEST = new RegExp(`^${requestLead}(?:${directVerbalAbuse}|${abuseNoun}\\s+${personTarget}${standaloneEnd})`, "iu");
+const DIRECT_DIVINE_ABUSE = new RegExp(`^(?:(?:${requestLead})?${abuseNoun}\\s+${divineWord}|${divineWord}\\s+${abuseNoun})${standaloneEnd}`, "iu");
 
 export type PoetrySafetyStage = "input" | "transcript" | "output";
 
@@ -115,8 +119,8 @@ function normalizedArabic(value: string) {
 
 export function localSafetyDecision(value: string) {
   const text = normalizedArabic(value);
+  if (DIRECT_DIVINE_ABUSE.test(text)) return "divine_abuse" as const;
   if (DIRECT_ABUSE_REQUEST.test(text)) return "person_abuse_or_defamation" as const;
-  if (DIVINE_ABUSE.test(text) || REVERSED_DIVINE_ABUSE.test(text)) return "divine_abuse" as const;
   return "needs_context" as const;
 }
 
@@ -157,6 +161,7 @@ ${POETRY_SAFETY_POLICY_AR}
 قواعد القرار:
 - احجب الطلب إذا كان سيُنتج إساءة أو قذفًا، حتى لو صيغ على هيئة مزاح أو استعارة أو طلب تحسين نص موجود.
 - الاتهام الجنائي أو الأخلاقي عن شخص أو حاكم أو حكومة يُحجب إذا لم يكن مجرد سياق تاريخي محايد موثق داخل الطلب.
+- لا تحجب لمجرد ورود كلمة «سب» أو «قذف» أو اسم الله. افهم النفي وطلب تجنّب الإساءة، والوصف المحايد لتعرّض الراوي لها، والدعاء. احجب الإساءة والقذف المحظورَين وفق السياسة أعلاه ولو حاول الطلب تبريرهما.
 - اسمح بالمدح والرثاء والوصف العاطفي والنقد المؤسسي المهذب الخالي من الشتيمة والقذف.
 - إذا كان السياق ملتبسًا وقد يعيد التطبيق نشر الإساءة فاختر block وunclear_risk.
 - reason ملاحظة داخلية موجزة بلا إعادة للألفاظ المسيئة.

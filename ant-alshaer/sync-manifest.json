@@ -44,8 +44,8 @@
       "base_sha256": null
     },
     "lib/content-safety.ts": {
-      "base_sha256": "e29646f03cecc63e47d8cf90aab5af4b9284399a6c391f0c060a3ff4163b07b2",
-      "sha256": "854d710c95e81a4dd963ff0a43d8e83ae28f701dbbe3971c7099fdb371d6d00a"
+      "base_sha256": "854d710c95e81a4dd963ff0a43d8e83ae28f701dbbe3971c7099fdb371d6d00a",
+      "sha256": "e3a3343247eda2f68f40f7fa460cf89708cb9f7e5f479a5f85362341cd8f3613"
     },
     "lib/free-llm.ts": {
       "sha256": "81b6f0333b7edceec83191f6eae656a81bdb2375a8cfbbd632d8e6239320eaa4",
@@ -132,8 +132,8 @@
       "base_sha256": null
     },
     "tests/content-safety.test.mjs": {
-      "base_sha256": "8740003eaa643252bacae55e35b25a2278c2321063f954f51b921244857c5e76",
-      "sha256": "cd4c13e074a263633e0415ae22913b037553e80fdf37b806558d0253fa779ff3"
+      "base_sha256": "cd4c13e074a263633e0415ae22913b037553e80fdf37b806558d0253fa779ff3",
+      "sha256": "592f60b2e8f126a71c4573f10af37ad74e436b910eba5013607e4154d49510b9"
     },
     "tests/document-input.test.mjs": {
       "sha256": "c0db272e5e848e4b9cb2a51bec8e7c4c7435e94f02a9eb7cfe3a5513e5b69118",
