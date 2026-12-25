@@ -1,0 +1,11 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {segments,units,createManifest,validateReceipt} from '../assets/voicestudio/voicestudio-engine.mjs';
+const drama={kind:'series',title:'تجربة',characters:[{id:'a',name:'سعود'},{id:'b',name:'عثمان'}],scenes:[{id:'s1',title:'الأول',blocks:[{id:'x',type:'dialogue',characterId:'a',text:'هلا والله'},{id:'z',type:'action',text:'يفتح الباب'},{id:'q',type:'sound',text:'موسيقى'}]},{id:'s2',title:'الثاني',blocks:[{id:'y',type:'dialogue',characterId:'b',text:'حياك'}]}]};
+const base={doc:drama,work:'fixture',revision:2,scope:'s1',voices:{a:'local-profile'},usage:'personal'};
+test('scope selects spoken dialogue exactly',()=>assert.deepEqual(segments(drama,'s1').map(x=>x.text),['هلا والله']));
+test('description opt-in only; sound excluded',()=>assert.deepEqual(segments(drama,'s1',true).map(x=>x.text),['هلا والله','يفتح الباب']));
+test('whole manuscript preserves order and distinct speakers',()=>assert.deepEqual(segments(drama,'*').map(x=>x.speakerId),['a','b']));
+test('book section preserves paragraphs and headings',()=>{const book={kind:'book',frontMatter:[],chapters:[{id:'c',title:'أول',blocks:[{id:'b',type:'paragraph',text:'النص'}]}]};assert.equal(units(book).length,1);assert.equal(segments(book,'c')[0].speakerId,'narrator')});
+test('unknown or absent voice blocks export',()=>assert.throws(()=>createManifest({...base,voices:{}})));
+test('manifest retains source revision and does not mutate',()=>{const copy=JSON.stringify(drama);const m=createManifest(base);assert.equal(m.revision,2);assert.equal(m.segments[0].blockId,'x');assert.equal(JSON.stringify(drama),copy)});
+test('wrong work receipt denied',()=>assert.throws(()=>validateReceipt({schema:'writing-studio-voice-receipt-v1',work:'other',revision:2,clips:[]},createManifest(base))));
+test('matching receipt accepted, duplicate denied',()=>{const m=createManifest(base),r={schema:'writing-studio-voice-receipt-v1',work:'fixture',revision:2,clips:[{order:1,blockId:'x',sectionId:'s1',files:[{}]}]};assert.equal(validateReceipt(r,m).complete,true);assert.throws(()=>validateReceipt({...r,clips:[...r.clips,...r.clips]},m))});

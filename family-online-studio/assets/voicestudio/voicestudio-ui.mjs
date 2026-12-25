@@ -1,0 +1,40 @@
+import {units,segments,createManifest,transcriptText,validateReceipt} from './voicestudio-engine.mjs';
+let dialog,abort,sessionRequest,activeWork,previewURL;
+const make=(tag,t='',cls='')=>{const e=document.createElement(tag);e.textContent=t;if(cls)e.className=cls;return e};
+const btn=(t,f)=>{const b=make('button',t);b.type='button';b.onclick=f;return b};
+const links=[['موقع VoiceStudio','https://voicestudio.sh'],['المستودع الرسمي','https://github.com/debpalash/VoiceStudio'],['تنزيل أحدث إصدار','https://github.com/debpalash/VoiceStudio/releases/latest'],['وثائق API المحلي','https://voicestudio.sh/docs/local-api'],['دليل الربط وأداة الحاسوب','https://github.com/Q8-ux/saad/tree/main/family-online-studio/docs/voicestudio']];
+function close(){abort?.abort();abort=null;sessionRequest=null;activeWork=null;if(previewURL)URL.revokeObjectURL(previewURL);previewURL=null;dialog?.remove();dialog=null}
+function save(name,data,type){const url=URL.createObjectURL(new Blob([data],{type}));const a=make('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+function workId(){return new URL(location.href).searchParams.get('work')}
+async function req(path){const r=await sessionRequest(path,{signal:abort.signal});if(r.status===401){window.dispatchEvent(new Event('studio-session-expired'));throw Error('انتهت الجلسة.')}if(!r.ok)throw Error('تعذر قراءة العمل المحفوظ.');return r.json()}
+function label(t,node){const l=make('label',t);l.append(node);return l}
+async function open(){
+ if(dialog||!window.__STUDIO_SESSION__||typeof window.__STUDIO_REQUEST__!=='function')return;
+ const work=workId();if(!work||!/^[a-z0-9_-]{1,100}$/i.test(work)){alert('اختر عملًا محفوظًا أولًا.');return}
+ activeWork=work;sessionRequest=window.__STUDIO_REQUEST__;abort=new AbortController();const mine=make('dialog','','vs-dialog');dialog=mine;mine.dir='rtl';mine.setAttribute('aria-label','VoiceStudio — الصوت المحلي');
+ const header=make('header','','vs-header');header.append(make('h2','VoiceStudio | الصوت المحلي'),btn('إغلاق',close));const body=make('div','','vs-body');mine.append(header,body);document.body.append(mine);mine.addEventListener('cancel',e=>{e.preventDefault();close()});mine.showModal();
+ const nav=make('nav','','vs-links');for(const [t,u] of links){const a=make('a',t);a.href=u;a.target='_blank';a.rel='noopener noreferrer';nav.append(a)}body.append(nav);
+ const status=make('p','جارٍ قراءة النسخة المحفوظة…','vs-status');status.setAttribute('role','status');body.append(status);
+ try{
+ const catalogue=await req('/api/projects');if(!catalogue.account?.id||!catalogue.projects?.some(p=>p.id===work&&!p.deletedAt&&!p.archivedAt))throw Error('لم تتحقق صلاحية هذا العمل.');
+ if(dialog!==mine)return;
+ const {doc,revision}=await req('/api/manuscript?work='+encodeURIComponent(work));if(dialog!==mine||activeWork!==workId()||sessionRequest!==window.__STUDIO_REQUEST__)return;
+ const all=units(doc);if(!all.length)throw Error('لا توجد مشاهد أو فصول.');
+ const controls=make('section','','vs-panel'),scope=make('select');for(const s of all){const o=make('option',s.order+' · '+s.title);o.value=s.id;scope.append(o)}const whole=make('option','العمل كاملًا');whole.value='*';scope.append(whole);
+ const narration=make('input');narration.type='checkbox';const purpose=make('select');for(const [v,t] of [['personal','تجربة شخصية'],['commercial','إنتاج تجاري']]){const o=make('option',t);o.value=v;purpose.append(o)}
+ const rights=make('input');rights.type='checkbox';const licence=make('input');licence.type='checkbox';
+ const fields=make('div','','vs-grid'),preview=make('textarea');preview.readOnly=true;preview.rows=10;const voices=Object.create(null);let latest=null;
+ const show=()=>{latest=null;const lines=segments(doc,scope.value,narration.checked),speakers=new Map(lines.map(l=>[l.speakerId,l.speaker]));fields.replaceChildren();for(const [id,name] of speakers){const input=make('input');input.value=voices[id]||'';input.placeholder='voice_id أو default';input.oninput=()=>{voices[id]=input.value;latest=null};fields.append(label(name,input))}preview.value=transcriptText(lines);status.textContent='نسخة '+revision+' · '+lines.length+' فقرة صوتية · '+speakers.size+' صوت. لا تعديل للمخطوط.'};
+ scope.onchange=()=>{if(scope.value==='*'&&!confirm('عرض نص العمل الكامل في المسار المحلي؟'))scope.value=all[0].id;show()};narration.onchange=show;purpose.onchange=()=>{licence.checked=false;latest=null};
+ const safeName='voice-'+work+'-r'+revision;
+ const getManifest=()=>createManifest({doc,work,revision,scope:scope.value,includeNarration:narration.checked,voices,usage:purpose.value});
+ const exportJob=btn('تصدير خطة الصوت JSON',()=>{try{if(!rights.checked||!licence.checked)throw Error('أكد إذن الأصوات وترخيص المحرك قبل تجهيز خطة التوليد.');latest=getManifest();save(safeName+'.json',JSON.stringify(latest,null,2),'application/json');status.textContent='الخطة جاهزة. شغّل أداة الحاسوب المحلية بعد اكتشاف الأصوات؛ لم يُرسل أي نص إلى VoiceStudio.'}catch(e){status.textContent=e.message}});
+ const exportText=btn('تنزيل نص القراءة TXT',()=>{if(confirm('حفظ الفقرات المحددة على جهازك؟'))save(safeName+'.txt',preview.value,'text/plain;charset=utf-8')});
+ const receipt=make('input');receipt.type='file';receipt.accept='.json,application/json';receipt.onchange=async()=>{try{if(!receipt.files[0])return;if(receipt.files[0].size>5e6)throw Error('التقرير كبير؛ اختر تقريرًا أصغر.');const raw=JSON.parse(await receipt.files[0].text()),manifest=latest||getManifest();const bytes=new TextEncoder().encode(JSON.stringify(manifest,null,2));const digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(b=>b.toString(16).padStart(2,'0')).join('');if(raw.manifest_sha256!==digest)throw Error('بصمة التقرير لا تطابق الخطة المصدّرة؛ أعد اختيار الأصوات والنطاق الأصليين.');const r=validateReceipt(raw,manifest);status.textContent=(r.complete?'تقرير محلي مكتمل':'تقرير جزئي')+' · '+r.count+'/'+r.total+' فقرة. لم تُرفع المقاطع إلى الخادم.';}catch(e){status.textContent=e.message}finally{receipt.value=''}};
+ const audio=make('audio');audio.controls=true;const af=make('input');af.type='file';af.accept='audio/*,.wav,.mp3';af.onchange=()=>{if(!af.files[0])return;if(previewURL)URL.revokeObjectURL(previewURL);previewURL=URL.createObjectURL(af.files[0]);audio.src=previewURL};
+ controls.append(make('h3',doc.title),label(doc.kind==='book'?'الفصل':'المشهد',scope));if(doc.kind!=='book')controls.append(label('إدراج الوصف كرواية (اختياري)',narration));controls.append(label('غرض الاستخدام',purpose),make('h3','تعيين أصوات الشخصيات'),make('p','استخرج معرّفات الأصوات من VoiceStudio → الأصوات المحفوظة أو أمر status. الاسم المستعار ليس صوتًا أصليًا من مزود آخر.'),fields,label('معاينة النص الأصلي',preview),label('لدي الإذن باستخدام الأصوات المعيّنة',rights),label('راجعت ترخيص النموذج والأصوات وملاءمتهما لغرض الاستخدام',licence),make('p','OmniVoice الافتراضي غير تجاري وفق توثيق المشروع؛ اختر نموذجًا مرخصًا للإنتاج. لا يجري تنزيل النموذج أو إرسال المخطوط تلقائيًا.'),exportJob,exportText,make('h3','استلام النتائج'),label('تحقق من تقرير التوليد المحلي',receipt),label('معاينة مقطع صوتي من جهازك',af),audio,make('h3','مهام إضافية في التطبيق المحلي'),make('p','تصميم صوت، استنساخ بإذن، دبلجة فيديو، إملاء، تفريغ وتوقيت ترجمات، قصص وكتب صوتية. راجع وثائق كل محرك قبل استخدامه.'));
+ body.append(controls);show();
+ }catch(e){if(dialog===mine)status.textContent=e.message}
+}
+function attach(){if(dialog&&(!window.__STUDIO_SESSION__||sessionRequest!==window.__STUDIO_REQUEST__||activeWork!==workId()))close();const actions=document.querySelector('.topbar .top-actions');if(!actions||!window.__STUDIO_SESSION__||actions.querySelector('[data-voicestudio-launch]'))return;const b=btn('VoiceStudio | الصوت المحلي',open);b.className='button';b.dataset.voicestudioLaunch='true';b.dataset.commandGroup='voice';actions.append(b)}
+if(typeof document!=='undefined'){new MutationObserver(attach).observe(document.getElementById('root')||document.body,{childList:true,subtree:true});for(const e of ['studio-session-expired','studio-sign-out'])window.addEventListener(e,close);window.addEventListener('popstate',attach);attach()}
