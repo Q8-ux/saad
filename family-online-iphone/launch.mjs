@@ -10,7 +10,8 @@ export function entryAssets(doc) {
  const config=scripts.find(item=>item.url.pathname.endsWith('/config.js'))?.url;
  const app=scripts.find(item=>item.type==='module'&&item.url.pathname.endsWith('/app.mjs'))?.url;
  if(!styles.length||!config||!app)throw Error('Incomplete editor entry');
- return {styles,config,app};
+ const lighting=scripts.find(item=>item.type==='module'&&item.url.pathname.endsWith('/screenplay-lighting.mjs'))?.url;
+ return {styles,config,app,lighting};
 }
 
 async function launch() {
@@ -27,6 +28,7 @@ async function launch() {
   // The shared editor derives asset URLs from location; keep them on its canonical assets.
   Object.defineProperty(window,'__STUDIO_ASSET_BASE__',{configurable:true,get:()=>'/saad/family-online-studio/assets',set:()=>{}});
   await import(assets.app.href);
+  if(assets.lighting)await import(assets.lighting.href);
   panel.hidden=true;document.body.classList.remove('iphone-install');
  } catch {
   panel.hidden=false;button.disabled=false;status.textContent='تعذر تحميل المحرر. تحقق من الإنترنت ثم اضغط «فتح المحرر الآن».';

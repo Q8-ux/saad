@@ -1,0 +1,110 @@
+.screenplay-lighting-dialog {
+  box-sizing: border-box;
+  width: min(650px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  overflow: auto;
+  border: 1px solid #cbd9dc;
+  border-radius: 18px;
+  background: #fff;
+  color: #173244;
+  font: 1rem/1.65 Cairo, Tahoma, sans-serif;
+  box-shadow: 0 24px 75px #08192347;
+}
+
+.screenplay-lighting-dialog::backdrop {
+  background: #121b229e;
+}
+
+.screenplay-lighting-dialog > header,
+.screenplay-lighting-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.screenplay-lighting-dialog > header {
+  justify-content: space-between;
+  padding: 12px 20px;
+  border-bottom: 1px solid #dbe2e3;
+}
+
+.screenplay-lighting-dialog h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.screenplay-lighting-dialog p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.screenplay-lighting-body {
+  display: grid;
+  gap: 14px;
+  padding: 16px 20px 20px;
+}
+
+.screenplay-lighting-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.screenplay-lighting-fields > :last-child {
+  grid-column: 1 / -1;
+}
+
+.screenplay-lighting-dialog label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-weight: 700;
+}
+
+.screenplay-lighting-dialog :is(input, select, textarea, button) {
+  font: inherit;
+}
+
+.screenplay-lighting-dialog :is(input, select, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 9px;
+  color: #173244;
+  background: #fff;
+  border: 1px solid #8fa3ad;
+  border-radius: 8px;
+}
+
+.screenplay-lighting-dialog textarea {
+  resize: vertical;
+}
+
+.screenplay-lighting-dialog button {
+  min-height: 44px;
+}
+
+.screenplay-lighting-dialog :focus-visible {
+  outline: 2px solid #007975;
+  outline-offset: 2px;
+}
+
+.screenplay-lighting-setup {
+  padding: 10px 12px;
+  border-inline-start: 3px solid #097773;
+  background: #eef6f5;
+}
+
+.screenplay-lighting-dialog a {
+  justify-self: start;
+  color: #066c69;
+  text-decoration: underline;
+}
+
+@media (max-width: 540px) {
+  .screenplay-lighting-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
