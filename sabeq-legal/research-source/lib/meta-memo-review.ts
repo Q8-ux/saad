@@ -27,9 +27,13 @@ export async function reviewMetaMemo(input: MetaMemoReviewInput, signal?: AbortS
   transport?: typeof fetch;
 }): Promise<{ content: PleadingContent; model: string }> {
   try {
-    const runtime = await (dependencies?.resolve || resolveTextEnvironment)(dependencies?.runtime || env as unknown as TextProviderEnvironment);
-    if (!runtime.OPENROUTER_API_KEY?.trim()) throw new MetaMemoReviewError("configuration");
-    const config = textProviderConfig({ ...runtime, OPENROUTER_MODEL: runtime.META_MODEL || runtime.OPENROUTER_MODEL || runtime.OPENROUTER_FREE_MODEL || "meta-llama/llama-3.3-70b-instruct:free" }, "openrouter");
+    const configured = dependencies?.runtime || env as unknown as TextProviderEnvironment;
+    const directKey = configured.MODEL_API_KEY?.trim() || configured.META_API_KEY?.trim();
+    const runtime = directKey ? configured : await (dependencies?.resolve || resolveTextEnvironment)(configured);
+    // Select only an explicitly configured credential; never fall back after a review error.
+    const config = directKey
+      ? textProviderConfig({ ...runtime, MODEL_API_KEY: directKey }, "meta")
+      : textProviderConfig({ ...runtime, OPENROUTER_MODEL: runtime.META_MODEL || runtime.OPENROUTER_MODEL || runtime.OPENROUTER_FREE_MODEL || "meta-llama/llama-3.3-70b-instruct:free" }, "openrouter");
     const response = await compatibleTextResponse({
       method: "POST",
       body: JSON.stringify({
