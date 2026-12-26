@@ -8,16 +8,19 @@ const present = (value: unknown) => text(value) && !/^\[.*غير (?:مذكور|�
 
 export function preparationContext(raw: Record<string, unknown>) {
   // Assistant replies and summaries are never evidence for a missing identity.
-  return [raw.facts, raw.requests, raw.allParties, raw.caseStory, raw.documentContext].map(text).filter(Boolean).join("\n\n").slice(0, 30000);
+  return [raw.facts, raw.requests, raw.allParties, raw.caseStory, raw.documentContext].map(text).filter(Boolean).join("\n\n");
 }
 export function prepareMemoDraft(raw: Record<string, unknown>, extracted: Record<string, unknown> = {}) {
   const input: Record<string, unknown> = { ...raw };
   const context = preparationContext(raw);
+  // Never lose the original narrative when extraction is unavailable or partial.
+  if (!present(input.facts)) input.facts = [raw.caseStory,raw.documentContext].map(text).filter(Boolean).join("\n\n");
+  const proof = (value:string) => value.normalize("NFKC").replace(/[٠-٩۰-۹]/g,c=>String("٠١٢٣٤٥٦٧٨٩".includes(c)?"٠١٢٣٤٥٦٧٨٩".indexOf(c):"۰۱۲۳۴۵۶۷۸۹".indexOf(c))).replace(/\s+/g," ");
   const identity = new Set(["clientName", "otherParty", "caseNumber", "judgmentNumber", "judgmentDate", "notificationDate", "hearingDate"]);
   for (const [key, value] of Object.entries(extracted)) {
     if (present(input[key]) || !text(value)) continue;
     // Reject a model-supplied identity/date that has no literal support.
-    if (identity.has(key) && !context.normalize("NFKC").includes(text(value).normalize("NFKC"))) continue;
+    if (identity.has(key) && !proof(context).includes(proof(text(value)))) continue;
     input[key] = text(value);
   }
   const position = inferProceduralPosition(`${text(input.facts)}\n${text(input.requests)}`, text(input.clientName), text(input.otherParty));
