@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "route": "masar-development-operations",
+  "projects": [
+    {
+      "id": "sabeq-legal",
+      "name": "سابق القانوني ولوحة التحكم",
+      "paths": [
+        "sabeq-legal",
+        "legal-memo-platform",
+        "sabeq-admin-preview",
+        "sabeq-legal-system"
+      ],
+      "acceptance": "Case isolation; classify court and case type from evidence; verify verbatim statutory quotations against authoritative sources; test memo intake, PDF RTL export, admin delivery and notifications with synthetic fixtures. Never approve a legal memo automatically.",
+      "status": "source-path-verified"
+    },
+    {
+      "id": "tahkim-contracts",
+      "name": "تحكيم والعقود القانونية",
+      "paths": [],
+      "acceptance": "Separate arbitration and contract workspaces; validate jurisdiction, party authority, versioned clauses, approvals and audit log. Standalone repository not verified; do not treat Sabeq as its deployment.",
+      "status": "source-unmapped"
+    },
+    {
+      "id": "writing-studio",
+      "name": "استوديو الكتابة",
+      "paths": [
+        "family-online-studio",
+        "saad-script-studio"
+      ],
+      "acceptance": "Test separate user and project data, file ingestion, scene and dialogue ordering, Arabic RTL and French screenplay formatting, voice capture, export and recovery. Preserve original manuscripts.",
+      "status": "source-path-verified"
+    },
+    {
+      "id": "ant-alshaer",
+      "name": "أنت الشاعر",
+      "paths": [
+        "ant-alshaer",
+        "ant-alshaer-android"
+      ],
+      "acceptance": "Test microphone permission, Arabic speech-to-text, text/image/document ingestion, poem meter and rhyme feedback, offline errors and sync. Never fabricate analysis results.",
+      "status": "source-path-verified"
+    },
+    {
+      "id": "alphabet-books",
+      "name": "لعبة الحروف وكتب أمازون",
+      "paths": [
+        "children-book-studio",
+        "read-and-fun-abc"
+      ],
+      "acceptance": "Test uppercase/lowercase, English pronunciation, accessible audio, QR destinations and printable tracing, age-appropriate lessons, safe parent-only checkout. Verify publishing rules before release.",
+      "status": "source-path-verified"
+    },
+    {
+      "id": "little-smart-kids",
+      "name": "Little Smart Kids",
+      "paths": [],
+      "acceptance": "Validate original educational scripts, age-appropriate vocabulary, natural English audio, captions, media rights and publish-ready exports. No child personal data or automated publication. Dedicated source repository not verified.",
+      "status": "source-unmapped"
+    },
+    {
+      "id": "youtube-studio",
+      "name": "منصة إدارة قنوات يوتيوب",
+      "paths": [
+        "youtube-studio-ai"
+      ],
+      "acceptance": "Test content pipeline, source rights, scripts, narration, export, metrics and per-video cost. Use authorized APIs; no automated publish or account changes without approval.",
+      "status": "source-path-verified"
+    },
+    {
+      "id": "stories-narration",
+      "name": "قصص وروايات",
+      "paths": [],
+      "acceptance": "Verify story sources, distinguish fiction from facts, track rights and narration consent, test subtitles/audio/export. Dedicated source repository not verified; do not assume shared video tools are the production repository.",
+      "status": "source-unmapped"
+    },
+    {
+      "id": "dr-hamad-media",
+      "name": "المنظومة الإعلامية والطبية لد. حمد",
+      "paths": [
+        "dr-hamad",
+        "dr-hamad-instagram-demo"
+      ],
+      "acceptance": "Use approved brand assets, Arabic typography and templates; check accessibility and medical claim provenance; require clinician review, do not process patient records or publish without approval.",
+      "status": "source-path-verified"
+    },
+    {
+      "id": "oman-fruits",
+      "name": "شركة عمان للخضروات والفواكه",
+      "paths": [
+        "oman-fruits-commerce",
+        "oman-fruits-pos"
+      ],
+      "acceptance": "Test order entry, customer lookup, stock, unit quantities, prices, invoice totals, role separation, audit trail and duplicate prevention. Use fake customer information; no live payments.",
+      "status": "source-path-verified"
+    }
+  ]
+}
