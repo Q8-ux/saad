@@ -1,0 +1,1035 @@
+diff --git a/app/api/legal/memo/route.ts b/app/api/legal/memo/route.ts
+index 21b6cf3..1606e2c 100644
+--- a/app/api/legal/memo/route.ts
++++ b/app/api/legal/memo/route.ts
+@@ -14,7 +14,7 @@ import { missingPlannedStatutoryCitations, missingPlannedJudgmentCitations, read
+ import { reviewMetaMemo, MetaMemoReviewError, sequentialMemoRevision } from "@/lib/meta-memo-review";
+ import { councilDefenseAuditInstructions, councilDefenseRevisionInstructions } from "@/lib/council-defense-review";
+ import {scopeEvidenceToFacts,prepareBoundDraft,pleadingAuthorityInstructions,pleadingStyleRevision} from "@/lib/bound-draft";
+-import { applyCheckedJudgmentMatches, caseReasoningInstructions, caseResearchQueries, approvedCaseFacts, buildCheckedCasePlan, CasePlanValidationError, casePlanFailureMessage, caseAuditRequestForContent, parseGroundedCaseAudit, caseQualitySummary, reviewCaseContent, memoCompletenessRevision, defenseAuditInstructions, defenseRevision } from "@/lib/case-reasoning";
++import { applyCheckedJudgmentMatches, caseReasoningInstructions, caseResearchQueries, balancedMemoResearchQueries, approvedCaseFacts, buildCheckedCasePlan, CasePlanValidationError, casePlanFailureMessage, caseAuditRequestForContent, parseGroundedCaseAudit, caseQualitySummary, reviewCaseContent, memoCompletenessRevision, defenseAuditInstructions, defenseRevision } from "@/lib/case-reasoning";
+ import { legalSourceCoverage, formatSourceCoverage } from "@/lib/legal-source-coverage";
+ import { loadApprovedTemplate } from "@/lib/approved-templates";
+ import { selectDraftingReference } from "@/lib/memorandum-reference-style";
+@@ -207,11 +207,13 @@ export async function POST(request: Request) {
+     const referenceStyle = selectDraftingReference(legalRoute, template.referenceStyle, memoInput);
+     if (referenceStyle.instructions) draftingInstructions += "\n" + referenceStyle.instructions;
+     const researchContext = `المسار المحدد: ${legalRoute.id}\nنوع القضية: ${caseType}\nالوقائع: ${facts}\nالطلبات: ${requests}\nملاحظات إضافية: ${legalIssues || "لا توجد"}\nالرواية الأصلية للمراجعة: ${caseStory || "لم ترفق رواية منفصلة"}`;
+-    let searchQueries = [...legalRouteResearchQueries(legalRoute), ...caseResearchQueries(memoInput), caseType, legalIssues, facts.slice(0, 1_400), requests.slice(0, 800)];
++    const routeQueries=legalRouteResearchQueries(legalRoute), issueQueries=caseResearchQueries(memoInput);
++    const directQueries=[caseType,legalIssues,facts.slice(0,1_400),requests.slice(0,800)];
++    let searchQueries=balancedMemoResearchQueries(issueQueries,routeQueries,directQueries);
+     advance("openai_planning");
+     try {
+       const plan = await runStep("openai_planning",researchContext,s=>deriveLegalResearchPlan(researchContext,s,"openai"));
+-      searchQueries = [...legalRouteResearchQueries(legalRoute), ...caseResearchQueries(memoInput), ...plan.searchQueries, ...plan.legalIssues, ...searchQueries];
++      searchQueries=balancedMemoResearchQueries(issueQueries,[...plan.searchQueries,...plan.legalIssues],[...routeQueries,...directQueries]);
+     } catch (error) {
+       if (repair?.steps?.halted() || openAIErrorResponse(error, "")) throw error;
+       console.error("Legal research planning failed; using direct case terms", { kind: error instanceof Error ? error.name : "unknown" });
+@@ -221,8 +223,8 @@ export async function POST(request: Request) {
+     const caseScope=facts+" "+caseType+" "+requests;
+     const retrieveBoundSources=async()=>{
+       const [generalEvidence,cassationEvidence,handoffEvidence]=await Promise.all([
+-        searchLegalEvidenceAcross(searchQueries,12),
+-        searchCassationEvidenceAcross([...caseResearchQueries(memoInput),requests.slice(0,800),...searchQueries],6),
++        searchLegalEvidenceAcross(searchQueries,20,"legislation"),
++        searchCassationEvidenceAcross(searchQueries,8,16),
+         readHandoffEvidence(raw.assistantSourceIds),
+       ]);
+       const selected=scopeEvidenceToFacts([...handoffEvidence,...cassationEvidence,...generalEvidence],caseScope);
+@@ -241,7 +243,7 @@ export async function POST(request: Request) {
+     const sourceCorruptedCount=selected.filter(item=>!item.judgment&&statutoryOCRReview(item.text).requiresReview).length;
+     let evidence = scopeEvidenceToFacts(Array.from(new Map(
+       [...linkedStatutes, ...selected].filter(item=>item.corpus?.draftingEligible!==false&&(!item.corpus||item.judgment||Boolean(draftStatutoryText(item)))).map((item) => [`${item.documentId}:${item.reference || item.text.slice(0, 80)}`, item]),
+-    ).values()).slice(0, 16),caseScope);
++    ).values()).slice(0, 28),caseScope);
+     if (!evidence.length) return await pendingSourceReview(["no_eligible_evidence",...(sourceCorruptedCount?["corrupted_statutory_ocr"]:[])]);
+     advance("openai_case_plan");
+     let casePlan;
+@@ -426,7 +428,7 @@ export async function POST(request: Request) {
+           advance("defense_review");
+           const auditRequest=caseAuditRequestForContent(checkedPlan,content,evidence);
+           const requestAudit = () => generateText({
+-            instructions: `${caseReasoningInstructions}\n${councilDefenseAuditInstructions}\n${defenseAuditInstructions}\nأنت مراجع مستقل لا الكاتب. قارن الناتج بالوقائع المعتمدة وخطة المسائل والمصادر. افحص كل مسألة مرة واحدة بفهرسها بدءاً من صفر. addressed فقط إذا عالجها المتن بواقعة وسند مناسب أو منازعة واقعية مبررة؛ مجرد ذكر الكلمة ليس معالجة. blocked فقط لنقص واقعي أو سند موثق مع بيان السبب خارج المتن. omitted عند إغفال مسألة مؤثرة. تحقق من عدم قلب صفات الأطراف أو إنشاء إقرار أو مبلغ أو واقعة أو طلب ضار أو غير مأذون. افحص البدائل وتوقيت السداد وأثره المشروط وعدم افتراض الخصم والتضامن. ضع الادعاءات بلا مصدر أو بوجه صلة غير صحيح في unsupportedAssertions. لا تستمد القانون من الذاكرة.\nصيغة الإخراج في هذه الدعوة مسطحة: اختر checkKey من checkOptions بدلاً من إعادة كتابة issueIndex وstatus وfactQuote وapplicationQuote؛ يربط الخادم المفتاح بتلك الحقول حرفياً. قيّم معنى كل خيار قبل اختياره ولا تعتمد مجرد توفره كدليل على جودة الدفع. أعد في substance فقط opposingQuoteKey وresponseQuoteKey. أعد sourceLinks مرة واحدة في المستوى الأعلى: لكل issue_N اختر من cited في sourceLinkOptions لنفس المسألة حصراً. لا تنقل سنداً من مسألة أخرى ولو ورد في المتن. اختر فقط ما يسند التطبيق أو الرد بالفعل، ولا تعتبر وجود العلامة وحده دليلاً على الصلة. إذا كانت eligible غير فارغة وcited فارغة فلا تختلق علامة؛ سجل سبب النقص. اختر مصفوفة فارغة للمسائل غير المعالجة. افحص الادعاءات غير المسندة في unsupportedAssertions دون إخفائها. اختر مفتاحي المقتطفين من quoteOptions؛ يعيد الخادم النصين الحرفيين من القاموس نفسه. none متاح للمسائل المحجوبة أو المغفلة فقط. في addressed يجب أن يكون الاعتراض والرد غير فارغين ومختلفين عن التطبيق وعن بعضهما؛ لا تغير اقتباسات المتن.`,
++            instructions: `${caseReasoningInstructions}\n${councilDefenseAuditInstructions}\n${defenseAuditInstructions}\nأنت مراجع مستقل لا الكاتب. قارن الناتج بالوقائع المعتمدة وخطة المسائل والمصادر. قبل اعتماد الخطة راجع أيضاً الوقائع والطلبات والمصادر مباشرة لا الخطة وحدها: إذا أهملت الخطة مدخلاً مادياً يغير وجه الدفاع فاعتبر factsPreserved=false وبيّن نوع الإغفال في reason للمسألة الأقرب؛ لا تعدّ موضوعاً غير منطبق أو بلا سند دفعاً واجباً. افحص كل مسألة مرة واحدة بفهرسها بدءاً من صفر. addressed فقط إذا عالجها المتن بواقعة وسند مناسب أو منازعة واقعية مبررة؛ مجرد ذكر الكلمة ليس معالجة. blocked فقط لنقص واقعي أو سند موثق مع بيان السبب خارج المتن. omitted عند إغفال مسألة مؤثرة. تحقق من عدم قلب صفات الأطراف أو إنشاء إقرار أو مبلغ أو واقعة أو طلب ضار أو غير مأذون. افحص البدائل وتوقيت السداد وأثره المشروط وعدم افتراض الخصم والتضامن. ضع الادعاءات بلا مصدر أو بوجه صلة غير صحيح في unsupportedAssertions. لا تستمد القانون من الذاكرة.\nصيغة الإخراج في هذه الدعوة مسطحة: اختر checkKey من checkOptions بدلاً من إعادة كتابة issueIndex وstatus وfactQuote وapplicationQuote؛ يربط الخادم المفتاح بتلك الحقول حرفياً. قيّم معنى كل خيار قبل اختياره ولا تعتمد مجرد توفره كدليل على جودة الدفع. أعد في substance فقط opposingQuoteKey وresponseQuoteKey. أعد sourceLinks مرة واحدة في المستوى الأعلى: لكل issue_N اختر من cited في sourceLinkOptions لنفس المسألة حصراً. لا تنقل سنداً من مسألة أخرى ولو ورد في المتن. اختر فقط ما يسند التطبيق أو الرد بالفعل، ولا تعتبر وجود العلامة وحده دليلاً على الصلة. إذا كانت eligible غير فارغة وcited فارغة فلا تختلق علامة؛ سجل سبب النقص. اختر مصفوفة فارغة للمسائل غير المعالجة. افحص الادعاءات غير المسندة في unsupportedAssertions دون إخفائها. اختر مفتاحي المقتطفين من quoteOptions؛ يعيد الخادم النصين الحرفيين من القاموس نفسه. none متاح للمسائل المحجوبة أو المغفلة فقط. في addressed يجب أن يكون الاعتراض والرد غير فارغين ومختلفين عن التطبيق وعن بعضهما؛ لا تغير اقتباسات المتن.`,
+             input: JSON.stringify({approvedFacts:approvedCaseFacts(memoInput),plan:checkedPlan,content,sources:formatEvidence(evidence),checkOptions:auditRequest.checkOptions,quoteOptions:auditRequest.quoteOptions,sourceLinkOptions:auditRequest.sourceLinkOptions,quoteRule:"لكل مسألة اختر checkKey من قاموس checkOptions المطابق لفهرسها وحالة المعالجة. يربط الخادم المفتاح باقتباس الواقعة والتطبيق الموجودين فعلاً، فلا تعيد كتابتهما. اختر addressed فقط إذا كان تطبيق الخيار يعالج المسألة دلالياً، واختر opposingQuoteKey وresponseQuoteKey من quoteOptions لمقطعين مختلفين عن التطبيق وعن بعضهما يثبتان الاعتراض والرد؛ لا تستخدم none عند addressed. عند الغياب اختر omitted أو blocked بسبب محدد؛ لا تختلق اقتباساً ولا تختَر تطبيق مسألة أخرى."}),schema:auditRequest.schema,maxOutputTokens:12000,
+           });
+         const auditText = await requestAudit();
+diff --git a/data/legal-sources/catalogues.json b/data/legal-sources/catalogues.json
+index c5fad6f..81fea49 100644
+--- a/data/legal-sources/catalogues.json
++++ b/data/legal-sources/catalogues.json
+@@ -1,5 +1,5 @@
+ {
+-  "revision": "official-research-sources-1",
++  "revision": "official-research-sources-2",
+   "sources": [
+     {
+       "id": "moj",
+@@ -48,6 +48,78 @@
+       "kind": "banking",
+       "access": "public_catalog",
+       "citable": false
++    },
++    {
++      "id": "constitution",
++      "title": "وزارة الدولة لشؤون مجلس الأمة — دستور الكويت",
++      "url": "https://mona.gov.kw/constitution.aspx",
++      "kind": "legislation",
++      "access": "public_catalog",
++      "citable": false
++    },
++    {
++      "id": "official-procedure",
++      "title": "البوابة الرسمية — المرافعات والإثبات والمذكرة الإيضاحية",
++      "url": "https://www.e.gov.kw/sites/kgoArabic/Forms/QanoonAlMurafaatAlMadaniyah.pdf",
++      "kind": "legislation",
++      "access": "public_document",
++      "citable": false
++    },
++    {
++      "id": "moj-cassation-procedure-1",
++      "title": "وزارة العدل — مجموعة مبادئ المرافعات، الجزء الأول",
++      "url": "https://www.moj.gov.kw/AR/Documents/MojDocs2/law108.pdf",
++      "kind": "judgment",
++      "access": "public_document",
++      "citable": false
++    },
++    {
++      "id": "moj-cassation-procedure-2",
++      "title": "وزارة العدل — مجموعة مبادئ المرافعات، الجزء الثاني",
++      "url": "https://www.moj.gov.kw/AR/Documents/MojDocs2/law109.pdf",
++      "kind": "judgment",
++      "access": "public_document",
++      "citable": false
++    },
++    {
++      "id": "moj-cassation-procedure-3",
++      "title": "وزارة العدل — مجموعة مبادئ المرافعات، الجزء الثالث",
++      "url": "https://www.moj.gov.kw/AR/Documents/MojDocs2/law110.pdf",
++      "kind": "judgment",
++      "access": "public_document",
++      "citable": false
++    },
++    {
++      "id": "lawskw",
++      "title": "بوابة القوانين — دليل بحث ثانوي",
++      "url": "https://lawskw.com/",
++      "kind": "legislation",
++      "access": "manual_review_only",
++      "citable": false
++    },
++    {
++      "id": "eastlaws",
++      "title": "Eastlaws — موسوعة أحكام ومواد، وفق إتاحة وترخيص المصدر",
++      "url": "https://www.eastlaws.com/",
++      "kind": "judgment",
++      "access": "licensed_or_on_site",
++      "citable": false
++    },
++    {
++      "id": "kuwait-legal-library",
++      "title": "المكتبة القانونية الكويتية — دليل ثانوي",
++      "url": "https://kuwaitlegallibrary.com/",
++      "kind": "legislation",
++      "access": "manual_review_only",
++      "citable": false
++    },
++    {
++      "id": "alhaddad",
++      "title": "موسوعة المبادئ والنصوص القانونية — مرجع ثانوي",
++      "url": "https://www.alhaddad.app/",
++      "kind": "judgment",
++      "access": "manual_review_only",
++      "citable": false
+     }
+   ]
+ }
+diff --git a/lib/case-reasoning.ts b/lib/case-reasoning.ts
+index 1b10415..7377d5f 100644
+--- a/lib/case-reasoning.ts
++++ b/lib/case-reasoning.ts
+@@ -9,6 +9,7 @@ export const caseReasoningInstructions = `قواعد تحليل القضية ل
+ ${optionalCaseNumberInstructions}
+ ثبّت اسم الموكل وصفته وخصمه وصفة كل طرف والمرحلة ومن يطلب إلزام من. ميّز الادعاء عن الإقرار وعن الواقعة المدعومة بمستند؛ وصف المستخدم لمستند لا يثبت محتواه. لا تعكس المدعي والمدعى عليه ولا تفترض مسؤولية من مجرد صفته أو ملكيته.
+ لكل مسألة: واقعة محددة من المدخلات، المستند المؤيد وحالة توفره، القاعدة من مصدر مسترجع، تطبيقها وشروطها والفروق، أقوى اعتراض الخصم وكيفية الرد، والنتيجة والطلب الأصلي أو الاحتياطي. لا تقترح طلباً مضراً أو تغييراً لطلب المستخدم دون عرضه للمراجعة خارج المتن.
++استخرج جميع المسائل المؤثرة مستقلة: التكييف والصفة والاختصاص وقبول الطلب، شروط الحق أو أركان التهمة، الإثبات وعبئه والتعارضات، الإجراءات والمواعيد عند انطباقها، زوال الشروط أو تغير الظروف، والاستثناءات والآثار والطلبات المأذونة. في الطعن ابدأ بالسبب الذي يؤدي لإلغاء الحكم نفسه قبل إعادة بحث الموضوع. قد تختلف عدة دفوع على واقعة واحدة: لا تكرر النتيجة أو النص؛ افصل الشرط القانوني والتطبيق والأثر لكل دفع. عند تعدد المسائل المستقلة استهدف 6–12 دفعاً قويًا إن أيدتها الوقائع والأسانيد، ولا تفرض عدداً على القضية البسيطة أو تضف حشواً. بيّن أقوى حجة معارضة معتبرة والرد عليها ولو كانت ضد ظاهر مصلحة الموكل، وميّز الدفاع الجوهري من المشروط أو الاحتياطي، مع عدم إخفاء مبدأ مخالف أو استنتاج جزاء غير منصوص عليه.
+ قوة الدفع في تفسير أثر الواقعة والدليل والرد على الاعتراض، لا في عدد الصفحات أو كثرة الاقتباسات. اكتب لكل مسألة مؤثرة عنواناً مرقماً خاصاً بالقضية، ثم تطبيقاً يذكر عبارة قصيرة حرفية من واقعتها المعتمدة، ثم أقوى اعتراض مؤثر والرد المفصل عليه في الفقرة نفسها أو تالية. لا تستبدل ذلك بعبارات مثل «يتمسك بكافة الدفوع» أو تكرر دفاعاً واحداً بعناوين مختلفة. الاعتراض المحتمل يصاغ بصيغة احتمالية ولا ينسب إلى الخصم كقول واقع دون أن يرد في المدخلات.
+ إذا لم يسترجع سند للمسألة، حلل منازعة الوقائع والمستندات والرصيد والتناقضات المتاحة فقط، دون تقرير قاعدة قانونية من الذاكرة أو اختراع دفع شكلي. غياب السند لا يبرر حذف تحليل الوقائع؛ يبقى النقص في سجل المراجعة خارج المتن. لا تجزم بأن مستنداً مذكوراً قُرئ أو أن قول الموكل صار حقيقة ثابتة، ولا تجعل عدم تقديم أصل مستند إنكاراً آلياً للتوقيع أو ادعاء تزوير أو سبباً حتمياً لاستبعاد الدليل.
+ حلل المبالغ والمدفوعات ومواعيدها ومتلقيها ونطاقها ومنع تكرار التعويض. الصلح قد يكون إجرائياً أو جزئياً أو مخالصة نهائية؛ لا يفترض الإبراء أو الخصم آلياً. ميّز الدفاع بعدم ثبوت أصل الحق عن المنازعة في مقداره وابنِ البدائل عند الحاجة دون إقرار بالمسؤولية.
+@@ -36,8 +37,40 @@ function normalized(value:string) { return value.normalize("NFKC").replace(/\s+/
+ export function approvedCaseFacts(input:PleadingInput) {
+   return [input.caseType,input.clientName,input.partyRole,input.otherParty,input.allParties,input.facts,input.requests,input.caseStage].filter(Boolean).join("\n");
+ }
++/** Bounded round-robin: route defaults, subject-specific facts and inferred
++ * topics each receive research slots. Never send these queries outside the local library. */
++export function balancedMemoResearchQueries(...groups:string[][]) {
++  const seen=new Set<string>(), ordered:string[]=[];
++  for(let i=0;i<Math.max(0,...groups.map(group=>group.length));i++) for(const group of groups){
++    const q=group[i]?.trim(); if(!q)continue;
++    const key=q.normalize("NFKC").replace(/\s+/gu," ");
++    if(!seen.has(key)){seen.add(key);ordered.push(q);}
++    if(ordered.length===16)return ordered;
++  }
++  return ordered;
++}
+ export function caseResearchQueries(input:PleadingInput) {
+   const text=approvedCaseFacts(input); const queries:string[]=[];
++  // Narrow issue searches precede generic debt or procedure phrases.
++  if (/منع(?:ه|ها)?\s+(?:من\s+)?السفر|منع سفر/.test(text)) queries.push(
++    "أمر منع السفر قدرة المدين الوفاء مظنة الفرار",
++    "سقوط أمر منع السفر آخر إجراء تنفيذ صحيح",
++    "حجية أمر منع السفر تغير الظروف",
++    "إعلان أمر منع السفر ميعاد التظلم",
++    "تصريح السفر بسبب المرض العلاج خارج البلاد",
++    "حرية التنقل الدستور قيود منع السفر"
++  );
++  if (/سبق الفصل|سابقة الفصل|حجي[هة]|حجية|الأمر المقضي|الامر المقضي/.test(text))queries.push("حجية الأمر المقضي وحدة الخصوم والمحل والسبب تغير الظروف");
++  if (/استئناف|استيناف|حكم مطعون|حكم مستأنف/.test(text))queries.push("قبول الطعن ميعاد الاستئناف الإعلان الأثر الناقل","تسبيب الحكم إغفال الدفاع الجوهري فساد الاستدلال");
++  if (/عامل|عمالي|عمالية|إنهاء خدم|انهاء خدم|فصل تعسفي|راتب|أجر|اجر/.test(text))queries.push("قانون العمل الأجر والمستحقات الإجازات والإنذار","قانون العمل مكافأة نهاية الخدمة إنهاء العقد","قانون العمل إنهاء الخدمة عبء إثبات السبب والتعويض");
++  if (/أحوال شخص|احوال شخص|نفقة|نفقه|حضانة|حضانه|طلاق|خلع|زيارة|رؤية|رؤيه|ميراث|تركة|تركه/.test(text))queries.push("قانون الأحوال الشخصية شروط النفقة وتقديرها","قانون الأحوال الشخصية الحضانة الولاية مصلحة المحضون","قانون الأحوال الشخصية الطلاق التفريق الآثار والإثبات");
++  if (/قرار إداري|قرار اداري|دعوى إلغاء|دعوى الغاء|نزاع إداري|إداري|اداري/.test(text))queries.push("عيوب القرار الإداري الاختصاص السبب الشكل المحل","ميعاد دعوى الإلغاء التظلم والعلم بالقرار","مسؤولية الإدارة التعويض الضرر السببية");
++  if (/إيجار|ايجار|إخلاء|اخلاء|مؤجر|مستأجر/.test(text))queries.push("إيجار العقارات الأجرة أسباب الإخلاء والوفاء","إيجار العقارات انتهاء العقد الإنذار والإثبات");
++  if (/جزائي|جزائية|جنحة|جنح|جناية|جنايات|متهم|نيابة عامة/.test(text))queries.push("قانون الإجراءات والمحاكمات الجزائية صحة الدليل وبطلان الإجراء","قانون الجزاء أركان الجريمة الركن المادي القصد الجنائي","قرينة البراءة كفاية الأدلة إسناد الفعل للمتهم");
++  if (/تعويض|مسؤولية|مسوولية|ضرر|خطأ طبي|خطا طبي/.test(text))queries.push("المسؤولية المدنية الخطأ الضرر علاقة السببية","تقدير التعويض الضرر المادي والأدبي الإثبات");
++  if (/إفلاس|افلاس|إعسار|اعسار|إعادة هيكلة|اعادة هيكلة/.test(text))queries.push("الإفلاس الإعسار شروط الإجراء أثره على الدائنين");
++  if (/شيك|كمبيالة|سند لأمر/.test(text))queries.push("قانون التجارة الأوراق التجارية شروط المطالبة والدفوع");
++  if (/وصاية|قوامة|وصي|قاصر|ولي/.test(text))queries.push("الولاية على المال الوصاية القوامة أهلية التمثيل");
+   if (/تأمين|تامين/.test(text)) queries.push("حلول المؤمن رجوع شركة التأمين حدود التعويض إثبات الأداء");
+   if (/صلح|مخالص|تسوي/.test(text)) queries.push("أثر الصلح نطاق المخالصة الوفاء الجزئي إثبات السداد");
+   if (/إصلاح|اصلاح|تصليح|استهلاك/.test(text)) queries.push("تقدير الضرر تكلفة الإصلاح الأضرار السابقة استبدال أجزاء استهلاك");
+@@ -111,7 +144,7 @@ export async function buildCheckedCasePlan(input: PleadingInput, evidence: Legal
+     // Generation errors are outside the parser catch: do not relabel provider
+     // failures or incomplete model output as an invalid legal defense.
+     const raw = await generate({
+-      instructions: `${caseReasoningInstructions}\n${sourceLinkRule}\nأعد خطة تحليل لا مذكرة. استخرج كل مسألة مادية مستقلة من الوقائع الطويلة ولا تدمج وقائع مختلفة في عنوان عام؛ استخدم لكل مسألة factQuote مختلفاً وعنواناً مختلفاً، مع بقاء الحد الأقصى 12 مسألة. لكل مصدر judgment تريد بحث الاستناد إليه أعد precedentMatches: sourceMarker وissueIndex للمسألة نفسها، factQuote مطابق حرفياً لواقعتها، treatment يساوي analogous فقط عند اتحاد المسألة القانونية والظروف الجوهرية وشروط المبدأ، وreason يفسر هذا الاتحاد وdifferences يبين الفروق المؤثرة وأقوى اعتراض. اختر distinguished عند اختلاف مؤثر، وinsufficient عند غياب شرط أو واقعة أو عدم وضوح انطباق المبدأ القديم على النص المعمول به. مجرد تشابه الكلمات لا يكفي. لا تضع مصدراً قضائياً غير مراجع أو رقماً من ذاكرة النموذج. عند عدم استعمال مبادئ أعد precedentMatches فارغاً. clientRole يساوي partyRole حرفياً كما في schema. لكل مسألة اختر factQuote ذا صلة من factQuotes المعتمدة في schema حرفياً دون إعادة صياغة أو حذف كلمات أو نقاط اختصار؛ لا تستشهد بكلام المساعد. لا تضع أرقام مواد أو قوانين في الخطة. sourceMarkers أسماء مثل م1 فقط من المصادر المتاحة؛ عند غياب سند مناسب اتركها فارغة وسجل researchGaps. لا توصف المستندات بأنها مقروءة أو مثبتة دون محتواها المعتمد. لا تفترض الخصم أو التضامن أو البراءة. لا تتجاوز 12 مسألة، واكتب حقول كل مسألة بإيجاز. ${failure ? `المحاولة السابقة رُفضت لسبب ${failure}. أعد بناء الخطة من المدخلات الأصلية وصحح هذا السبب. لا تعتمد الاقتباسات أو الصفات أو المراجع من المحاولة المرفوضة.` : ""}`,
++      instructions: `${caseReasoningInstructions}\n${sourceLinkRule}\nأعد خطة تحليل لا مذكرة. استخرج كل مسألة مادية مستقلة من الوقائع الطويلة ولا تدمج وقائع مختلفة في عنوان عام؛ استخدم لكل مسألة عنواناً وتطبيقاً واعتراضاً ورداً متميزين؛ اختر factQuote مختلفاً متى توفر، واستخدم الواقعة ذاتها لأثر قانوني مستقل فقط دون إعادة الدفع نفسه. ابحث كل المسائل المنتجة ولو كانت متصلة، واستهدف 6–12 عند كفاية الوقائع والأسانيد، مع بقاء الحد الأقصى 12 مسألة. لكل مصدر judgment تريد بحث الاستناد إليه أعد precedentMatches: sourceMarker وissueIndex للمسألة نفسها، factQuote مطابق حرفياً لواقعتها، treatment يساوي analogous فقط عند اتحاد المسألة القانونية والظروف الجوهرية وشروط المبدأ، وreason يفسر هذا الاتحاد وdifferences يبين الفروق المؤثرة وأقوى اعتراض. اختر distinguished عند اختلاف مؤثر، وinsufficient عند غياب شرط أو واقعة أو عدم وضوح انطباق المبدأ القديم على النص المعمول به. مجرد تشابه الكلمات لا يكفي. لا تضع مصدراً قضائياً غير مراجع أو رقماً من ذاكرة النموذج. عند عدم استعمال مبادئ أعد precedentMatches فارغاً. clientRole يساوي partyRole حرفياً كما في schema. لكل مسألة اختر factQuote ذا صلة من factQuotes المعتمدة في schema حرفياً دون إعادة صياغة أو حذف كلمات أو نقاط اختصار؛ لا تستشهد بكلام المساعد. لا تضع أرقام مواد أو قوانين في الخطة. sourceMarkers أسماء مثل م1 فقط من المصادر المتاحة؛ عند غياب سند مناسب اتركها فارغة وسجل researchGaps. لا توصف المستندات بأنها مقروءة أو مثبتة دون محتواها المعتمد. لا تفترض الخصم أو التضامن أو البراءة. لا تتجاوز 12 مسألة، واكتب حقول كل مسألة بإيجاز. ${failure ? `المحاولة السابقة رُفضت لسبب ${failure}. أعد بناء الخطة من المدخلات الأصلية وصحح هذا السبب. لا تعتمد الاقتباسات أو الصفات أو المراجع من المحاولة المرفوضة.` : ""}`,
+       input: JSON.stringify({approvedFacts:approvedCaseFacts(input),partyRole:input.partyRole,factQuotes,sources,availableSourceMarkers:markers,availableJudgmentMarkers:judgmentMarkers,validationFailure:failure,sourceLinkRule}), schema, maxOutputTokens:8_000,
+     });
+     try { return parseCasePlan(raw,input,evidence); }
+@@ -127,15 +160,15 @@ export function parseCasePlan(raw:string,input:PleadingInput,evidence:LegalEvide
+   const factLength=normalized(input.facts || "").replace(/\s+/gu,"").length;
+   const requiredIssueCount=factLength>=3600?3:factLength>=1600?2:1;
+   if(p.issues.length<requiredIssueCount)throw Error("insufficient issue coverage");
+-  const issueNames=new Set<string>(),factAnchors=new Set<string>();
++  const issueNames=new Set<string>(),applications=new Set<string>();
+   for(const issue of p.issues) {
+     // Remove display wrappers only; spelling, words and numbers stay exact.
+     if (issue && typeof issue.factQuote === "string") issue.factQuote = unwrapFactQuote(issue.factQuote);
+     if (issue && Array.isArray(issue.sourceMarkers)) issue.sourceMarkers = issue.sourceMarkers.map(unwrapSourceMarker);
+     if(!issue || !["issue","factQuote","document","application","counterargument","response","proposedRelief","missing"].every(k=>typeof issue[k as keyof typeof issue]==="string") || normalized(issue.factQuote).length<4 || !facts.includes(normalized(issue.factQuote))) throw Error("ungrounded issue");
+-    const issueName=normalized(issue.issue),factAnchor=normalized(issue.factQuote);
+-    if(issueNames.has(issueName)||factAnchors.has(factAnchor))throw Error("duplicated issue coverage");
+-    issueNames.add(issueName);factAnchors.add(factAnchor);
++    const issueName=normalized(issue.issue),application=normalized(issue.application);
++    if(issueNames.has(issueName)||applications.has(application))throw Error("duplicated issue coverage");
++    issueNames.add(issueName);applications.add(application);
+     for(const field of [issue.application,issue.counterargument,issue.response,issue.proposedRelief]) {
+       const value=normalized(field).replace(/[\u064b-\u065f\u0670]/gu,"").replace(/[أإآ]/gu,"ا").replace(/[\[\]().:：]/gu,"").trim();
+       if(!value||/^(?:TODO|TBD|يستكمل(?: لاحقا)?|تستكمل(?: لاحقا)?|التطبيق|الاعتراض|الرد|الطلبات)$/iu.test(value))throw Error("empty reasoning substance");
+diff --git a/lib/legal-search.ts b/lib/legal-search.ts
+index 3c3cc88..838464a 100644
+--- a/lib/legal-search.ts
++++ b/lib/legal-search.ts
+@@ -200,8 +200,8 @@ export async function searchIntakeLibrary(queries: string[]) {
+   return groups.flat();
+ }
+ 
+-export async function searchCassationEvidenceAcross(queries: string[], limit = 6) {
+-  const sets = await Promise.all([...new Set(queries.filter(Boolean))].slice(0, 5).map(query => searchLegalEvidence(query, 3, "judgment", true)));
++export async function searchCassationEvidenceAcross(queries: string[], limit = 6, queryLimit=5) {
++  const sets = await Promise.all([...new Set(queries.filter(Boolean))].slice(0, Math.max(1,Math.min(queryLimit,16))).map(query => searchLegalEvidence(query, 3, "judgment", true)));
+   const found = new Map<string, LegalEvidence>();
+   for (let i = 0; i < 3; i++) for (const set of sets) {
+     const item = set[i];
+@@ -220,16 +220,16 @@ export async function readHandoffEvidence(value: unknown): Promise<LegalEvidence
+   return [...legislation,...judgments] as LegalEvidence[];
+ }
+ 
+-export async function searchLegalEvidenceAcross(queries: string[], limit = 10) {
++export async function searchLegalEvidenceAcross(queries: string[], limit = 10, kind?:"legislation"|"judgment") {
+   const uniqueQueries = Array.from(new Set(queries.map((query) => query.trim()).filter(Boolean))).slice(0, 16);
+-  const resultSets = await Promise.all(uniqueQueries.map((query) => searchLegalEvidence(query, Math.min(6, limit))));
++  const resultSets = await Promise.all(uniqueQueries.map((query) => searchLegalEvidence(query, Math.min(6, limit),kind)));
+   return mergeLegalEvidenceSets(resultSets,limit);
+ }
+ 
+ // Give each material issue a candidate before taking more results from an
+ // earlier query. This selects research candidates, not legal applicability.
+ export function mergeLegalEvidenceSets(resultSets:LegalEvidence[][],limit=10){
+-  const found=new Map<string,LegalEvidence>(),bounded=Math.max(1,Math.min(limit,12));
++  const found=new Map<string,LegalEvidence>(),bounded=Math.max(1,Math.min(limit,20));
+   for(let position=0;position<Math.max(0,...resultSets.map(set=>set.length));position++)for(const set of resultSets){
+     const evidence=set[position];if(!evidence)continue;
+     const key=`${evidence.documentId}:${evidence.reference||evidence.text.slice(0,80)}`;
+diff --git a/lib/memo-preparation.ts b/lib/memo-preparation.ts
+index bbff9af..c25b2f7 100644
+--- a/lib/memo-preparation.ts
++++ b/lib/memo-preparation.ts
+@@ -76,7 +76,20 @@ export function reconcileMemoSelections(raw: Record<string, unknown>) {
+   const priorAppeal=position.level==="appeal"&&position.intendedAppeal===true&&!position.conflict&&!position.needsActor&&hasPriorCaseJudgment(context);
+   // The form occasionally carries a document/degree label instead of a subject.
+   // Correct it only for a grounded current appeal, never for conflicting facts.
+-  const proceduralOnlyType=priorAppeal&&/^(?:صحيفة\s+)?(?:ال)?استئناف$/u.test(selectedType);
++  const normalizedType=selectedType.normalize("NFKC").replace(/[أإآ]/gu,"ا");
++  const currentRelief=text(raw.requests).normalize("NFKC").replace(/[أإآ]/gu,"ا");
++  // An appeal of a judgment deciding a travel-ban grievance is a civil
++  // procedural appeal, not a new enforcement application. The original
++  // execution and debt stay in the facts; do not relabel another subject.
++  const explicitCivilAppeal=input.documentKind==="appeal"&&text(raw.court)==="محكمة الاستئناف"&&/^(?:ال)?مست[أا]نف(?:ة)?$/u.test(text(raw.partyRole));
++  const travelBanAppealType=(position.level==="appeal"||explicitCivilAppeal)&&!position.conflict&&!position.needsActor&&
++    (position.intendedAppeal===true||explicitCivilAppeal)&&hasPriorCaseJudgment(context)&&
++    /^(?:تظلم(?:\s+تنفيذ)?(?:\s+من)?\s+(?:امر\s+)?منع\s+السفر|تنفيذ)$/u.test(normalizedType)&&
++    /(?:الغاء|الطعن\s+على)\s+(?:الحكم\s+المستانف|الحكم)/u.test(currentRelief)&&
++    /الغاء\s+(?:امر\s+)?منع\s+السفر/u.test(currentRelief)&&
++    /تظلم/u.test(active)&&/منع\s+السفر/u.test(active)&&
++    inferred.caseType==="مدني"&&!typeConflict&&!courtConflict;
++  const proceduralOnlyType=travelBanAppealType||priorAppeal&&/^(?:صحيفة\s+)?(?:ال)?استئناف$/u.test(selectedType);
+   const simpleType=proceduralOnlyType||[...intakeCaseTypes,"أخرى","جنح","جنايات","عمالي"].some(type=>type===selectedType);
+   const normalizedEvidence=active.normalize("NFKC").replace(/[أإآ]/gu,"ا").replace(/[\u064b-\u065f\u0670ـ]/gu,"");
+   const selfLoan=/(?:اقرضت|سلفت|(?:اقترض|استلف)\s+مني)/u.test(normalizedEvidence);
+diff --git a/lib/memo-substance-quality.ts b/lib/memo-substance-quality.ts
+index 5a4d86c..8c12355 100644
+--- a/lib/memo-substance-quality.ts
++++ b/lib/memo-substance-quality.ts
+@@ -24,7 +24,7 @@ function reasoningOnly(value: string) {
+ }
+ 
+ function defenseHeadingPattern() {
+-  const ordinal = "(?:أولاً|أولا|ثانياً|ثانيا|ثالثاً|ثالثا|رابعاً|رابعا|خامساً|خامسا|سادساً|سادسا|سابعاً|سابعا|ثامناً|ثامنا|تاسعاً|تاسعا|عاشراً|عاشرا)";
++  const ordinal = "(?:أولاً|أولا|ثانياً|ثانيا|ثالثاً|ثالثا|رابعاً|رابعا|خامساً|خامسا|سادساً|سادسا|سابعاً|سابعا|ثامناً|ثامنا|تاسعاً|تاسعا|عاشراً|عاشرا|الحادي عشر|الثاني عشر)";
+   return new RegExp(`^(?:(?:[\\d٠-٩۰-۹]{1,3})\\s*[.)\\-–:]\\s+|${ordinal}\\s*[:：\\-]\\s+)(?=\\p{L})`, "u");
+ }
+ 
+@@ -66,7 +66,7 @@ export function reviewMemoSubstance(input: Pick<PleadingInput,"facts"|"requests"
+   const reliefChars = proseLength(content.requests || input.requests || "");
+   const reasoningChars = proseLength(reasoningOnly(content.grounds || ""));
+   const materialIssueFloor = inputFactChars >= 3_600 ? 3 : inputFactChars >= 1_600 ? 2 : 1;
+-  const expectedIssues = Math.min(8, Math.max(1, options.issueCount || 0, materialIssueFloor));
++  const expectedIssues = Math.min(12, Math.max(1, options.issueCount || 0, materialIssueFloor));
+   const requiredFactChars = inputFactChars <= 500
+     ? Math.min(inputFactChars, Math.max(90, Math.floor(inputFactChars * 0.55)))
+     : Math.min(1_800, Math.max(300, Math.floor(inputFactChars * 0.35)));
+diff --git a/lib/openai.ts b/lib/openai.ts
+index 8aa7538..b9ba1b0 100644
+--- a/lib/openai.ts
++++ b/lib/openai.ts
+@@ -619,7 +619,7 @@ export async function deriveLegalResearchPlan(caseContext: string, signal?: Abor
+     headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+     body: JSON.stringify({
+       model,
+-      instructions: `أنت محلل مسائل قانونية كويتية. من الوقائع والطلبات فقط استنتج تصنيفات ومسائل قانونية وكلمات بحث عربية عالية الدقة للبحث داخل مكتبة تشريعات موجودة. لا تذكر رقم مادة أو قانون أو حكم ولا تفترض أنه موجود؛ دورك هو اقتراح عبارات بحث فقط. اجعل كل عبارة قصيرة (2 إلى 8 كلمات) وركّز على نوع النزاع والإجراء والحق أو الالتزام محل النزاع.`,
++      instructions: `أنت محلل مسائل قانونية كويتية. من الوقائع والطلبات فقط استنتج تصنيفات ومسائل قانونية وكلمات بحث عربية عالية الدقة للبحث داخل مكتبة تشريعات موجودة. لا تذكر رقم مادة أو قانون أو حكم ولا تفترض أنه موجود؛ دورك هو اقتراح عبارات بحث فقط. اجعل كل عبارة قصيرة (2 إلى 8 كلمات)، دون أسماء أو أرقام قضية أو هوية أو عنوان أو بيانات شخصية. غطّ المسائل المستقلة: شروط الحق أو أركان التهمة، المرحلة والإجراء وقبول الدعوى والطعن عندما ينطبق، الإثبات وعبء الإثبات، الاستثناءات، تناقض المستندات، تغير الظروف وأثرها، وأقوى حجج الخصم والرد والطلب المأذون؛ قدّم عبارات البحث الأكثر تمييزاً قبل العامة. افصل القواعد الإجرائية عن الموضوعية ولا تفرض عائلة قانونية أخرى.`,
+       input: caseContext.slice(0, 22_000),
+       ...responseModelOptions(model),
+       text: {
+diff --git a/scripts/collect_official_sources.py b/scripts/collect_official_sources.py
+index 0f27ac7..bb3f1f1 100644
+--- a/scripts/collect_official_sources.py
++++ b/scripts/collect_official_sources.py
+@@ -36,17 +36,26 @@ def main():
+  result={'revision':REGISTRY['revision'],'checkedAt':datetime.datetime.now(datetime.timezone.utc).isoformat(),'automaticLegalApproval':False,'sources':[]}
+  for source in REGISTRY['sources']:
+   row={**source,'status':'unavailable','documents':[]}
++  if source['access'] not in ('public_catalog','public_document'):
++   row['status']='manual_review_only'
++   result['sources'].append(row)
++   continue
+   try:
+-   data,mime,final=fetch(source['url'])
+-   if 'html' not in mime:raise ValueError('catalogue_not_html')
+-   html=data.decode('utf-8',errors='replace')
+-   if any(x in html.lower() for x in ('cf-chl-','captcha','access denied','request rejected','just a moment')):raise ValueError('access_challenge')
+-   row.update(status='catalogue_fetched',finalUrl=final,sha256=hashlib.sha256(data).hexdigest())
+-   parser=Links();parser.feed(html);urls=[]
+-   for href in parser.urls:
+-    try:u=safe_url(urllib.parse.urljoin(final,href))
+-    except ValueError:continue
+-    if urllib.parse.urlsplit(u).path.lower().endswith('.pdf') and u not in urls:urls.append(u)
++   if source['access']=='public_document':
++    # A known public PDF is a collection candidate, not a reviewed authority.
++    urls=[safe_url(source['url'])]
++    row['status']='public_document_candidate'
++   else:
++    data,mime,final=fetch(source['url'])
++    if 'html' not in mime:raise ValueError('catalogue_not_html')
++    html=data.decode('utf-8',errors='replace')
++    if any(x in html.lower() for x in ('cf-chl-','captcha','access denied','request rejected','just a moment')):raise ValueError('access_challenge')
++    row.update(status='catalogue_fetched',finalUrl=final,sha256=hashlib.sha256(data).hexdigest())
++    parser=Links();parser.feed(html);urls=[]
++    for href in parser.urls:
++     try:u=safe_url(urllib.parse.urljoin(final,href))
++     except ValueError:continue
++     if urllib.parse.urlsplit(u).path.lower().endswith('.pdf') and u not in urls:urls.append(u)
+    row['discoveredPdfCount']=len(urls)
+    for url in urls[:max(0,min(args.pdf_limit,30))]:
+     doc={'url':url,'status':'unavailable','citable':False}
+diff --git a/scripts/restore-comprehensive-memo-research.mjs b/scripts/restore-comprehensive-memo-research.mjs
+new file mode 100644
+index 0000000..1cd1e67
+--- /dev/null
++++ b/scripts/restore-comprehensive-memo-research.mjs
+@@ -0,0 +1,17 @@
++import {readFileSync} from 'node:fs';
++import {createHash} from 'node:crypto';
++const manifest=JSON.parse(readFileSync(new URL('../specs/305-comprehensive-memo-research/protected-research.json',import.meta.url),'utf8'));
++const hash=s=>createHash('sha256').update(s).digest('hex');
++export function restoreComprehensiveMemoResearch(file,source){
++ const entry=manifest.files[file];if(!entry)return source;
++ if(hash(source)!==entry.reviewedSha256)throw Error('Unreviewed comprehensive memo research change: '+file);
++ const lines=source.split('\n');
++ for(const h of [...entry.hunks].reverse()){
++  const i=h.newCount===0?h.start:h.start-1;
++  if(JSON.stringify(lines.slice(i,i+h.newCount))!==JSON.stringify(h.after))throw Error('Unexpected comprehensive memo research hunk: '+file);
++  lines.splice(i,h.newCount,...h.before);
++ }
++ const restored=lines.join('\n');
++ if(hash(restored)!==entry.baseSha256)throw Error('Comprehensive memo research did not restore baseline: '+file);
++ return restored;
++}
+diff --git a/scripts/restore-resumable-memo-repair.mjs b/scripts/restore-resumable-memo-repair.mjs
+index db23e7b..ced205c 100644
+--- a/scripts/restore-resumable-memo-repair.mjs
++++ b/scripts/restore-resumable-memo-repair.mjs
+@@ -1,8 +1,10 @@
+ import {readFileSync} from 'node:fs';
+ import {createHash} from 'node:crypto';
++import {restoreComprehensiveMemoResearch} from './restore-comprehensive-memo-research.mjs';
+ const manifest=JSON.parse(readFileSync(new URL('../specs/303-resumable-memo-repair/protected-repair.json',import.meta.url),'utf8'));
+ const hash=s=>createHash('sha256').update(s).digest('hex');
+ export function restoreResumableMemoRepair(file,source){
++ source=restoreComprehensiveMemoResearch(file,source);
+  const entry=manifest.files[file];if(!entry)return source;
+  if(hash(source)!==entry.reviewedSha256)throw Error('Unreviewed resumable repair change: '+file);
+  const lines=source.split('\n');
+diff --git a/specs/305-comprehensive-memo-research/plan.md b/specs/305-comprehensive-memo-research/plan.md
+new file mode 100644
+index 0000000..d3d15f2
+--- /dev/null
++++ b/specs/305-comprehensive-memo-research/plan.md
+@@ -0,0 +1,2 @@
++# Plan
++Reuse existing case reasoning, route, separate legal search and formal substance validators. Add bounded interleaving of legal search phrases (not case data sent to outside services), expand topic triggers, reserve independent study of legislation and reviewed judgments, raise memo-only candidate cap and include judicial linked statutes. Strengthen planner and audit coverage instructions, and use all planned issues in existing depth gate. External source catalog additions are candidates retained separately for review; preserve the bound-file-only module. Synthetic regression first; then targeted tests and deployment status separately.
+diff --git a/specs/305-comprehensive-memo-research/protected-research.json b/specs/305-comprehensive-memo-research/protected-research.json
+new file mode 100644
+index 0000000..775507b
+--- /dev/null
++++ b/specs/305-comprehensive-memo-research/protected-research.json
+@@ -0,0 +1,434 @@
++{
++  "revision": "305-comprehensive-memo-research",
++  "baseCommit": "1cce0667991e27b9b53e9436cdb8da40e894e6b3",
++  "files": {
++    "app/api/legal/memo/route.ts": {
++      "baseSha256": "2b17a9aba6c979c5d22ca58b64e5e9b5d9428295637311dd3860a9d985c9f759",
++      "reviewedSha256": "df15663d238bbcb4c03b4d0e32896d680b46eed99657122a4c58d43f49f851a1",
++      "hunks": [
++        {
++          "start": 17,
++          "newCount": 1,
++          "after": [
++            "import { applyCheckedJudgmentMatches, caseReasoningInstructions, caseResearchQueries, balancedMemoResearchQueries, approvedCaseFacts, buildCheckedCasePlan, CasePlanValidationError, casePlanFailureMessage, caseAuditRequestForContent, parseGroundedCaseAudit, caseQualitySummary, reviewCaseContent, memoCompletenessRevision, defenseAuditInstructions, defenseRevision } from \"@/lib/case-reasoning\";"
++          ],
++          "before": [
++            "import { applyCheckedJudgmentMatches, caseReasoningInstructions, caseResearchQueries, approvedCaseFacts, buildCheckedCasePlan, CasePlanValidationError, casePlanFailureMessage, caseAuditRequestForContent, parseGroundedCaseAudit, caseQualitySummary, reviewCaseContent, memoCompletenessRevision, defenseAuditInstructions, defenseRevision } from \"@/lib/case-reasoning\";"
++          ]
++        },
++        {
++          "start": 210,
++          "newCount": 3,
++          "after": [
++            "    const routeQueries=legalRouteResearchQueries(legalRoute), issueQueries=caseResearchQueries(memoInput);",
++            "    const directQueries=[caseType,legalIssues,facts.slice(0,1_400),requests.slice(0,800)];",
++            "    let searchQueries=balancedMemoResearchQueries(issueQueries,routeQueries,directQueries);"
++          ],
++          "before": [
++            "    let searchQueries = [...legalRouteResearchQueries(legalRoute), ...caseResearchQueries(memoInput), caseType, legalIssues, facts.slice(0, 1_400), requests.slice(0, 800)];"
++          ]
++        },
++        {
++          "start": 216,
++          "newCount": 1,
++          "after": [
++            "      searchQueries=balancedMemoResearchQueries(issueQueries,[...plan.searchQueries,...plan.legalIssues],[...routeQueries,...directQueries]);"
++          ],
++          "before": [
++            "      searchQueries = [...legalRouteResearchQueries(legalRoute), ...caseResearchQueries(memoInput), ...plan.searchQueries, ...plan.legalIssues, ...searchQueries];"
++          ]
++        },
++        {
++          "start": 226,
++          "newCount": 2,
++          "after": [
++            "        searchLegalEvidenceAcross(searchQueries,20,\"legislation\"),",
++            "        searchCassationEvidenceAcross(searchQueries,8,16),"
++          ],
++          "before": [
++            "        searchLegalEvidenceAcross(searchQueries,12),",
++            "        searchCassationEvidenceAcross([...caseResearchQueries(memoInput),requests.slice(0,800),...searchQueries],6),"
++          ]
++        },
++        {
++          "start": 246,
++          "newCount": 1,
++          "after": [
++            "    ).values()).slice(0, 28),caseScope);"
++          ],
++          "before": [
++            "    ).values()).slice(0, 16),caseScope);"
++          ]
++        },
++        {
++          "start": 431,
++          "newCount": 1,
++          "after": [
++            "            instructions: `${caseReasoningInstructions}\\n${councilDefenseAuditInstructions}\\n${defenseAuditInstructions}\\nأنت مراجع مستقل لا الكاتب. قارن الناتج بالوقائع المعتمدة وخطة المسائل والمصادر. قبل اعتماد الخطة راجع أيضاً الوقائع والطلبات والمصادر مباشرة لا الخطة وحدها: إذا أهملت الخطة مدخلاً مادياً يغير وجه الدفاع فاعتبر factsPreserved=false وبيّن نوع الإغفال في reason للمسألة الأقرب؛ لا تعدّ موضوعاً غير منطبق أو بلا سند دفعاً واجباً. افحص كل مسألة مرة واحدة بفهرسها بدءاً من صفر. addressed فقط إذا عالجها المتن بواقعة وسند مناسب أو منازعة واقعية مبررة؛ مجرد ذكر الكلمة ليس معالجة. blocked فقط لنقص واقعي أو سند موثق مع بيان السبب خارج المتن. omitted عند إغفال مسألة مؤثرة. تحقق من عدم قلب صفات الأطراف أو إنشاء إقرار أو مبلغ أو واقعة أو طلب ضار أو غير مأذون. افحص البدائل وتوقيت السداد وأثره المشروط وعدم افتراض الخصم والتضامن. ضع الادعاءات بلا مصدر أو بوجه صلة غير صحيح في unsupportedAssertions. لا تستمد القانون من الذاكرة.\\nصيغة الإخراج في هذه الدعوة مسطحة: اختر checkKey من checkOptions بدلاً من إعادة كتابة issueIndex وstatus وfactQuote وapplicationQuote؛ يربط الخادم المفتاح بتلك الحقول حرفياً. قيّم معنى كل خيار قبل اختياره ولا تعتمد مجرد توفره كدليل على جودة الدفع. أعد في substance فقط opposingQuoteKey وresponseQuoteKey. أعد sourceLinks مرة واحدة في المستوى الأعلى: لكل issue_N اختر من cited في sourceLinkOptions لنفس المسألة حصراً. لا تنقل سنداً من مسألة أخرى ولو ورد في المتن. اختر فقط ما يسند التطبيق أو الرد بالفعل، ولا تعتبر وجود العلامة وحده دليلاً على الصلة. إذا كانت eligible غير فارغة وcited فارغة فلا تختلق علامة؛ سجل سبب النقص. اختر مصفوفة فارغة للمسائل غير المعالجة. افحص الادعاءات غير المسندة في unsupportedAssertions دون إخفائها. اختر مفتاحي المقتطفين من quoteOptions؛ يعيد الخادم النصين الحرفيين من القاموس نفسه. none متاح للمسائل المحجوبة أو المغفلة فقط. في addressed يجب أن يكون الاعتراض والرد غير فارغين ومختلفين عن التطبيق وعن بعضهما؛ لا تغير اقتباسات المتن.`,"
++          ],
++          "before": [
++            "            instructions: `${caseReasoningInstructions}\\n${councilDefenseAuditInstructions}\\n${defenseAuditInstructions}\\nأنت مراجع مستقل لا الكاتب. قارن الناتج بالوقائع المعتمدة وخطة المسائل والمصادر. افحص كل مسألة مرة واحدة بفهرسها بدءاً من صفر. addressed فقط إذا عالجها المتن بواقعة وسند مناسب أو منازعة واقعية مبررة؛ مجرد ذكر الكلمة ليس معالجة. blocked فقط لنقص واقعي أو سند موثق مع بيان السبب خارج المتن. omitted عند إغفال مسألة مؤثرة. تحقق من عدم قلب صفات الأطراف أو إنشاء إقرار أو مبلغ أو واقعة أو طلب ضار أو غير مأذون. افحص البدائل وتوقيت السداد وأثره المشروط وعدم افتراض الخصم والتضامن. ضع الادعاءات بلا مصدر أو بوجه صلة غير صحيح في unsupportedAssertions. لا تستمد القانون من الذاكرة.\\nصيغة الإخراج في هذه الدعوة مسطحة: اختر checkKey من checkOptions بدلاً من إعادة كتابة issueIndex وstatus وfactQuote وapplicationQuote؛ يربط الخادم المفتاح بتلك الحقول حرفياً. قيّم معنى كل خيار قبل اختياره ولا تعتمد مجرد توفره كدليل على جودة الدفع. أعد في substance فقط opposingQuoteKey وresponseQuoteKey. أعد sourceLinks مرة واحدة في المستوى الأعلى: لكل issue_N اختر من cited في sourceLinkOptions لنفس المسألة حصراً. لا تنقل سنداً من مسألة أخرى ولو ورد في المتن. اختر فقط ما يسند التطبيق أو الرد بالفعل، ولا تعتبر وجود العلامة وحده دليلاً على الصلة. إذا كانت eligible غير فارغة وcited فارغة فلا تختلق علامة؛ سجل سبب النقص. اختر مصفوفة فارغة للمسائل غير المعالجة. افحص الادعاءات غير المسندة في unsupportedAssertions دون إخفائها. اختر مفتاحي المقتطفين من quoteOptions؛ يعيد الخادم النصين الحرفيين من القاموس نفسه. none متاح للمسائل المحجوبة أو المغفلة فقط. في addressed يجب أن يكون الاعتراض والرد غير فارغين ومختلفين عن التطبيق وعن بعضهما؛ لا تغير اقتباسات المتن.`,"
++          ]
++        }
++      ]
++    },
++    "lib/case-reasoning.ts": {
++      "baseSha256": "5a89b303098e768a889f2487d281aac402c78b85fbc13027999a70085db2e1eb",
++      "reviewedSha256": "6a1c5a52d396b18a83fc639c5a75e0b64fb66ca3803bb8a7652bbb9693a4a952",
++      "hunks": [
++        {
++          "start": 12,
++          "newCount": 1,
++          "after": [
++            "استخرج جميع المسائل المؤثرة مستقلة: التكييف والصفة والاختصاص وقبول الطلب، شروط الحق أو أركان التهمة، الإثبات وعبئه والتعارضات، الإجراءات والمواعيد عند انطباقها، زوال الشروط أو تغير الظروف، والاستثناءات والآثار والطلبات المأذونة. في الطعن ابدأ بالسبب الذي يؤدي لإلغاء الحكم نفسه قبل إعادة بحث الموضوع. قد تختلف عدة دفوع على واقعة واحدة: لا تكرر النتيجة أو النص؛ افصل الشرط القانوني والتطبيق والأثر لكل دفع. عند تعدد المسائل المستقلة استهدف 6–12 دفعاً قويًا إن أيدتها الوقائع والأسانيد، ولا تفرض عدداً على القضية البسيطة أو تضف حشواً. بيّن أقوى حجة معارضة معتبرة والرد عليها ولو كانت ضد ظاهر مصلحة الموكل، وميّز الدفاع الجوهري من المشروط أو الاحتياطي، مع عدم إخفاء مبدأ مخالف أو استنتاج جزاء غير منصوص عليه."
++          ],
++          "before": []
++        },
++        {
++          "start": 40,
++          "newCount": 12,
++          "after": [
++            "/** Bounded round-robin: route defaults, subject-specific facts and inferred",
++            " * topics each receive research slots. Never send these queries outside the local library. */",
++            "export function balancedMemoResearchQueries(...groups:string[][]) {",
++            "  const seen=new Set<string>(), ordered:string[]=[];",
++            "  for(let i=0;i<Math.max(0,...groups.map(group=>group.length));i++) for(const group of groups){",
++            "    const q=group[i]?.trim(); if(!q)continue;",
++            "    const key=q.normalize(\"NFKC\").replace(/\\s+/gu,\" \");",
++            "    if(!seen.has(key)){seen.add(key);ordered.push(q);}",
++            "    if(ordered.length===16)return ordered;",
++            "  }",
++            "  return ordered;",
++            "}"
++          ],
++          "before": []
++        },
++        {
++          "start": 54,
++          "newCount": 20,
++          "after": [
++            "  // Narrow issue searches precede generic debt or procedure phrases.",
++            "  if (/منع(?:ه|ها)?\\s+(?:من\\s+)?السفر|منع سفر/.test(text)) queries.push(",
++            "    \"أمر منع السفر قدرة المدين الوفاء مظنة الفرار\",",
++            "    \"سقوط أمر منع السفر آخر إجراء تنفيذ صحيح\",",
++            "    \"حجية أمر منع السفر تغير الظروف\",",
++            "    \"إعلان أمر منع السفر ميعاد التظلم\",",
++            "    \"تصريح السفر بسبب المرض العلاج خارج البلاد\",",
++            "    \"حرية التنقل الدستور قيود منع السفر\"",
++            "  );",
++            "  if (/سبق الفصل|سابقة الفصل|حجي[هة]|حجية|الأمر المقضي|الامر المقضي/.test(text))queries.push(\"حجية الأمر المقضي وحدة الخصوم والمحل والسبب تغير الظروف\");",
++            "  if (/استئناف|استيناف|حكم مطعون|حكم مستأنف/.test(text))queries.push(\"قبول الطعن ميعاد الاستئناف الإعلان الأثر الناقل\",\"تسبيب الحكم إغفال الدفاع الجوهري فساد الاستدلال\");",
++            "  if (/عامل|عمالي|عمالية|إنهاء خدم|انهاء خدم|فصل تعسفي|راتب|أجر|اجر/.test(text))queries.push(\"قانون العمل الأجر والمستحقات الإجازات والإنذار\",\"قانون العمل مكافأة نهاية الخدمة إنهاء العقد\",\"قانون العمل إنهاء الخدمة عبء إثبات السبب والتعويض\");",
++            "  if (/أحوال شخص|احوال شخص|نفقة|نفقه|حضانة|حضانه|طلاق|خلع|زيارة|رؤية|رؤيه|ميراث|تركة|تركه/.test(text))queries.push(\"قانون الأحوال الشخصية شروط النفقة وتقديرها\",\"قانون الأحوال الشخصية الحضانة الولاية مصلحة المحضون\",\"قانون الأحوال الشخصية الطلاق التفريق الآثار والإثبات\");",
++            "  if (/قرار إداري|قرار اداري|دعوى إلغاء|دعوى الغاء|نزاع إداري|إداري|اداري/.test(text))queries.push(\"عيوب القرار الإداري الاختصاص السبب الشكل المحل\",\"ميعاد دعوى الإلغاء التظلم والعلم بالقرار\",\"مسؤولية الإدارة التعويض الضرر السببية\");",
++            "  if (/إيجار|ايجار|إخلاء|اخلاء|مؤجر|مستأجر/.test(text))queries.push(\"إيجار العقارات الأجرة أسباب الإخلاء والوفاء\",\"إيجار العقارات انتهاء العقد الإنذار والإثبات\");",
++            "  if (/جزائي|جزائية|جنحة|جنح|جناية|جنايات|متهم|نيابة عامة/.test(text))queries.push(\"قانون الإجراءات والمحاكمات الجزائية صحة الدليل وبطلان الإجراء\",\"قانون الجزاء أركان الجريمة الركن المادي القصد الجنائي\",\"قرينة البراءة كفاية الأدلة إسناد الفعل للمتهم\");",
++            "  if (/تعويض|مسؤولية|مسوولية|ضرر|خطأ طبي|خطا طبي/.test(text))queries.push(\"المسؤولية المدنية الخطأ الضرر علاقة السببية\",\"تقدير التعويض الضرر المادي والأدبي الإثبات\");",
++            "  if (/إفلاس|افلاس|إعسار|اعسار|إعادة هيكلة|اعادة هيكلة/.test(text))queries.push(\"الإفلاس الإعسار شروط الإجراء أثره على الدائنين\");",
++            "  if (/شيك|كمبيالة|سند لأمر/.test(text))queries.push(\"قانون التجارة الأوراق التجارية شروط المطالبة والدفوع\");",
++            "  if (/وصاية|قوامة|وصي|قاصر|ولي/.test(text))queries.push(\"الولاية على المال الوصاية القوامة أهلية التمثيل\");"
++          ],
++          "before": []
++        },
++        {
++          "start": 147,
++          "newCount": 1,
++          "after": [
++            "      instructions: `${caseReasoningInstructions}\\n${sourceLinkRule}\\nأعد خطة تحليل لا مذكرة. استخرج كل مسألة مادية مستقلة من الوقائع الطويلة ولا تدمج وقائع مختلفة في عنوان عام؛ استخدم لكل مسألة عنواناً وتطبيقاً واعتراضاً ورداً متميزين؛ اختر factQuote مختلفاً متى توفر، واستخدم الواقعة ذاتها لأثر قانوني مستقل فقط دون إعادة الدفع نفسه. ابحث كل المسائل المنتجة ولو كانت متصلة، واستهدف 6–12 عند كفاية الوقائع والأسانيد، مع بقاء الحد الأقصى 12 مسألة. لكل مصدر judgment تريد بحث الاستناد إليه أعد precedentMatches: sourceMarker وissueIndex للمسألة نفسها، factQuote مطابق حرفياً لواقعتها، treatment يساوي analogous فقط عند اتحاد المسألة القانونية والظروف الجوهرية وشروط المبدأ، وreason يفسر هذا الاتحاد وdifferences يبين الفروق المؤثرة وأقوى اعتراض. اختر distinguished عند اختلاف مؤثر، وinsufficient عند غياب شرط أو واقعة أو عدم وضوح انطباق المبدأ القديم على النص المعمول به. مجرد تشابه الكلمات لا يكفي. لا تضع مصدراً قضائياً غير مراجع أو رقماً من ذاكرة النموذج. عند عدم استعمال مبادئ أعد precedentMatches فارغاً. clientRole يساوي partyRole حرفياً كما في schema. لكل مسألة اختر factQuote ذا صلة من factQuotes المعتمدة في schema حرفياً دون إعادة صياغة أو حذف كلمات أو نقاط اختصار؛ لا تستشهد بكلام المساعد. لا تضع أرقام مواد أو قوانين في الخطة. sourceMarkers أسماء مثل م1 فقط من المصادر المتاحة؛ عند غياب سند مناسب اتركها فارغة وسجل researchGaps. لا توصف المستندات بأنها مقروءة أو مثبتة دون محتواها المعتمد. لا تفترض الخصم أو التضامن أو البراءة. لا تتجاوز 12 مسألة، واكتب حقول كل مسألة بإيجاز. ${failure ? `المحاولة السابقة رُفضت لسبب ${failure}. أعد بناء الخطة من المدخلات الأصلية وصحح هذا السبب. لا تعتمد الاقتباسات أو الصفات أو المراجع من المحاولة المرفوضة.` : \"\"}`,"
++          ],
++          "before": [
++            "      instructions: `${caseReasoningInstructions}\\n${sourceLinkRule}\\nأعد خطة تحليل لا مذكرة. استخرج كل مسألة مادية مستقلة من الوقائع الطويلة ولا تدمج وقائع مختلفة في عنوان عام؛ استخدم لكل مسألة factQuote مختلفاً وعنواناً مختلفاً، مع بقاء الحد الأقصى 12 مسألة. لكل مصدر judgment تريد بحث الاستناد إليه أعد precedentMatches: sourceMarker وissueIndex للمسألة نفسها، factQuote مطابق حرفياً لواقعتها، treatment يساوي analogous فقط عند اتحاد المسألة القانونية والظروف الجوهرية وشروط المبدأ، وreason يفسر هذا الاتحاد وdifferences يبين الفروق المؤثرة وأقوى اعتراض. اختر distinguished عند اختلاف مؤثر، وinsufficient عند غياب شرط أو واقعة أو عدم وضوح انطباق المبدأ القديم على النص المعمول به. مجرد تشابه الكلمات لا يكفي. لا تضع مصدراً قضائياً غير مراجع أو رقماً من ذاكرة النموذج. عند عدم استعمال مبادئ أعد precedentMatches فارغاً. clientRole يساوي partyRole حرفياً كما في schema. لكل مسألة اختر factQuote ذا صلة من factQuotes المعتمدة في schema حرفياً دون إعادة صياغة أو حذف كلمات أو نقاط اختصار؛ لا تستشهد بكلام المساعد. لا تضع أرقام مواد أو قوانين في الخطة. sourceMarkers أسماء مثل م1 فقط من المصادر المتاحة؛ عند غياب سند مناسب اتركها فارغة وسجل researchGaps. لا توصف المستندات بأنها مقروءة أو مثبتة دون محتواها المعتمد. لا تفترض الخصم أو التضامن أو البراءة. لا تتجاوز 12 مسألة، واكتب حقول كل مسألة بإيجاز. ${failure ? `المحاولة السابقة رُفضت لسبب ${failure}. أعد بناء الخطة من المدخلات الأصلية وصحح هذا السبب. لا تعتمد الاقتباسات أو الصفات أو المراجع من المحاولة المرفوضة.` : \"\"}`,"
++          ]
++        },
++        {
++          "start": 163,
++          "newCount": 1,
++          "after": [
++            "  const issueNames=new Set<string>(),applications=new Set<string>();"
++          ],
++          "before": [
++            "  const issueNames=new Set<string>(),factAnchors=new Set<string>();"
++          ]
++        },
++        {
++          "start": 169,
++          "newCount": 3,
++          "after": [
++            "    const issueName=normalized(issue.issue),application=normalized(issue.application);",
++            "    if(issueNames.has(issueName)||applications.has(application))throw Error(\"duplicated issue coverage\");",
++            "    issueNames.add(issueName);applications.add(application);"
++          ],
++          "before": [
++            "    const issueName=normalized(issue.issue),factAnchor=normalized(issue.factQuote);",
++            "    if(issueNames.has(issueName)||factAnchors.has(factAnchor))throw Error(\"duplicated issue coverage\");",
++            "    issueNames.add(issueName);factAnchors.add(factAnchor);"
++          ]
++        }
++      ]
++    },
++    "lib/legal-search.ts": {
++      "baseSha256": "14c611cffe6319c0ebf5ea5aacb63b3a3919e00640f573b0dd8092eaa317903b",
++      "reviewedSha256": "40d41c2258e8a278207f7b42f4fcfa9cf030140bcc36f562763064acf2245c68",
++      "hunks": [
++        {
++          "start": 203,
++          "newCount": 2,
++          "after": [
++            "export async function searchCassationEvidenceAcross(queries: string[], limit = 6, queryLimit=5) {",
++            "  const sets = await Promise.all([...new Set(queries.filter(Boolean))].slice(0, Math.max(1,Math.min(queryLimit,16))).map(query => searchLegalEvidence(query, 3, \"judgment\", true)));"
++          ],
++          "before": [
++            "export async function searchCassationEvidenceAcross(queries: string[], limit = 6) {",
++            "  const sets = await Promise.all([...new Set(queries.filter(Boolean))].slice(0, 5).map(query => searchLegalEvidence(query, 3, \"judgment\", true)));"
++          ]
++        },
++        {
++          "start": 223,
++          "newCount": 1,
++          "after": [
++            "export async function searchLegalEvidenceAcross(queries: string[], limit = 10, kind?:\"legislation\"|\"judgment\") {"
++          ],
++          "before": [
++            "export async function searchLegalEvidenceAcross(queries: string[], limit = 10) {"
++          ]
++        },
++        {
++          "start": 225,
++          "newCount": 1,
++          "after": [
++            "  const resultSets = await Promise.all(uniqueQueries.map((query) => searchLegalEvidence(query, Math.min(6, limit),kind)));"
++          ],
++          "before": [
++            "  const resultSets = await Promise.all(uniqueQueries.map((query) => searchLegalEvidence(query, Math.min(6, limit))));"
++          ]
++        },
++        {
++          "start": 232,
++          "newCount": 1,
++          "after": [
++            "  const found=new Map<string,LegalEvidence>(),bounded=Math.max(1,Math.min(limit,20));"
++          ],
++          "before": [
++            "  const found=new Map<string,LegalEvidence>(),bounded=Math.max(1,Math.min(limit,12));"
++          ]
++        }
++      ]
++    },
++    "lib/memo-substance-quality.ts": {
++      "baseSha256": "ec5c5a84f6f01ee3f13d739e3041f36167036b0a0c3d9a6211df6577227fdce0",
++      "reviewedSha256": "c6d5ace2c09d2cdc7facbb80e6c9757331600bd869944b76dd3980dc508e095e",
++      "hunks": [
++        {
++          "start": 27,
++          "newCount": 1,
++          "after": [
++            "  const ordinal = \"(?:أولاً|أولا|ثانياً|ثانيا|ثالثاً|ثالثا|رابعاً|رابعا|خامساً|خامسا|سادساً|سادسا|سابعاً|سابعا|ثامناً|ثامنا|تاسعاً|تاسعا|عاشراً|عاشرا|الحادي عشر|الثاني عشر)\";"
++          ],
++          "before": [
++            "  const ordinal = \"(?:أولاً|أولا|ثانياً|ثانيا|ثالثاً|ثالثا|رابعاً|رابعا|خامساً|خامسا|سادساً|سادسا|سابعاً|سابعا|ثامناً|ثامنا|تاسعاً|تاسعا|عاشراً|عاشرا)\";"
++          ]
++        },
++        {
++          "start": 69,
++          "newCount": 1,
++          "after": [
++            "  const expectedIssues = Math.min(12, Math.max(1, options.issueCount || 0, materialIssueFloor));"
++          ],
++          "before": [
++            "  const expectedIssues = Math.min(8, Math.max(1, options.issueCount || 0, materialIssueFloor));"
++          ]
++        }
++      ]
++    },
++    "lib/openai.ts": {
++      "baseSha256": "b641e2f3dc9ca6dc4bef372acceb03b30bdb75d84031856b1e2b569ccb2fafdb",
++      "reviewedSha256": "8008465067a1a70b104eab872f378fdb85cc4d15c81230ab1da778278084cb27",
++      "hunks": [
++        {
++          "start": 622,
++          "newCount": 1,
++          "after": [
++            "      instructions: `أنت محلل مسائل قانونية كويتية. من الوقائع والطلبات فقط استنتج تصنيفات ومسائل قانونية وكلمات بحث عربية عالية الدقة للبحث داخل مكتبة تشريعات موجودة. لا تذكر رقم مادة أو قانون أو حكم ولا تفترض أنه موجود؛ دورك هو اقتراح عبارات بحث فقط. اجعل كل عبارة قصيرة (2 إلى 8 كلمات)، دون أسماء أو أرقام قضية أو هوية أو عنوان أو بيانات شخصية. غطّ المسائل المستقلة: شروط الحق أو أركان التهمة، المرحلة والإجراء وقبول الدعوى والطعن عندما ينطبق، الإثبات وعبء الإثبات، الاستثناءات، تناقض المستندات، تغير الظروف وأثرها، وأقوى حجج الخصم والرد والطلب المأذون؛ قدّم عبارات البحث الأكثر تمييزاً قبل العامة. افصل القواعد الإجرائية عن الموضوعية ولا تفرض عائلة قانونية أخرى.`,"
++          ],
++          "before": [
++            "      instructions: `أنت محلل مسائل قانونية كويتية. من الوقائع والطلبات فقط استنتج تصنيفات ومسائل قانونية وكلمات بحث عربية عالية الدقة للبحث داخل مكتبة تشريعات موجودة. لا تذكر رقم مادة أو قانون أو حكم ولا تفترض أنه موجود؛ دورك هو اقتراح عبارات بحث فقط. اجعل كل عبارة قصيرة (2 إلى 8 كلمات) وركّز على نوع النزاع والإجراء والحق أو الالتزام محل النزاع.`,"
++          ]
++        }
++      ]
++    },
++    "data/legal-sources/catalogues.json": {
++      "baseSha256": "3a14d85d891c318c523f810ade57616233ea056f9657c953cd45a4d112c1a0c9",
++      "reviewedSha256": "efb0ec18f8193ee3a9cee7468478c5dfbbcda70f4788929d53dfc9a1f7056396",
++      "hunks": [
++        {
++          "start": 2,
++          "newCount": 1,
++          "after": [
++            "  \"revision\": \"official-research-sources-2\","
++          ],
++          "before": [
++            "  \"revision\": \"official-research-sources-1\","
++          ]
++        },
++        {
++          "start": 51,
++          "newCount": 72,
++          "after": [
++            "    },",
++            "    {",
++            "      \"id\": \"constitution\",",
++            "      \"title\": \"وزارة الدولة لشؤون مجلس الأمة — دستور الكويت\",",
++            "      \"url\": \"https://mona.gov.kw/constitution.aspx\",",
++            "      \"kind\": \"legislation\",",
++            "      \"access\": \"public_catalog\",",
++            "      \"citable\": false",
++            "    },",
++            "    {",
++            "      \"id\": \"official-procedure\",",
++            "      \"title\": \"البوابة الرسمية — المرافعات والإثبات والمذكرة الإيضاحية\",",
++            "      \"url\": \"https://www.e.gov.kw/sites/kgoArabic/Forms/QanoonAlMurafaatAlMadaniyah.pdf\",",
++            "      \"kind\": \"legislation\",",
++            "      \"access\": \"public_document\",",
++            "      \"citable\": false",
++            "    },",
++            "    {",
++            "      \"id\": \"moj-cassation-procedure-1\",",
++            "      \"title\": \"وزارة العدل — مجموعة مبادئ المرافعات، الجزء الأول\",",
++            "      \"url\": \"https://www.moj.gov.kw/AR/Documents/MojDocs2/law108.pdf\",",
++            "      \"kind\": \"judgment\",",
++            "      \"access\": \"public_document\",",
++            "      \"citable\": false",
++            "    },",
++            "    {",
++            "      \"id\": \"moj-cassation-procedure-2\",",
++            "      \"title\": \"وزارة العدل — مجموعة مبادئ المرافعات، الجزء الثاني\",",
++            "      \"url\": \"https://www.moj.gov.kw/AR/Documents/MojDocs2/law109.pdf\",",
++            "      \"kind\": \"judgment\",",
++            "      \"access\": \"public_document\",",
++            "      \"citable\": false",
++            "    },",
++            "    {",
++            "      \"id\": \"moj-cassation-procedure-3\",",
++            "      \"title\": \"وزارة العدل — مجموعة مبادئ المرافعات، الجزء الثالث\",",
++            "      \"url\": \"https://www.moj.gov.kw/AR/Documents/MojDocs2/law110.pdf\",",
++            "      \"kind\": \"judgment\",",
++            "      \"access\": \"public_document\",",
++            "      \"citable\": false",
++            "    },",
++            "    {",
++            "      \"id\": \"lawskw\",",
++            "      \"title\": \"بوابة القوانين — دليل بحث ثانوي\",",
++            "      \"url\": \"https://lawskw.com/\",",
++            "      \"kind\": \"legislation\",",
++            "      \"access\": \"manual_review_only\",",
++            "      \"citable\": false",
++            "    },",
++            "    {",
++            "      \"id\": \"eastlaws\",",
++            "      \"title\": \"Eastlaws — موسوعة أحكام ومواد، وفق إتاحة وترخيص المصدر\",",
++            "      \"url\": \"https://www.eastlaws.com/\",",
++            "      \"kind\": \"judgment\",",
++            "      \"access\": \"licensed_or_on_site\",",
++            "      \"citable\": false",
++            "    },",
++            "    {",
++            "      \"id\": \"kuwait-legal-library\",",
++            "      \"title\": \"المكتبة القانونية الكويتية — دليل ثانوي\",",
++            "      \"url\": \"https://kuwaitlegallibrary.com/\",",
++            "      \"kind\": \"legislation\",",
++            "      \"access\": \"manual_review_only\",",
++            "      \"citable\": false",
++            "    },",
++            "    {",
++            "      \"id\": \"alhaddad\",",
++            "      \"title\": \"موسوعة المبادئ والنصوص القانونية — مرجع ثانوي\",",
++            "      \"url\": \"https://www.alhaddad.app/\",",
++            "      \"kind\": \"judgment\",",
++            "      \"access\": \"manual_review_only\",",
++            "      \"citable\": false"
++          ],
++          "before": []
++        }
++      ]
++    },
++    "scripts/collect_official_sources.py": {
++      "baseSha256": "756f840dc8ba7b3e2255f9958f8cef09d7cb7969d178601a18a893495d6c3038",
++      "reviewedSha256": "f3f436db667a54cbda57016852831ad2f64a9d0beee856654be522fe9d3703ab",
++      "hunks": [
++        {
++          "start": 39,
++          "newCount": 4,
++          "after": [
++            "  if source['access'] not in ('public_catalog','public_document'):",
++            "   row['status']='manual_review_only'",
++            "   result['sources'].append(row)",
++            "   continue"
++          ],
++          "before": []
++        },
++        {
++          "start": 44,
++          "newCount": 15,
++          "after": [
++            "   if source['access']=='public_document':",
++            "    # A known public PDF is a collection candidate, not a reviewed authority.",
++            "    urls=[safe_url(source['url'])]",
++            "    row['status']='public_document_candidate'",
++            "   else:",
++            "    data,mime,final=fetch(source['url'])",
++            "    if 'html' not in mime:raise ValueError('catalogue_not_html')",
++            "    html=data.decode('utf-8',errors='replace')",
++            "    if any(x in html.lower() for x in ('cf-chl-','captcha','access denied','request rejected','just a moment')):raise ValueError('access_challenge')",
++            "    row.update(status='catalogue_fetched',finalUrl=final,sha256=hashlib.sha256(data).hexdigest())",
++            "    parser=Links();parser.feed(html);urls=[]",
++            "    for href in parser.urls:",
++            "     try:u=safe_url(urllib.parse.urljoin(final,href))",
++            "     except ValueError:continue",
++            "     if urllib.parse.urlsplit(u).path.lower().endswith('.pdf') and u not in urls:urls.append(u)"
++          ],
++          "before": [
++            "   data,mime,final=fetch(source['url'])",
++            "   if 'html' not in mime:raise ValueError('catalogue_not_html')",
++            "   html=data.decode('utf-8',errors='replace')",
++            "   if any(x in html.lower() for x in ('cf-chl-','captcha','access denied','request rejected','just a moment')):raise ValueError('access_challenge')",
++            "   row.update(status='catalogue_fetched',finalUrl=final,sha256=hashlib.sha256(data).hexdigest())",
++            "   parser=Links();parser.feed(html);urls=[]",
++            "   for href in parser.urls:",
++            "    try:u=safe_url(urllib.parse.urljoin(final,href))",
++            "    except ValueError:continue",
++            "    if urllib.parse.urlsplit(u).path.lower().endswith('.pdf') and u not in urls:urls.append(u)"
++          ]
++        }
++      ]
++    },
++    "lib/memo-preparation.ts": {
++      "baseSha256": "b94080807a82a5e93d112dbddbb59ebdedd1f5a09b336f10ed3934f62592bb40",
++      "reviewedSha256": "aca477567a5a993569b4f30c563b223c71e79520bccadd7589b97d6b9a494171",
++      "hunks": [
++        {
++          "start": 79,
++          "newCount": 14,
++          "after": [
++            "  const normalizedType=selectedType.normalize(\"NFKC\").replace(/[أإآ]/gu,\"ا\");",
++            "  const currentRelief=text(raw.requests).normalize(\"NFKC\").replace(/[أإآ]/gu,\"ا\");",
++            "  // An appeal of a judgment deciding a travel-ban grievance is a civil",
++            "  // procedural appeal, not a new enforcement application. The original",
++            "  // execution and debt stay in the facts; do not relabel another subject.",
++            "  const explicitCivilAppeal=input.documentKind===\"appeal\"&&text(raw.court)===\"محكمة الاستئناف\"&&/^(?:ال)?مست[أا]نف(?:ة)?$/u.test(text(raw.partyRole));",
++            "  const travelBanAppealType=(position.level===\"appeal\"||explicitCivilAppeal)&&!position.conflict&&!position.needsActor&&",
++            "    (position.intendedAppeal===true||explicitCivilAppeal)&&hasPriorCaseJudgment(context)&&",
++            "    /^(?:تظلم(?:\\s+تنفيذ)?(?:\\s+من)?\\s+(?:امر\\s+)?منع\\s+السفر|تنفيذ)$/u.test(normalizedType)&&",
++            "    /(?:الغاء|الطعن\\s+على)\\s+(?:الحكم\\s+المستانف|الحكم)/u.test(currentRelief)&&",
++            "    /الغاء\\s+(?:امر\\s+)?منع\\s+السفر/u.test(currentRelief)&&",
++            "    /تظلم/u.test(active)&&/منع\\s+السفر/u.test(active)&&",
++            "    inferred.caseType===\"مدني\"&&!typeConflict&&!courtConflict;",
++            "  const proceduralOnlyType=travelBanAppealType||priorAppeal&&/^(?:صحيفة\\s+)?(?:ال)?استئناف$/u.test(selectedType);"
++          ],
++          "before": [
++            "  const proceduralOnlyType=priorAppeal&&/^(?:صحيفة\\s+)?(?:ال)?استئناف$/u.test(selectedType);"
++          ]
++        }
++      ]
++    }
++  }
++}
+diff --git a/specs/305-comprehensive-memo-research/spec.md b/specs/305-comprehensive-memo-research/spec.md
+new file mode 100644
+index 0000000..7555c92
+--- /dev/null
++++ b/specs/305-comprehensive-memo-research/spec.md
+@@ -0,0 +1,12 @@
++# Comprehensive case-grounded legal memoranda
++## Scope
++Improve new public and office memo generation (the same native route) for every legal family and degree; do not copy an existing client's facts, modify old memoranda, change payment, or change the approved export template. No artificial defense quota or unsupported article/judgment. Candidate research includes procedural and substantive questions, evidence and burden, each claim's conditions, opposing arguments, exceptions and remedies; strongest decisive defenses first. Aim for 6–12 distinct issues when the material admits them; simple cases may need fewer. Preserve the bound corpus and reviewed judgments only for automatic citation. Additional external public catalogues are review candidates, not citable or automatically fetched with client facts.
++## Acceptance
++- Travel-ban/appeal, labor, family, civil/commercial, administrative and criminal synthetic cases produce relevant differentiated search queries; no unrelated legal assertions.
++- Route, deterministic facts and independent model-derived issue queries receive turns under the bounded search budget, including late topics. A legal-family route cannot exhaust the budget.
++- Retrieve legislation and judgments independently, cover 16 distinct queries, and retain up to 20 statute candidates and 8 reviewed judgments before deduplication/link checks; no loss of source ownership or applicability validation.
++- Existing source/role/case isolation, no invented case number, user's relief, missing-source review and payment protections remain.
++- Depth gate checks every planned defense up to 12, not only eight. No approval solely due to length; individual applications, rebuttals and source gates remain mandatory.
++- Document the distinction between official/reviewed source availability and external discovery; no claim of legal completeness or live deployment without evidence.
++
++- When the original debt is an older enforcement matter but the explicit current proceeding is a grounded appeal of a travel-ban grievance, normalize the descriptive execution label to the civil procedural appeal route without changing facts, relief or docket; preserve conflicts and first-instance applications.
+diff --git a/specs/305-comprehensive-memo-research/tasks.md b/specs/305-comprehensive-memo-research/tasks.md
+new file mode 100644
+index 0000000..322a533
+--- /dev/null
++++ b/specs/305-comprehensive-memo-research/tasks.md
+@@ -0,0 +1,8 @@
++# Tasks
++- [x] T1 Reproduce omitted cross-family and late-query coverage and eight-defense gate with synthetic regression.
++- [x] T2 Expand query derivation and balanced route retrieval; retain source verification.
++- [x] T3 Check all planned issues and strengthen legal reasoning/review instructions.
++- [x] T4 Record official and secondary reference catalogues without treating access as legal approval or transferring any client details.
++- [x] T5 Run targeted existing and new regression tests.
++- [x] T6 Record reversible scoped protection layer and demonstrate earlier baseline hash failures independently.
++- [ ] T7 Reconcile the pre-existing protected-core manifest discrepancies through explicit review; complete full build and live provider verification before deployment.
+diff --git a/specs/305-comprehensive-memo-research/verification.md b/specs/305-comprehensive-memo-research/verification.md
+new file mode 100644
+index 0000000..3ced1a9
+--- /dev/null
++++ b/specs/305-comprehensive-memo-research/verification.md
+@@ -0,0 +1,13 @@
++# Verification — 2026-12-23
++Native checkout base: 1cce0667991e27b9b53e9436cdb8da40e894e6b3. This is the source checked in the running site's project, not the older GitHub mirror.
++- Initial four targeted regression cases failed before implementation.
++- 52/52 passed in final targeted case-reasoning/substance/defense-strength/memo-control/reviewed-coverage suite, including a distinct-application test.
++- 30/30 passed in targeted meta-pipeline and comprehensive research suite (overlap with preceding suite).
++- 47/47 passed in agent-pipeline, legal-enrichment-acceptance, OCR statutory gate and source-diagnostic contract rerun.
++- New scoped restoration test passed and rejects tampering. The test reconstructs and verifies exact preceding file hashes, not a blanket exemption.
++- Full npm build stopped at historic protected-core verification. Three of the old protection tests also failed on a clean detached worktree of the exact native base, without changes from this revision. Prior native fixes have changed the route and reasoning bytes since their reviewed manifests. Three old tests still fail after the scoped restoration; the additional restoration test passes. Do not skip the protected checks or publish unverified code.
++- Tests exercise synthetic fixtures; no real model/provider benchmark or production deployment for this revision.
++- Registry entries remain non-citable discovery candidates. Runtime uses the approved bound corpus and reviewed judgment records; broader collection, current-law verification and licensed access must be separately completed.
++
++### Follow-up: travel-ban appeal intake
++A synthetic descriptive travel-ban enforcement label reproduced the actual classification rejection (422). The correction is limited to explicit appellant/court/appeal intent, existing prior judgment, cancellation relief for both judgment and travel ban, a civil inferred subject, and no factual conflict. The 42 routing, appeal/intake and preparation tests passed, including the regression and the first-instance/conflict negative fixture. No live case data or identifiers are included in these changes.
+diff --git a/tests/agent-pipeline.test.mjs b/tests/agent-pipeline.test.mjs
+index 6a5c58a..b9defd0 100644
+--- a/tests/agent-pipeline.test.mjs
++++ b/tests/agent-pipeline.test.mjs
+@@ -369,7 +369,7 @@ test('one blocked issue retains only a screened office draft, never partial visi
+   const h=templateHarness();t.after(h.cleanup);let audits=0,revisions=0;
+   const baseline=controlledMemoModel('');
+   const route=memoRoute(h,{paid,sources:[controlSource],pipeline:{agentPipelineEnabled:()=>false},model:async options=>{
+-   if(options.schema?.properties?.clientRole){const p=JSON.parse(await baseline(options));p.issues.push({...p.issues[0],issue:'مسألة المستند غير المرفق',factQuote:'واقعة اصطناعية للاختبار فقط',sourceMarkers:[],missing:'المستند غير مرفق'});p.missingFacts=['المستند غير مرفق'];return JSON.stringify(p);}
++   if(options.schema?.properties?.clientRole){const p=JSON.parse(await baseline(options));p.issues.push({...p.issues[0],issue:'مسألة المستند غير المرفق',factQuote:'واقعة اصطناعية للاختبار فقط',sourceMarkers:[],application:'تحديد أثر غياب المستند على إثبات الواقعة',counterargument:'إمكان إثبات الواقعة بقرينة مستقلة',response:'لا قرينة معتمدة دون المرفق',missing:'المستند غير مرفق'});p.missingFacts=['المستند غير مرفق'];return JSON.stringify(p);}
+    if(options.schema?.properties?.checks){audits++;return JSON.stringify({checks:[auditCheck(options,[controlSource]),auditCheck(options,[],1,'blocked','المستند غير مرفق')],sourceLinks:{issue_0:['م1'],issue_1:[]},roleConsistent:true,factsPreserved:true,reliefConsistent:true,unsupportedAssertions:[]});}
+    if(options.schema?.properties?.facts){revisions++;return JSON.stringify(content);}
+    throw Error('unexpected partial test call');
+diff --git a/tests/case-reasoning.test.mjs b/tests/case-reasoning.test.mjs
+index eb79ee1..6dd50fb 100644
+--- a/tests/case-reasoning.test.mjs
++++ b/tests/case-reasoning.test.mjs
+@@ -94,3 +94,9 @@ test('planner quote enum is bounded, verbatim and spans the approved input',()=>
+  assert.ok(quotes.length<=64);assert.ok(quotes.every(q=>q.length>=4&&q.length<=180&&facts.includes(q)));
+  assert.ok(quotes.join('').length<=11520);
+ });
++
++test('the same proved fact may anchor distinct legal issues, but a duplicated application cannot inflate defenses',()=>{
++ const second=issue({issue:'أثر السداد في مقدار المطالبة',application:'تحديد ما إذا كان مقدار المطالبة يكرر أداء سابقاً',counterargument:'السداد يتعلق بمعاملة أخرى',response:'مطابقة موضوع الدين وتاريخ الأداء'});
++ assert.equal(api.parseCasePlan(JSON.stringify(plan({issues:[issue(),second]})),input,evidence).issues.length,2);
++ assert.throws(()=>api.parseCasePlan(JSON.stringify(plan({issues:[issue(),{...second,application:issue().application}]})),input,evidence),/duplicated issue coverage/);
++});
+diff --git a/tests/comprehensive-memo-research.test.mjs b/tests/comprehensive-memo-research.test.mjs
+new file mode 100644
+index 0000000..c297aa6
+--- /dev/null
++++ b/tests/comprehensive-memo-research.test.mjs
+@@ -0,0 +1,61 @@
++import {test} from 'node:test';
++import assert from 'node:assert/strict';
++import {readFileSync} from 'node:fs';
++import {load} from './template-harness.mjs';
++const reasoning=load('../lib/case-reasoning.ts');
++const quality=load('../lib/memo-substance-quality.ts');
++const input=(caseType,facts,requests='الطلب الأصلي فقط')=>({caseType,facts,requests,partyRole:'طرف اختباري',clientName:'اسم اصطناعي',otherParty:'خصم اصطناعي'});
++test('distinct subjects generate specific legal research rather than one generic heading',()=>{
++ const examples=[
++  [input('تظلم تنفيذ','منع السفر بعد حكم سابق لسبق الفصل فيه وأقساط وإعسار وعلاج'),[/منع السفر.*قدرة.*فرار/,/حجية.*تغير الظروف/,/السفر.*العلاج/,/سقوط.*آخر إجراء/]],
++  [input('عمالي','إنهاء خدمة عامل بأجر مع إجازة وإنذار'),[/العمل.*الأجر/,/العمل.*مكافأة/]],
++  [input('أحوال شخصية','نفقة وحضانة وطلاق'),[/الأحوال الشخصية.*النفقة/,/الحضانة/]],
++  [input('جزائي جنحة','اتهام المتهم وإنكار الدليل'),[/الإجراءات.*الجزائية/,/القصد.*الجنائي/]],
++  [input('إداري','قرار إداري وطلب إلغاء القرار'),[/القرار الإداري.*الاختصاص/,/ميعاد.*الإلغاء/]],
++  [input('إيجارات','عقد إيجار وإخلاء العين'),[/إيجار.*الإخلاء/]]
++ ];
++ for(const [sample,patterns] of examples){const q=reasoning.caseResearchQueries(sample).join('\n');for(const p of patterns) assert.match(q,p,sample.caseType);assert.doesNotMatch(q,/اسم اصطناعي|خصم اصطناعي/);}
++});
++test('interleaving preserves late inferred legal issues under the 16-query budget',()=>{
++ const groups=[Array.from({length:20},(_,i)=>'route '+i),Array.from({length:20},(_,i)=>'case '+i),Array.from({length:8},(_,i)=>'model '+i)];
++ const q=reasoning.balancedMemoResearchQueries(...groups);
++ assert.equal(q.length,16);assert.ok(q.includes('route 4')&&q.includes('case 4')&&q.includes('model 4'));assert.equal(new Set(q).size,q.length);
++ assert.deepEqual(Array.from(reasoning.balancedMemoResearchQueries([' A ',''],['A','B'],['C'])),['A','C','B']);
++});
++test('all planned defenses beyond eight count in the substantive quality gate',()=>{
++ const facts='واقعة اختبارية محددة '.repeat(35),requests='رفض الطلب غير المثبت';
++ const grounds=Array.from({length:8},(_,i)=>`${i+1}- دفع اختبار ${i+1}\n${'تحليل الواقعة يربط المستند بالطلب ويواجه الاعتراض على أساس المعطيات. '.repeat(10)}\n${'اعتراض مؤثر يحتاج إلى التحقق لا إلى افتراض نتيجة قضائية أو قانونية. '.repeat(3)}\n${'والرد يقتضي فحص الوقائع المتاحة مع التمييز بين ما ثبت وما بقي محل نزاع. '.repeat(3)}`).join('\n');
++ const result=quality.reviewMemoSubstance({facts,requests},{facts,grounds,requests},{issueCount:10});
++ assert.equal(result.metrics.expectedIssues,10);assert.equal(result.ok,false);
++ assert.ok(result.issues.some(i=>i.code==='insufficient_defense_structure'));
++});
++test('the production route separates statute and judgment search and retains a larger reviewed pool',()=>{
++ const route=readFileSync(new URL('../app/api/legal/memo/route.ts',import.meta.url),'utf8');
++ assert.match(route,/balancedMemoResearchQueries\(/);
++ assert.match(route,/searchLegalEvidenceAcross\(searchQueries,20,"legislation"\)/);
++ assert.match(route,/searchCassationEvidenceAcross\(searchQueries,8,16\)/);
++ assert.match(route,/\.values\(\)\)\.slice\(0, 28\)/);
++ assert.match(route,/reviewLegalCitations\(/);
++ assert.match(route,/readJudgmentStatutoryBasis/);
++});
++
++test('public and secondary source registry is a review catalogue, never an automatic citation or licensed scrape',()=>{
++ const registry=JSON.parse(readFileSync(new URL('../data/legal-sources/catalogues.json',import.meta.url),'utf8'));
++ assert.ok(['moj','government','judicial-institute','constitution','official-procedure','moj-cassation-procedure-3','lawskw','eastlaws'].every(id=>registry.sources.some(s=>s.id===id)));
++ assert.ok(registry.sources.every(s=>s.citable===false));
++ assert.equal(registry.sources.find(s=>s.id==='eastlaws').access,'licensed_or_on_site');
++ const collector=readFileSync(new URL('../scripts/collect_official_sources.py',import.meta.url),'utf8');
++ assert.match(collector,/source\['access'\] not in \('public_catalog','public_document'\)/);
++ assert.match(collector,/automaticLegalApproval':False/);
++});
++
++test('the scoped revision restores exact preceding source hashes and rejects unrelated tampering',async()=>{
++ const {restoreComprehensiveMemoResearch}=await import('../scripts/restore-comprehensive-memo-research.mjs');
++ const {createHash}=await import('node:crypto');
++ const manifest=JSON.parse(readFileSync(new URL('../specs/305-comprehensive-memo-research/protected-research.json',import.meta.url),'utf8'));
++ for(const [file,entry] of Object.entries(manifest.files)){
++  const source=readFileSync(new URL('../'+file,import.meta.url),'utf8');
++  assert.equal(createHash('sha256').update(restoreComprehensiveMemoResearch(file,source)).digest('hex'),entry.baseSha256);
++  assert.throws(()=>restoreComprehensiveMemoResearch(file,source+'\n// synthetic alteration'),/Unreviewed/);
++ }
++});
+diff --git a/tests/meta-pipeline-route.test.mjs b/tests/meta-pipeline-route.test.mjs
+index b652123..644e221 100644
+--- a/tests/meta-pipeline-route.test.mjs
++++ b/tests/meta-pipeline-route.test.mjs
+@@ -25,7 +25,7 @@ function pipeline(review,runtime={},fixture={}){
+   '@/lib/management-auth':{},'@/lib/request-security':security,
+  }):null;
+  let parsedAudits=0;
+- const reasoning={caseReasoningInstructions:'تعليمات اختبار',caseResearchQueries:()=>[],approvedCaseFacts:()=>input.facts,buildCheckedCasePlan:async()=>({issues:[],missingFacts:[],researchGaps:[]}),applyCheckedJudgmentMatches:e=>e,CasePlanValidationError:class extends Error{},caseAuditRequestForContent:()=>({schema:{}}),parseGroundedCaseAudit:()=>{parsedAudits++;if(fixture.auditMalformed||(fixture.auditMalformedOnce&&parsedAudits===1))throw Error('synthetic malformed audit');if(fixture.auditRejected)return {ok:false,complete:false,roleConsistent:!fixture.inconsistent,factsPreserved:true,reliefConsistent:true,unsupportedAssertions:fixture.unsupported?['synthetic unsupported claim']:[],checks:[{status:'omitted',issueIndex:0}]};return {ok:true,complete:true};},reviewCaseContent:()=>({ok:true}),caseQualitySummary:()=>({status:'review_required'})};
++ const reasoning={caseReasoningInstructions:'تعليمات اختبار',caseResearchQueries:()=>[],balancedMemoResearchQueries:(...groups)=>[...new Set(groups.flat())].slice(0,16),approvedCaseFacts:()=>input.facts,buildCheckedCasePlan:async()=>({issues:[],missingFacts:[],researchGaps:[]}),applyCheckedJudgmentMatches:e=>e,CasePlanValidationError:class extends Error{},caseAuditRequestForContent:()=>({schema:{}}),parseGroundedCaseAudit:()=>{parsedAudits++;if(fixture.auditMalformed||(fixture.auditMalformedOnce&&parsedAudits===1))throw Error('synthetic malformed audit');if(fixture.auditRejected)return {ok:false,complete:false,roleConsistent:!fixture.inconsistent,factsPreserved:true,reliefConsistent:true,unsupportedAssertions:fixture.unsupported?['synthetic unsupported claim']:[],checks:[{status:'omitted',issueIndex:0}]};return {ok:true,complete:true};},reviewCaseContent:()=>({ok:true}),caseQualitySummary:()=>({status:'review_required'})};
+  const api=load('../app/api/legal/memo/route.ts',{
+   'cloudflare:workers':{env:runtime},
+   '@/lib/text-runtime':{resolveTextEnvironment:async()=>runtime},
+diff --git a/tests/travel-ban-appeal-routing.test.mjs b/tests/travel-ban-appeal-routing.test.mjs
+new file mode 100644
+index 0000000..2055f43
+--- /dev/null
++++ b/tests/travel-ban-appeal-routing.test.mjs
+@@ -0,0 +1,18 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {load} from './template-harness.mjs';
++const security=load('../lib/request-security.ts',{'@/db':{getD1(){throw Error('No live database allowed');}}});
++const {validateMemoInput}=load('../lib/memo-input.ts',{'@/lib/request-security':security});
++const {prepareMemoDraft}=load('../lib/memo-preparation.ts');
++// Synthetic facts; no production case names, numbers or documents.
++const raw={draftMode:'available_evidence',clientName:'طرف اختباري ألف',otherParty:'طرف اختباري باء',court:'محكمة الاستئناف',partyRole:'مستأنف',documentKind:'appeal',caseType:'تظلم تنفيذ من أمر منع السفر',caseStage:'استئناف حكم في تظلم من أمر منع السفر',caseNumber:'',judgmentNumber:'111/2024',judgmentDate:'1/1/2025',judgmentOperative:'عدم جواز نظر الدعوى لسبق الفصل فيها',facts:'صدر الحكم في التظلم بطلب إلغاء أمر منع السفر بعدم جواز نظر الدعوى لسبق الفصل فيها. السند الأصلي حكم إيجارات كلي، والمدين يدعي سداداً جزئياً وإعساراً وحاجة إلى العلاج بالخارج.',requests:'قبول الاستئناف شكلاً وفي الموضوع إلغاء الحكم المستأنف والقضاء مجدداً بإلغاء أمر منع السفر.'};
++test('a grounded civil procedural appeal of a travel-ban grievance is not blocked by the execution subject label',()=>{
++ const x=validateMemoInput(raw);
++ assert.equal(x.legalRoute.degree,'appeal');assert.equal(x.legalRoute.kind,'appeal');assert.equal(x.legalRoute.status,'ready');assert.equal(x.caseType,'مدني');assert.equal(x.facts,raw.facts);assert.equal(x.requests,raw.requests);assert.equal(x.extraFields.judgmentNumber,raw.judgmentNumber);assert.equal(x.caseNumber,'');
++});
++test('first-instance applications and competing current claims are not silently converted to a civil appeal',()=>{
++ const first={...raw,court:'المحكمة الكلية',documentKind:'claim',partyRole:'مدع',requests:'أطلب إلغاء أمر منع السفر',caseStage:'تظلم أول درجة'};
++ assert.notEqual(prepareMemoDraft(first).legalRoute.degree,'appeal');
++ const conflicting={...raw,facts:raw.facts+'\nنوع القضية: جنحة\nأطالب أيضاً بالحضانة ونفقة الأطفال'};
++ assert.throws(()=>validateMemoInput(conflicting),e=>e.status===422);
++});
