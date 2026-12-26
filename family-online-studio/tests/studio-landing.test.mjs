@@ -4,16 +4,20 @@ import {createStudioWorks} from '../assets/studio-works.mjs';
 
 function createHarness(startUrl, options = {}) {
   const originalWindow = globalThis.window;
+  const originalDocument = globalThis.document;
   const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   const cache = new Map(Object.entries(options.cache || {}));
   const storage = {getItem:key=>cache.get(key)||null,setItem:(key,value)=>cache.set(key,value)};
   Object.defineProperty(globalThis,"localStorage",{configurable:true,value:storage});
   let href = startUrl;
-  globalThis.window = {
+  const timers=new Map();let timerId=0;
+  globalThis.document=Object.assign(new EventTarget(),{visibilityState:'visible'});
+  globalThis.window = Object.assign(new EventTarget(),{
     location: {get href() {return href;}},
     history: {replaceState(_state, _unused, relative) {href = new URL(relative, href).href;}},
-    dispatchEvent() {},
-  };
+    setInterval(callback,delay){timers.set(++timerId,{callback,delay});return timerId;},
+    clearInterval(id){timers.delete(id);},
+  });
   let hook = 0;
   const hooks = [];
   const pending = [];
@@ -74,8 +78,12 @@ function createHarness(startUrl, options = {}) {
     for(const entry of hooks) if(entry?.cleanup) entry.cleanup();
     if (originalWindow === undefined) delete globalThis.window;
     else globalThis.window = originalWindow;
+    if(originalDocument===undefined)delete globalThis.document;
+    else globalThis.document=originalDocument;
   }
-  return {render, descendants, finish, requests, Studio, get tree(){return tree;},
+  return {render, descendants, finish, requests, Studio, timers,
+    tick(delay){for(const timer of timers.values())if(timer.delay===delay)timer.callback();},
+    get tree(){return tree;},
     get href(){return href;}};
 }
 
@@ -141,4 +149,16 @@ test('a sole accessible project opens from the writing link while ordinary entry
   const h=createHarness('https://q8-ux.github.io/saad/family-online-studio/'+(intent?'?view=writer':''),options);
   try{h.render();await new Promise(r=>setTimeout(r,0));const page=h.render();assert.equal(page.type,intent?h.Studio:'main');if(intent)assert.equal(page.props.requestedWork,'only-work');}finally{h.finish();}
  }
+});
+
+test('project catalogue refreshes on five-minute intervals without changing the open work',async()=>{
+ const h=createHarness('https://q8-ux.github.io/saad/family-online-studio/?view=writer&work=outside-story');
+ try{
+  h.render();await new Promise(r=>setTimeout(r,0));h.render();
+  assert.ok([...h.timers.values()].some(timer=>timer.delay===300000));
+  const before=h.requests.length;h.tick(300000);await new Promise(r=>setTimeout(r,0));
+  assert.equal(h.requests.length,before+1);assert.equal(h.render().props.requestedWork,'outside-story');
+  document.visibilityState='hidden';h.tick(300000);await new Promise(r=>setTimeout(r,0));assert.equal(h.requests.length,before+1);
+  document.visibilityState='visible';window.dispatchEvent(new Event('online'));await new Promise(r=>setTimeout(r,0));assert.equal(h.requests.length,before+2);
+ }finally{h.finish();assert.equal(h.timers.size,0);}
 });
