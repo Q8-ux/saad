@@ -1,4 +1,4 @@
-import { availableEvidenceMode, prepareMemoDraft } from "./memo-preparation";
+import { availableEvidenceMode, MAX_MEMO_FACTS_CHARS, prepareMemoDraft } from "./memo-preparation";
 import { inferProceduralPosition } from "@/lib/procedural-position";
 import { cleanString, cleanMultiline, RequestError } from "@/lib/request-security";
 import { correctLegalProse } from "@/lib/legal-language";
@@ -23,7 +23,7 @@ export function validateMemoInput(raw: Record<string, unknown>) {
     const caseNumber = cleanString(raw.caseNumber, "رقم القضية", { max: 120, required: false });
     const otherParty = cleanString(raw.otherParty, "الخصم", { min: 2, max: 400 });
     const allParties = cleanMultiline(raw.allParties, "الأطراف والصفات", { max: 4_000, required: false });
-    const facts = correctLegalProse(cleanMultiline(raw.facts, "الوقائع", { min: 20, max: 16_000 }), [clientName, otherParty, allParties]);
+    const facts = correctLegalProse(cleanMultiline(raw.facts, "الوقائع", { min: 20, max: MAX_MEMO_FACTS_CHARS }), [clientName, otherParty, allParties]);
     const requests = correctLegalProse(cleanMultiline(raw.requests, "الطلبات", { min: 5, max: 7_000 }), [clientName, otherParty, allParties]);
     const procedure = inferProceduralPosition(facts + "\n" + requests, clientName, otherParty);
     if (procedure.conflict && !available) throw new RequestError("تعارضت صفة الطرف أو صاحب الطعن في الوقائع. راجع من أقام الدعوى ومن تقدم بالطعن قبل إعداد الصحيفة.", 422);
