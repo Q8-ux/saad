@@ -1,0 +1,128 @@
+diff --git a/lib/memo-source-diagnostic.ts b/lib/memo-source-diagnostic.ts
+index 881d04c..53963c9 100644
+--- a/lib/memo-source-diagnostic.ts
++++ b/lib/memo-source-diagnostic.ts
+@@ -2,7 +2,7 @@ import {getD1} from '@/db';
+ import {openConfig,sealConfig} from '@/lib/management-auth';
+ import {RequestError} from '@/lib/request-security';
+ 
+-const codes=new Set(['no_eligible_evidence','corrupted_statutory_ocr','unknown_source','missing_source','missing_article_text','unverified_article','wrong_law','unverified_quote','unverified_judgment','judgment_not_analogous','wrong_judgment_date','repealed_article','research_reference_in_pleading','missing_planned_article_text','missing_planned_judgment','post_cleanup_source_review']);
++const codes=new Set(['no_eligible_evidence','corrupted_statutory_ocr','unknown_source','missing_source','missing_article_text','unverified_article','wrong_law','unverified_quote','unverified_judgment','judgment_not_analogous','wrong_judgment_date','repealed_article','research_reference_in_pleading','missing_planned_article_text','missing_planned_judgment','post_cleanup_source_review','defense_research_pending','incomplete_defense_coverage']);
+ type Diagnostic={revision:'source-diagnostic-1';stage:'source_review';issues:string[];candidateCount:number;eligibleCount:number;corruptedCount:number;recordedAt:string};
+ const key=(id:string)=>`memo-source-diagnostic:${id}`;
+ export async function saveMemoSourceDiagnostic(id:string,input:{issues:string[];candidateCount:number;eligibleCount:number;corruptedCount:number}) {
+diff --git a/scripts/check-dashboard-quality.mjs b/scripts/check-dashboard-quality.mjs
+index ec8f4a7..5900f87 100644
+--- a/scripts/check-dashboard-quality.mjs
++++ b/scripts/check-dashboard-quality.mjs
+@@ -9,7 +9,7 @@ export const dashboardChecks=[
+  {id:'memo-selected-trash',files:['tests/management-memo-trash.test.mjs','tests/memo-selected-trash-ui.test.mjs','tests/memo-row-actions.test.mjs','tests/admin-memo-link.test.mjs']},
+  {id:'owner-isolated-memo-test',files:['tests/corpus-reader-runtime.test.mjs','tests/owner-memo-test.test.mjs','tests/owner-test-notice.test.mjs','tests/owner-notification-guard.test.mjs','tests/chat-memo-bridge.test.mjs']},
+  {id:'court-inference',files:['tests/court-inference.test.mjs','tests/nonblocking-draft.test.mjs','tests/memo-cycle-acceptance.test.mjs']},
+- {id:'memo-submission-recovery',files:['tests/memo-public-receipt.test.mjs','tests/memo-intake-resilience.test.mjs','tests/memo-office-core-preserved.test.mjs','tests/memo-core-preserved.test.mjs','tests/memo-submission.test.mjs','tests/memo-ledger-recovery.test.mjs','tests/interface-language.test.mjs','tests/memo-substance-quality.test.mjs']},
++ {id:'memo-submission-recovery',files:['tests/memo-public-receipt.test.mjs','tests/memo-intake-resilience.test.mjs','tests/memo-office-core-preserved.test.mjs','tests/memo-core-preserved.test.mjs','tests/memo-submission.test.mjs','tests/memo-ledger-recovery.test.mjs','tests/interface-language.test.mjs','tests/memo-substance-quality.test.mjs','tests/family-memo-diagnostics.test.mjs']},
+  {id:'case-context',files:['tests/project-context.test.mjs','tests/dashboard-quality.test.mjs','tests/case-context-isolation.test.mjs','tests/assistant-classification.test.mjs']},
+  {id:'memo-article-text',files:['tests/article-text-in-memos.test.mjs','tests/memo-completeness.test.mjs','tests/reference-pleading-style.test.mjs','tests/legal-drafting-routes.test.mjs','tests/agent-pipeline.test.mjs']},
+  {id:'admin-permissions-and-failures',files:['tests/management.test.mjs','tests/email-worker-transport.test.mjs','tests/gmail.test.mjs','tests/user-email-link.test.mjs','tests/user-list-live.test.mjs']},
+diff --git a/specs/294-source-diagnostic-contract/plan.md b/specs/294-source-diagnostic-contract/plan.md
+new file mode 100644
+index 0000000..5645cf2
+--- /dev/null
++++ b/specs/294-source-diagnostic-contract/plan.md
+@@ -0,0 +1,5 @@
++# Plan
++
++Keep the existing strict allowlist and add both missing fixed server reasons. Cover the route/diagnostic shared contract with a test deriving reason literals from the production route and citation issue type, calling the real encrypted vault writer with each reason. Exercise the checkpoint-to-needs-review transition and privacy in an in-memory database. Add the diagnostic test file to the standard dashboard release checks.
++
++Rejected: blanket acceptance of arbitrary strings would expose potentially sensitive text; bypassing source or payment gating would falsely deliver unverified legal content. No code change to prompts, retrieval, billing, permissions, Meta configuration, or original requests.
+diff --git a/specs/294-source-diagnostic-contract/spec.md b/specs/294-source-diagnostic-contract/spec.md
+new file mode 100644
+index 0000000..a979836
+--- /dev/null
++++ b/specs/294-source-diagnostic-contract/spec.md
+@@ -0,0 +1,8 @@
++# Source diagnostic contract repair
++
++Observed on native v290: a synthetic unpaid request completed primary drafting and saved a private checkpoint, then returned HTTP 400 / source_review / invalid diagnostic data. The exact rejected input was not persisted. The route emits defense_research_pending after an exhausted repair of a source-blocked defense and incomplete_defense_coverage when its final quality summary is incomplete; the private diagnostic allowlist omitted both server-owned reasons. The contract regression exposed the second omission even after correcting the first. These independently reproducible mismatches are the target.
++
++- R1: Accept every existing server-owned source-review reason, including defense_research_pending and incomplete_defense_coverage; reject arbitrary text and invalid counts.
++- R2: Preserve original intake, private checkpoint, existing authorized reads, pending-review state and non-delivery/non-payment rules. No canonical output may be created when source review fails.
++- R3: Integrate regression in the regular release gate and test every current literal source-review reason and citation issue code.
++- R4: Publish only after checks and build pass. A new live test may still reveal a real legal-source or provider limitation; never present a pending recovery checkpoint as an approved memo.
+diff --git a/specs/294-source-diagnostic-contract/tasks.md b/specs/294-source-diagnostic-contract/tasks.md
+new file mode 100644
+index 0000000..b113937
+--- /dev/null
++++ b/specs/294-source-diagnostic-contract/tasks.md
+@@ -0,0 +1,6 @@
++# Tasks
++
++- [x] T1 Write real-storage regression and record the original failure: eight old checks passed; two new checks reproduced HTTP 400 with the exact diagnostic error, not a setup failure.
++- [x] T2 Add both missing allowlisted reasons (the all-reasons regression revealed incomplete_defense_coverage after the first correction) and make the regression part of release checks.
++- [ ] T3 Run regression, related pipeline/checkpoint controls, protection checks and production build. Focused run: 55/55; all 18 reason codes persisted; 87 protected files and model instructions unchanged. Full build pending.
++- [ ] T4 Publish the reviewed native version; verify live service and record actual synthetic outcome separately.
+diff --git a/tests/family-memo-diagnostics.test.mjs b/tests/family-memo-diagnostics.test.mjs
+index 735fc32..91850f5 100644
+--- a/tests/family-memo-diagnostics.test.mjs
++++ b/tests/family-memo-diagnostics.test.mjs
+@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
+ import {load} from './template-harness.mjs';
+ import {emailHarness} from './fixtures/user-email-harness.mjs';
+ import {readFileSync} from 'node:fs';
++import ts from 'typescript';
+ const routes=load('../lib/legal-drafting-routes.ts');
+ const matter=load('../lib/matter-facts.ts');
+ const original='إثبات الحضانة والنفقة وأجرة مسكن الحضانة ومصاريف تأثيثه وأجرة خادمة ومصاريف استقدامها.';
+@@ -73,3 +74,52 @@ test('private source diagnostics are absent from public status and attached only
+  for(const file of ['../lib/chat-memo-bridge.ts','../lib/management-data.ts'])assert.match(readFileSync(new URL(file,import.meta.url),'utf8'),/readMemoSourceDiagnostic\(id\)/);
+  assert.ok(route.indexOf('await recordSourceDiagnostic(reasonCodes)')<route.indexOf('await finishMemoRequest(managementRequestId,"needs_review","","source_review")'));
+ });
++
++test('exhausted defense research retains the private checkpoint and records the actual reason instead of HTTP 400',async()=>{
++ const h=emailHarness();try {
++  const ledger=h.load('lib/memo-requests.ts'),api=h.load('lib/memo-source-diagnostic.ts'),recovery=h.load('lib/memo-pipeline-recovery.ts');
++  const original={facts:'PRIVATE-SYNTHETIC-FACT',requests:'طلب اختبار مستقل'};
++  const id=await ledger.startMemoRequest(original,null,'https://example.test');
++  const content={facts:original.facts,grounds:'نص أولي اصطناعي غير مدقق',requests:original.requests,fields:{},factualNotes:[],legalResearchNotes:''};
++  assert.equal(await recovery.saveMemoCheckpoint(id,{documentKind:'claim',content}),true);
++  assert.equal(await api.saveMemoSourceDiagnostic(id,{issues:['defense_research_pending'],candidateCount:12,eligibleCount:4,corruptedCount:2}),true);
++  await ledger.finishMemoRequest(id,'needs_review','','source_review');
++  const row=h.sqlite.prepare('SELECT input_json,output_text,status,error_code FROM management_memo_requests WHERE id=?').get(id);
++  assert.equal(row.input_json,JSON.stringify(original));assert.equal(row.output_text,'');assert.equal(row.status,'needs_review');assert.equal(row.error_code,'source_review');
++  const saved=await api.readMemoSourceDiagnostic(id);
++  assert.deepEqual(saved.issues,['defense_research_pending']);
++  assert.ok(!JSON.stringify(saved).includes(original.facts));
++  const checkpoint=await recovery.readMemoCheckpoint(id);
++  assert.equal(checkpoint.verified,false);assert.deepEqual(checkpoint.content,content);
++  assert.equal(h.network.length,0);
++  assert.equal(h.sqlite.prepare('SELECT COUNT(*) AS n FROM sadad_payments').get().n,0);
++ }finally{h.close();}
++});
++
++test('all literal source-review and CitationIssue reason codes can actually be persisted privately',async()=>{
++ const parse=file=>ts.createSourceFile(file,readFileSync(new URL(file,import.meta.url),'utf8'),ts.ScriptTarget.Latest,true,ts.ScriptKind.TS);
++ const reasons=new Set();
++ const literalStrings=node=>{if(ts.isStringLiteral(node))reasons.add(node.text);};
++ const walk=(node,visit)=>{visit(node);ts.forEachChild(node,child=>walk(child,visit));};
++ walk(parse('../app/api/legal/memo/route.ts'),node=>{
++  if(ts.isCallExpression(node)&&ts.isIdentifier(node.expression)&&['pendingSourceReview','recordSourceDiagnostic'].includes(node.expression.text)&&node.arguments[0]&&ts.isArrayLiteralExpression(node.arguments[0]))walk(node.arguments[0],literalStrings);
++ });
++ walk(parse('../lib/legal-citation-review.ts'),node=>{
++  if(ts.isTypeAliasDeclaration(node)&&node.name.text==='CitationIssue'&&ts.isTypeLiteralNode(node.type)){
++   const member=node.type.members.find(m=>ts.isPropertySignature(m)&&m.name.getText()==='code');
++   assert.ok(member?.type&&ts.isUnionTypeNode(member.type));for(const t of member.type.types)if(ts.isLiteralTypeNode(t))literalStrings(t.literal);
++  }
++ });
++ assert.ok(reasons.has('defense_research_pending'));assert.ok(reasons.has('incomplete_defense_coverage'));assert.ok(reasons.has('wrong_law'));assert.ok(reasons.has('post_cleanup_source_review'));
++ const h=emailHarness();try{
++  const ledger=h.load('lib/memo-requests.ts'),api=h.load('lib/memo-source-diagnostic.ts');
++  for(const reason of reasons){
++   const id=await ledger.startMemoRequest({facts:'عينة تشخيص اصطناعية'},null,'https://example.test');
++   let persisted;
++   try{persisted=await api.saveMemoSourceDiagnostic(id,{issues:[reason],candidateCount:12,eligibleCount:4,corruptedCount:2});}
++   catch(error){assert.fail(reason+': '+error.message);}
++   assert.equal(persisted,true,reason);
++   assert.deepEqual((await api.readMemoSourceDiagnostic(id)).issues,[reason],reason);
++  }
++ }finally{h.close();}
++});
