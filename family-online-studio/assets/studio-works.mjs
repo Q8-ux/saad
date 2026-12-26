@@ -407,6 +407,30 @@ export function createStudioWorks({ React, Studio }) {
       return () => controller.abort();
     }, [requestStudio, reload]);
 
+    React.useEffect(() => {
+      const controller = new AbortController();
+      let pending = false;
+      const refreshCatalogue = async () => {
+        if (pending || busy || document.visibilityState === 'hidden') return;
+        pending = true;
+        try {
+          const result = await request(null, controller.signal);
+          if (!controller.signal.aborted) applyCatalogue(result);
+        } catch { /* Existing editor and saved selection remain available for retry. */ }
+        finally { pending = false; }
+      };
+      const timer = window.setInterval(refreshCatalogue, 300000);
+      window.addEventListener('focus', refreshCatalogue);
+      window.addEventListener('online', refreshCatalogue);
+      document.addEventListener('visibilitychange', refreshCatalogue);
+      return () => {
+        controller.abort(); window.clearInterval(timer);
+        window.removeEventListener('focus', refreshCatalogue);
+        window.removeEventListener('online', refreshCatalogue);
+        document.removeEventListener('visibilitychange', refreshCatalogue);
+      };
+    }, [requestStudio, busy]);
+
     async function change(payload) {
       setBusy(true);
       setError('');

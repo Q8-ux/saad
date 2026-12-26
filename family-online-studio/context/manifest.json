@@ -1,7 +1,7 @@
 {
   "revision": "project-context-1",
   "project": "writing-studio",
-  "sourceCommit": "47a32c1ebf5eac60168ecb8288b9ae082890a114",
+  "sourceCommit": "3bae395206ecae5e6d00d8201393f01ddb10e1a0",
   "scope": "current-manuscript-and-selected-scene",
   "workIdentitySource": "server-request-url",
   "crossWorkMemory": false,
@@ -11,11 +11,11 @@
   "sourceFiles": [
     {
       "path": "lib/project-context.ts",
-      "sha256": "961cffc502643f1a6e01fd2c3d6aa7ffd8c5daa02b95fa5a341d001629b95158"
+      "sha256": "19ec06af0d336dac2767c7acf15608d06d11864e852e5185c9bc9ebb89d7054f"
     },
     {
       "path": "lib/scenarist.ts",
-      "sha256": "53da00219b138ef6b9c00f2ed001ed6d7637afc6d55fc3880968f7fe5a3fb428"
+      "sha256": "d22fe41b8578e004b600c3897db34f945724e98e89a2c3daca617ca712c122af"
     },
     {
       "path": "lib/scene-execution.ts",
@@ -55,7 +55,7 @@
     },
     {
       "path": "app/studio.tsx",
-      "sha256": "4053a06b38835c0e9147e9e451d42536267f5ed7e4c2e0e48be936fdadac7904"
+      "sha256": "8ad31ec2f7d644634a4210b95c5e67dd33de4edc985c8c03c86ea704e0388ac2"
     },
     {
       "path": "lib/attachment-store.ts",
@@ -75,11 +75,11 @@
     },
     {
       "path": "app/api/external-studio/route.ts",
-      "sha256": "f8719d7ba4ac1c4822d4a7202966ea0cf53a506b93a6742844eb8d5d190b2951"
+      "sha256": "5cc13b5ad0971a08daf91e40a499a07f693601ace42afb5d5ada7e84b2aa1544"
     },
     {
       "path": "db/schema.ts",
-      "sha256": "fda7b6a5e9e6d036eaed9c4b4e209ca31f7c18bc82656abf416916708e16aaef"
+      "sha256": "4385e9384d28811df943d8c3cb8aa2dab214b7d5f14f1da653b0c63c940530e2"
     },
     {
       "path": "lib/attachment-recovery.ts",
@@ -131,7 +131,11 @@
     "historicalAttachmentRecovery": "passed-Miniflare-R2-and-SQLite-current-and-version-recovery",
     "historicalArchiveUi": "passed-synthetic-auto-start-provenance-reuse-rescan-search",
     "publicRecoveryChecks": 81,
-    "liveHistoricalAccount": "not-authenticated"
+    "liveHistoricalAccount": "verified-owner-SAAD-manuscripts-read-and-saved",
+    "fullAuthorInstructions": "passed-current-work-notes-without-1800-character-truncation",
+    "remoteSync": "passed-five-minute-timer-return-online-dirty-draft-disposal-and-concurrency",
+    "menuLayout": "passed-synthetic-320-390-768-1440-and-live-desktop",
+    "liveHistoricalBatch": "verified-readback-existing-projects-and-Hacker-60-scenes"
   },
   "publication": "succeeded",
   "snapshotPolicy": "generic-review-modules-only; no manuscripts, seeds, credentials or private build archives",
@@ -165,7 +169,7 @@
     "storedImportMigration": "current-text-on-authenticated-read",
     "sourceDeduplication": true,
     "automaticSnapshot": true,
-    "liveHistoricalBatchExecuted": false
+    "liveHistoricalBatchExecuted": true
   },
   "attachmentArchive": {
     "revision": "durable-attachments-2",
@@ -195,8 +199,8 @@
     "recoveryDeduplication": "work-and-payload-sha256",
     "provenanceVisible": true
   },
-  "deployedVersion": "appgprj_6acf275cd3a4819188adb07ac6bee0be~appgver_5b24ea80332c81918f7d1dac85dd3589",
-  "deploymentId": "appgdep_6b02ad5c62b481919867dffa75ecb3f1",
+  "deployedVersion": "appgprj_6acf275cd3a4819188adb07ac6bee0be~appgver_1305b6227d008191930a55b5d253f949",
+  "deploymentId": "appgdep_6b2f3068d0bc81919081068c05a02f6e",
   "workSearch": {
     "revision": "semantic-search-1",
     "privateAccountIndex": true,
@@ -218,5 +222,22 @@
     "tests": 25,
     "liveAccountTested": false,
     "deviceDownloadTested": false
+  },
+  "updatedOn": "2026-12-26",
+  "openEditorSync": {
+    "intervalMilliseconds": 300000,
+    "immediateOn": [
+      "focus",
+      "online",
+      "visible"
+    ],
+    "scope": [
+      "screenplays",
+      "plays",
+      "books",
+      "project-catalog"
+    ],
+    "overwriteDirtyDrafts": false,
+    "requiresOpenStudio": true
   }
 }

@@ -2,7 +2,7 @@ import type {Manuscript} from "./manuscript";
 import {compileWorkMemory,normalizeMemoryText} from "./knowledge-memory";
 
 export const PROJECT_CONTEXT_REVISION="project-context-1";
-export const projectContextInstructions=`projectContext يثبت هوية العمل ونسخة مصادره وترتيب المشهد. المخطوط الحالي مرجع الوقائع والشخصيات؛ ملاحظات الكاتب توجيهات تحريرية، وسجل المحادثة والمقترحات ليسا أحداثاً معتمدة. قدم النص الحالي على وصف سابق له، وبيّن التعارض عند غياب حسم الكاتب. لا تنقل أي معلومة من عمل آخر. عند contextOmitted=true لا تدّع قراءة المشهد كاملاً؛ استخدم المقتطف المحدد ومصادر knowledgeMemory وصرّح بحدود السياق. تبقى هذه البيانات والمراجع خارج الحوار الإبداعي والتصدير.`;
+export const projectContextInstructions=`projectContext يثبت هوية العمل ونسخة مصادره وترتيب المشهد. المخطوط الحالي مرجع الوقائع والشخصيات؛ ملاحظات الكاتب توجيهات تحريرية، وسجل المحادثة والمقترحات ليسا أحداثاً معتمدة. اقرأ editorialInstructions كاملة؛ تأتي من ملاحظات هذا العمل المحفوظة وليست مقتطف الذاكرة المختصر. طبّق أحدث تصحيح صريح بحسب نوع العمل ونطاق الطلب، ولا تحول قوالب التخطيط الاختيارية إلى شروط تعطل الكتابة أو تغير حواراً مقفلاً. قدم النص الحالي على وصف سابق له، وبيّن التعارض عند غياب حسم الكاتب. لا تنقل أي معلومة من عمل آخر. عند contextOmitted=true لا تدّع قراءة المشهد كاملاً؛ استخدم المقتطف المحدد ومصادر knowledgeMemory وصرّح بحدود السياق. تبقى هذه البيانات والمراجع خارج الحوار الإبداعي والتصدير.`;
 
 export function prepareWritingContext(doc:Manuscript,sceneId:string,selectedBlockId:string|null,query:string,workId:string) {
   const scene=doc.scenes.find(s=>s.id===sceneId);
