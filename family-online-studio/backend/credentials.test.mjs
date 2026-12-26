@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,createHmac} from 'node:crypto';
 import {once} from 'node:events';
-import {hashPassword,verifyPassword} from './credentials.mjs';
+import {hashPassword,verifyPassword,loadAccounts} from './credentials.mjs';
 import {createGateway,fromEnvironment} from './server.mjs';
 
 const origin='https://writer.example',username='synthetic-writer',password='synthetic-test-password';
@@ -113,4 +113,19 @@ test('an optional dot in a username resolves to the same isolated account',async
  const collision={id:'another-doctor',username:'Dr.Nourah',passwordHash:await hashPassword('synthetic-collision-secret')};
  const rejected=await fixture(t,{...env,STUDIO_ACCOUNTS_JSON:JSON.stringify([doctor,collision])});
  assert.equal((await fetch(rejected.base+'/health')).status,503);
+});
+
+test('renaming the primary login preserves ownership, credentials, sessions and the other writer',async t=>{
+ const records=[{id:'owner',username:'PreviousOwner',passwordHash},{id:'writer-two',username:'Second',passwordHash:await hashPassword('synthetic-second-secret')}];
+ const values={...env,STUDIO_ACCOUNTS_JSON:JSON.stringify(records)};
+ const before=await fixture(t,values);
+ const token=(await (await before.login({username:'PreviousOwner',password})).json()).token;
+ const changed=await fixture(t,{...values,STUDIO_PRIMARY_USERNAME:'SAAD'});
+ assert.equal((await changed.login({username:'PreviousOwner',password})).status,401);
+ const renamed=await (await changed.login({username:'saad',password})).json();
+ assert.deepEqual(renamed.account,{id:'owner',username:'SAAD'});
+ assert.equal((await changed.request('/api/manuscript?work=barcode',{headers:{Authorization:'Bearer '+token}})).status,200);
+ assert.deepEqual(loadAccounts({...values,STUDIO_PRIMARY_USERNAME:'SAAD'}),[{...records[0],username:'SAAD'},records[1]]);
+ assert.deepEqual(loadAccounts({...values,STUDIO_PRIMARY_USERNAME:'Second'}),[]);
+ assert.deepEqual(loadAccounts({...values,STUDIO_PRIMARY_USERNAME:' '}),[]);
 });

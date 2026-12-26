@@ -11,7 +11,8 @@ export const usernameKey=value=>typeof value==='string'&&value.length<=80?value.
 export function loadAccounts(env){
  if(env.STUDIO_ACCOUNTS_JSON===undefined){
   const {STUDIO_USERNAME:username,STUDIO_PASSWORD_HASH:passwordHash}=env;
-  return usernameKey(username)&&validPasswordHash(passwordHash)?[{id:'owner',username,passwordHash}]:[];
+  if(!usernameKey(username)||!validPasswordHash(passwordHash))return [];
+  return primaryName([{id:'owner',username,passwordHash}],env.STUDIO_PRIMARY_USERNAME);
  }
  let records;
  try{records=JSON.parse(env.STUDIO_ACCOUNTS_JSON);}catch{return [];}
@@ -23,7 +24,14 @@ export function loadAccounts(env){
   if(typeof id!=='string'||!/^[a-z0-9][a-z0-9-]{0,31}$/u.test(id)||!name||ids.has(id)||names.has(name)||!validPasswordHash(passwordHash))return [];
   ids.add(id);names.add(name);
  }
- return records;
+ return primaryName(records,env.STUDIO_PRIMARY_USERNAME);
+}
+// The login name is editable; ownership and existing sessions use the stable ID.
+function primaryName(records,value){
+ if(value===undefined)return records;
+ if(typeof value!=='string'||!usernameKey(value))return [];
+ const renamed=records.map(record=>record.id==='owner'?{...record,username:value.trim()}:record);
+ return new Set(renamed.map(record=>usernameKey(record.username))).size===renamed.length?renamed:[];
 }
 export async function hashPassword(password,salt=randomBytes(16).toString('hex')){
  if(typeof password!=='string'||!password||password.length>160||!/^[a-f0-9]{32}$/.test(salt))throw new TypeError('Invalid password configuration');

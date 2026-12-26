@@ -20,6 +20,8 @@ node family-online-studio/backend/server.mjs
 
 ## التحقق والنشر
 
+يمكن ضبط `STUDIO_PRIMARY_USERNAME` في البوابة والخادم الخاص لتغيير اسم دخول الحساب الرئيسي واسم عرضه. يظل معرّف `owner` وكلمة المرور والمشاريع وسجل النسخ والجلسات الحالية كما هي. تُرفض تهيئة اسم يطابق حسابًا آخر.
+
 ```sh
 node --check family-online-studio/backend/server.mjs
 node family-online-studio/deployment/validate.mjs --ready
