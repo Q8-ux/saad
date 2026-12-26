@@ -22,6 +22,8 @@ node family-online-studio/backend/server.mjs
 
 يمكن ضبط `STUDIO_PRIMARY_USERNAME` في البوابة والخادم الخاص لتغيير اسم دخول الحساب الرئيسي واسم عرضه. يظل معرّف `owner` وكلمة المرور والمشاريع وسجل النسخ والجلسات الحالية كما هي. تُرفض تهيئة اسم يطابق حسابًا آخر.
 
+«نسيت كلمة المرور» يتحقق من حساب المالك المعتمد قبل اختيار كلمة جديدة. تبقى المخطوطات والنسخ دون تعديل، وتُلغى جلسات كلمة المرور السابقة بعد التغيير. يستخدم `STUDIO_CREDENTIAL_VERIFICATION=upstream` المسار الموقّع وفحص جلسة الحساب في الخادم الخاص؛ لا تتيح استعادة المالك تغيير كلمات مرور بقية الكتّاب.
+
 ```sh
 node --check family-online-studio/backend/server.mjs
 node family-online-studio/deployment/validate.mjs --ready

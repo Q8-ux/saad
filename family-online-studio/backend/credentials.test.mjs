@@ -129,3 +129,25 @@ test('renaming the primary login preserves ownership, credentials, sessions and 
  assert.deepEqual(loadAccounts({...values,STUDIO_PRIMARY_USERNAME:'Second'}),[]);
  assert.deepEqual(loadAccounts({...values,STUDIO_PRIMARY_USERNAME:' '}),[]);
 });
+
+test('recovery verification uses the private account proof and preserves existing sessions until reset',async t=>{
+ const previous=await fixture(t);
+ const oldToken=(await (await previous.login({username,password})).json()).token;
+ const config=fromEnvironment({...env,STUDIO_CREDENTIAL_VERIFICATION:'upstream'});
+ assert.equal(config.passwordVerification,'upstream');
+ const calls=[];
+ const server=createGateway(config,async(url,init)=>{
+  calls.push(init);
+  if(init.headers['x-studio-route']==='/api/password-login')return Response.json({verified:true});
+  return Response.json({synthetic:true});
+ });
+ server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base='http://127.0.0.1:'+server.address().port;
+ const code='studio-relay-v1:'+Buffer.from(JSON.stringify(['SAAD','a'.repeat(160),'p'.repeat(43),false])).toString('base64url');
+ const response=await fetch(base+'/api/auth',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({code})});
+ assert.equal(response.status,200);assert.equal((await response.json()).account,undefined);
+ assert.equal(calls[0].headers['x-studio-account'],undefined);
+ assert.equal(JSON.parse(Buffer.from(calls[0].body).toString()).password,code);
+ assert.equal((await fetch(base+'/api/projects',{headers:{Origin:origin,Authorization:'Bearer '+oldToken}})).status,200);
+ assert.equal(calls.at(-1).headers['x-studio-account'],'owner');
+});

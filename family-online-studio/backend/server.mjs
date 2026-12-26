@@ -44,7 +44,7 @@ export function createGateway(config,fetchImpl=fetch,documentExtractor=extractDo
   try{
    const p=JSON.parse(Buffer.from(data,'base64url').toString());
    if(!Number.isInteger(p.exp)||p.exp<=Math.floor(Date.now()/1000))return null;
-   const account=credentialsOnly?accountsById.get(p.sub):null;
+   const account=(credentialsOnly||remotePassword)?accountsById.get(p.sub):null;
    if(credentialsOnly&&!account)return null;
    const correct=createHmac('sha256',sessionSecret).update((account?accountTag(account):legacyTag)+data).digest('base64url');
    return same(sig,correct)?{account}:null;
@@ -119,7 +119,7 @@ export function createGateway(config,fetchImpl=fetch,documentExtractor=extractDo
     if(openAccess)return send(200,{token:session(undefined,requestedExpiresIn),expiresIn:requestedExpiresIn});
     let code=input.code;
     if(passwordOnly&&typeof code==='string')code=code.trim().replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776));
-    if(typeof code!=='string'||code.length<(passwordOnly?4:20)||code.length>160)return send(401,{error:passwordOnly?'كلمة المرور غير صحيحة.':'رمز الدخول غير صحيح.'});
+    if(typeof code!=='string'||code.length<(passwordOnly?4:20)||code.length>(remotePassword?1024:160))return send(401,{error:passwordOnly?'كلمة المرور غير صحيحة.':'رمز الدخول غير صحيح.'});
     if(remotePassword){
      const verified=await upstreamRequest('POST','/api/password-login',Buffer.from(JSON.stringify({password:code})),'application/json');
      if(verified.status===401)return send(401,{error:'كلمة المرور غير صحيحة.'});
@@ -175,7 +175,7 @@ export function createGateway(config,fetchImpl=fetch,documentExtractor=extractDo
  server.on('close',()=>search.close());return server;
 }
 // Production requires both credentials; obsolete open/password/SMS settings cannot bypass them.
-export function fromEnvironment(env=process.env){return {authMode:'credentials',accounts:loadAccounts(env),allowedOrigin:env.STUDIO_ALLOWED_ORIGIN,upstreamOrigin:env.STUDIO_UPSTREAM_ORIGIN,siteToken:env.STUDIO_SITE_TOKEN,bridgeKey:env.STUDIO_BRIDGE_KEY,sessionSecret:env.STUDIO_SESSION_SECRET,searchKey:env.STUDIO_SEARCH_KEY};}
+export function fromEnvironment(env=process.env){const recovery=env.STUDIO_CREDENTIAL_VERIFICATION==='upstream';return {authMode:recovery?'password':'credentials',...(recovery?{passwordVerification:'upstream'}:{}),accounts:loadAccounts(env),allowedOrigin:env.STUDIO_ALLOWED_ORIGIN,upstreamOrigin:env.STUDIO_UPSTREAM_ORIGIN,siteToken:env.STUDIO_SITE_TOKEN,bridgeKey:env.STUDIO_BRIDGE_KEY,sessionSecret:env.STUDIO_SESSION_SECRET,searchKey:env.STUDIO_SEARCH_KEY};}
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const server=createGateway(fromEnvironment());server.requestTimeout=100000;server.headersTimeout=15000;server.listen(Number(process.env.PORT)||10000,'0.0.0.0');
  console.log('Private studio gateway listening.');
