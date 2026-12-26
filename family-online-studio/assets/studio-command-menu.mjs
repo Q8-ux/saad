@@ -254,7 +254,10 @@ export function mountCommandMenu(studio) {
   const onFocus=event=>{if(opened&&!panel.contains(event.target)&&event.target!==trigger)(focusable(panel)[0]||panel).focus();};
   trigger.addEventListener('click',toggle);backdrop.addEventListener('click',()=>close());closeButton.addEventListener('click',()=>close());
   panel.addEventListener('click',onCommand,true);doc.addEventListener('keydown',onKey,true);doc.addEventListener('focusin',onFocus);
-  doc.body.append(trigger,shortcuts);studio.append(backdrop);sync();
+  const navigation=make('nav','studio-header-navigation');
+  navigation.setAttribute('aria-label','قائمة الاستوديو والحساب');
+  navigation.append(trigger,shortcuts);studio.querySelector('.topbar').prepend(navigation);
+  studio.append(backdrop);sync();
   return {panel,trigger,open,close,sync,destroy(){
     close(false);disposed=true;saveSource?.classList.remove('studio-command-original-save');
     saveProxy?.remove();
@@ -265,7 +268,7 @@ export function mountCommandMenu(studio) {
     emptyCategory.remove();groupBar.remove();header.remove();backdrop.remove();trigger.remove();
     worksButton.removeEventListener('click',openWorks);
     exitButton.removeEventListener('click',signOut);
-    shortcuts.remove();
+    shortcuts.remove();navigation.remove();
     quickBar.remove();studio.classList.remove('studio-quick-format-open');
     delete studio.dataset.commandMenuReady;studio.classList.remove('command-menu-open');
     for(const [name,value] of before)if(value===null)panel.removeAttribute(name);else panel.setAttribute(name,value);

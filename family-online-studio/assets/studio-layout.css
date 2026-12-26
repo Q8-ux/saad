@@ -107,3 +107,17 @@
 @media screen and (max-height: 560px) and (max-width: 1100px) {
   .studio:not(.book-studio) > .topbar { padding-block: 4px; }
 }
+
+@media screen {
+  .studio[data-command-menu-ready] > .topbar { flex-wrap: wrap; }
+  .studio-header-navigation {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    grid-column: 1 / -1; grid-row: 2; flex: 1 0 100%; width: 100%; min-width: 0;
+  }
+  .studio-header-navigation :is(.studio-command-toggle, .studio-quick-navigation) {
+    position: static !important; inset: auto !important; max-width: 100%;
+    width: auto; margin: 0; z-index: auto;
+  }
+  .studio-header-navigation .studio-quick-navigation { display: flex; flex-wrap: wrap; min-width: 0; }
+  .studio-header-navigation button { min-height: 44px; }
+}
