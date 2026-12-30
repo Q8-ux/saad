@@ -68,6 +68,31 @@ test('configured GPT-4.1 model can research, draft, extract, dictate, chat and u
   assert.deepEqual(requests[1].text.format.schema, schema);
 });
 
+test('legal document OCR uses original vision detail on current GPT-5.6 and keeps the result private', async () => {
+  const requests = [];
+  const { api } = client('gpt-5.6', upstream(requests));
+  const result = await api.analyzeLegalDocuments([
+    new File(['synthetic image fixture only'], 'synthetic.png', { type: 'image/png' }),
+  ]);
+  const imagePart = requests[0].input[0].content.find(part => part.type === 'input_image');
+  assert.equal(imagePart.detail, 'original');
+  assert.equal(result.ocrPipeline, 'openai_vision_original');
+  assert.equal(result.ocrPipelineRevision, 'ocr-original-2026-12-30');
+  assert.equal(requests[0].store, false);
+});
+
+test('legacy vision models use high detail instead of an unsupported original setting', async () => {
+  const requests = [];
+  const { api } = client('gpt-4.1-mini', upstream(requests));
+  const result = await api.analyzeLegalDocuments([
+    new File(['synthetic image fixture only'], 'synthetic.png', { type: 'image/png' }),
+  ]);
+  const imagePart = requests[0].input[0].content.find(part => part.type === 'input_image');
+  assert.equal(imagePart.detail, 'high');
+  assert.equal(result.ocrPipeline, 'openai_vision_high');
+  assert.equal(requests[0].store, false);
+});
+
 test('reasoning model retains low effort and incomplete drafting remains an error', async () => {
   const requests = [];
   const { api } = client('gpt-5.6', upstream(requests));
