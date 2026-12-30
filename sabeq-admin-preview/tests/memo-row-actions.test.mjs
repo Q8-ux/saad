@@ -50,13 +50,13 @@ test('lawyer notes open a chat composer and submit the exact memo with typed tex
   const note='تصحيح اصطناعي للمذكرة: راجع الطلبات ولا توقف المسودة بسبب نقص بيانات غير جوهري.';
   const transcript='تفريغ صوتي اصطناعي للمراجعة.';
   const f=fixture({respond(url,init){
-    const path=new URL(url).pathname;
+    const parsed=new URL(url),path=parsed.pathname,requestId=parsed.searchParams.get('id')||'case-A';
     if(path.includes('/memo-lawyer-notes')){
       if(init?.method==='POST'){
         assert.deepEqual(JSON.parse(init.body),{id:'case-A',noteText:note,transcriptText:transcript,expectedHash:'case-A-hash',expectedRevision:2});
         return Response.json({requestId:'case-A',status:'needs_review',ready:true});
       }
-      return Response.json({requestId:'case-A',notes:[]});
+      return Response.json({requestId,notes:[]});
     }
   }});
   await f.action('case-A','lawyer-notes');
