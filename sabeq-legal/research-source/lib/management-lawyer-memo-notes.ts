@@ -187,8 +187,8 @@ export async function applyLawyerMemoNotes(data: Record<string, unknown>, actor:
         "INSERT INTO management_memo_revisions (id, request_id, revision, before_text, after_text, before_status, before_error_code, created_by) SELECT ?, id, ?, output_text, ?, status, error_code, ? FROM management_memo_requests WHERE id = ? AND output_text = ? AND status = ? AND error_code = ? AND (SELECT COALESCE(MAX(revision), 0) FROM management_memo_revisions WHERE request_id = ?) = ?",
       ).bind(changeId, revision, revised, actor, id, row.output_text, row.status, row.error_code, id, currentRevision),
       db.prepare(
-        "UPDATE management_memo_requests SET output_text = ?, status = 'needs_review', error_code = 'lawyer_notes_revision', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND output_text = ? AND EXISTS (SELECT 1 FROM management_memo_revisions WHERE request_id = ? AND revision = ?)",
-      ).bind(revised, id, row.output_text, id, revision),
+        "UPDATE management_memo_requests SET output_text = ?, status = 'needs_review', error_code = 'lawyer_notes_revision', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND output_text = ? AND EXISTS (SELECT 1 FROM management_memo_revisions WHERE id = ? AND request_id = ? AND revision = ?)",
+      ).bind(revised, id, row.output_text, changeId, id, revision),
     ]);
     const noteResult = await db.prepare(
       "UPDATE management_memo_lawyer_notes SET status = 'applied', after_hash = ?, completed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'processing' AND EXISTS (SELECT 1 FROM management_memo_revisions WHERE id = ? AND request_id = ? AND revision = ? AND after_text = ?) AND EXISTS (SELECT 1 FROM management_memo_requests WHERE id = ? AND output_text = ? AND status = 'needs_review' AND error_code = 'lawyer_notes_revision')",
