@@ -77,7 +77,7 @@
     const requestToken=token;
     const listParams=path.startsWith('memos?')?new URLSearchParams(path.slice(6)):null,trashList=listParams?.get('view')==='trash'&&!listParams.has('id');
     const endpoint=trashList?'memo-trash?'+new URLSearchParams({offset:listParams.get('offset')||'0'}):path;
-    const timeout=path==='memo-repair'&&body?.action==='advance'?100_000:path.startsWith('memo-repair')?15_000:path==='memo-generation'?300_000:path==='office-report'?60_000:35_000;
+    const timeout=path==='memo-repair'&&body?.action==='advance'?100_000:path.startsWith('memo-repair')?15_000:path==='memo-generation'?300_000:path==='office-report'?60_000:path==='memo-lawyer-notes'?110_000:35_000;
     const response=await fetch(API+endpoint,{method:method || (body?'POST':'GET'),headers:{...(requestToken?{Authorization:'Bearer '+requestToken}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout)});
     const data=await response.json().catch(()=>({error:'لم تصل استجابة قابلة للقراءة.'}));
     if(response.status===401 && token===requestToken && !['exchange','password-login','password-recovery-request','password-recovery-confirm'].includes(path)) {token='';manager=null;sessionStorage.removeItem(SESSION);loginScreen('انتهت الجلسة. سجّل الدخول للمتابعة.');}
@@ -894,7 +894,7 @@
   }
   async function handleClick(event){const button=event.target.closest('button');if(!button)return;
     if(button.disabled)return;
-    if(button.dataset.lawyerNotesRecord){try{await toggleLawyerNotesRecording(button);}catch(error){toast(error.message||'تعذر تشغيل التسجيل الصوتي.');}return;}
+    if(button.hasAttribute('data-lawyer-notes-record')){try{await toggleLawyerNotesRecording(button);}catch(error){toast(error.message||'تعذر تشغيل التسجيل الصوتي.');}return;}
     if(memoTrashBusy&&!['logout','close-dialog'].includes(button.dataset.action))return;
     if(button.dataset.memoTrashCancel){memoTrashEpoch++;memoTrashConfirmation=null;dialog.close();updateMemoSelectionControls();return;}
     if(button.dataset.memoTrashClear){resetMemoSelection();updateMemoSelectionControls();return;}
