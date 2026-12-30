@@ -122,6 +122,9 @@ test('gateway text routes and council share the provider, while files and audio 
     assert.match(source.slice(start, source.indexOf('\n});', start)), /requireAi\(res\)/);
   }
   assert.match(source, /runLegalCouncil\(\{ client, model: AI_MODEL/);
+  assert.match(source, /detail: documentImageDetail\(DOCUMENT_MODEL\)/);
+  assert.match(source, /store: false/);
+  assert.match(source, /اقرأ كل صفحة وصورة قراءة بصرية كاملة/);
 });
 
 test('Heretic requires an explicit HTTPS authenticated endpoint and a model', () => {
