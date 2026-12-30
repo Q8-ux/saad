@@ -51,10 +51,12 @@ test('lawyer notes open a chat composer and submit the exact memo with typed tex
   const transcript='تفريغ صوتي اصطناعي للمراجعة.';
   const f=fixture({respond(url,init){
     const path=new URL(url).pathname;
-    if(path.endsWith('/memo-lawyer-notes')&&init.method==='GET')return Response.json({requestId:'case-A',notes:[]});
-    if(path.endsWith('/memo-lawyer-notes')&&init.method==='POST'){
-      assert.deepEqual(JSON.parse(init.body),{id:'case-A',noteText:note,transcriptText:transcript,expectedHash:'case-A-hash',expectedRevision:2});
-      return Response.json({requestId:'case-A',status:'needs_review',ready:true});
+    if(path.includes('/memo-lawyer-notes')){
+      if(init?.method==='POST'){
+        assert.deepEqual(JSON.parse(init.body),{id:'case-A',noteText:note,transcriptText:transcript,expectedHash:'case-A-hash',expectedRevision:2});
+        return Response.json({requestId:'case-A',status:'needs_review',ready:true});
+      }
+      return Response.json({requestId:'case-A',notes:[]});
     }
   }});
   await f.action('case-A','lawyer-notes');
