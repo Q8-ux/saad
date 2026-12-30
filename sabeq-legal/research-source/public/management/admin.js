@@ -77,12 +77,20 @@
     const requestToken=token;
     const listParams=path.startsWith('memos?')?new URLSearchParams(path.slice(6)):null,trashList=listParams?.get('view')==='trash'&&!listParams.has('id');
     const endpoint=trashList?'memo-trash?'+new URLSearchParams({offset:listParams.get('offset')||'0'}):path;
-    const timeout=path==='memo-repair'&&body?.action==='advance'?100_000:path.startsWith('memo-repair')?15_000:path==='memo-generation'?300_000:path==='office-report'?60_000:35_000;
+    const timeout=path==='memo-repair'&&body?.action==='advance'?100_000:path.startsWith('memo-repair')?15_000:path==='memo-generation'?300_000:path==='office-report'?60_000:path==='memo-lawyer-notes'?110_000:35_000;
     const response=await fetch(API+endpoint,{method:method || (body?'POST':'GET'),headers:{...(requestToken?{Authorization:'Bearer '+requestToken}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout)});
     const data=await response.json().catch(()=>({error:'لم تصل استجابة قابلة للقراءة.'}));
     if(response.status===401 && token===requestToken && !['exchange','password-login','password-recovery-request','password-recovery-confirm'].includes(path)) {token='';manager=null;sessionStorage.removeItem(SESSION);loginScreen('انتهت الجلسة. سجّل الدخول للمتابعة.');}
     if(!response.ok)throw Object.assign(Error(data.error||'تعذر الاتصال بخدمة الإدارة.'),{status:response.status});
     if(trashList){if(!Array.isArray(data.requests))throw Error('لم تصل سلة محذوفات قابلة للقراءة.');return {...data,memos:data.requests.map(row=>({...row,source:'hosted',isTrashed:true})),officialAvailable:false,officialError:''};}
+    return data;
+  }
+  async function apiMultipart(path,formData,signal) {
+    const requestToken=token;
+    const response=await fetch(API+path,{method:'POST',headers:requestToken?{Authorization:'Bearer '+requestToken}:{},body:formData,credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(80_000)]):AbortSignal.timeout(80_000)});
+    const data=await response.json().catch(()=>({error:'لم تصل استجابة قابلة للقراءة.'}));
+    if(response.status===401&&token===requestToken){token='';manager=null;sessionStorage.removeItem(SESSION);loginScreen('انتهت الجلسة. سجّل الدخول للمتابعة.');}
+    if(!response.ok)throw Object.assign(Error(data.error||'تعذر تحويل التسجيل إلى نص.'),{status:response.status});
     return data;
   }
   async function managementFile(path,signal) {
@@ -425,7 +433,7 @@
   }
   function memoListHTML(){visibleMemoSelection();return memoSelectionToolbar()+(memoView==='trash'?'<div class="banner" role="status">سلة المحذوفات — الطلبات محفوظة للاستعادة، ولم تمح أصولها نهائياً.</div>':`<div class="banner ok" role="status">فحص الطلبات الجديدة كل ٥ ثوانٍ. مصدر الطلبات الحالي: قاعدة بيانات الموقع الرسمية المشتركة. المعروض ${n(rows.length)} طلبًا في الصفحة الحالية. <button type="button" data-action="refresh">مزامنة الطلبات الآن</button></div>`)+(memoView==='trash'?'':connectionNotice(memoArchiveAvailable,memoArchiveError))+panel(memoView==='trash'?'سلة المحذوفات':memoView==='generated'?'المذكرات المولدة':'سجل طلبات التوليد',rows.length?`<div class="table-scroll" tabindex="0" role="region" aria-label="جدول السجلات — مرر أفقياً على الجوال"><table><thead><tr>${memoSelectionHeader()}<th>العميل / الطلب</th><th>القضية</th><th>صيغة المستند</th><th>الحالة</th><th>آخر تعديل</th><th class="memo-row-action">الإجراءات</th></tr></thead><tbody>${rows.map(row=>`<tr>${memoSelectionCell(row)}<td>${row.isTrashed?`<strong>${esc(row.client_name||'طلب مذكرة')}</strong>`:`<button class="text-button" data-memo="${esc(row.id)}">${esc(row.client_name||'طلب مذكرة')}</button>`}</td><td>${esc(row.case_type||'غير محدد')}<small>${esc(row.case_number||'بدون رقم قضية')} · ${esc(memoOrigin(row))} · ${esc(states[row.visitor_type]||'سجل محفوظ')}</small></td><td>${memoDocumentLabel(row)}</td><td>${row.isTrashed?badge('في سلة المحذوفات','warning'):memoStatusBadge(row)}${row.isTrashed?'':memoFailureSummary(row)}</td><td>${date(row.updated_at||row.created_at)}</td><td class="memo-row-action">${row.isTrashed?'<span class="muted">استخدم الاستعادة المحددة</span>':memoRowControls(row)}</td></tr>`).join('')}</tbody></table></div>`:empty(memoView==='trash'?'سلة المحذوفات فارغة.':memoView==='generated'?'لا توجد مذكرات مولدة تطابق البحث.':'لا توجد طلبات مطابقة في المصادر المتاحة.'))+pager();}
   function memoDocumentLabel(row){const result=row.documentClassification;return `<strong>${esc(result?.label||'غير محدد')}</strong>${result?.needsReview?'<small>تعارض مع الصيغة المطلوبة — يحتاج مراجعة</small>':''}`;}
-  function memoRowControls(row){return `<div class="memo-row-controls"><button type="button" class="secondary" data-memo-actions="${esc(row.id)}" aria-label="إجراءات مذكرة ${esc(row.client_name||row.case_number||'الطلب')}">الإجراءات</button>${memoDirectExportControls(row)}</div>`;}
+  function memoRowControls(row){return `<div class="memo-row-controls">${canReviewMemos()&&!row.isTrashed&&/^[A-Za-z0-9_-]+$/.test(row.id)?`<button type="button" class="secondary" data-memo-row-id="${esc(row.id)}" data-memo-row-action="lawyer-notes">ملاحظات المحامي</button>`:""}<button type="button" class="secondary" data-memo-actions="${esc(row.id)}" aria-label="إجراءات مذكرة ${esc(row.client_name||row.case_number||'الطلب')}">الإجراءات</button>${memoDirectExportControls(row)}</div>`;}
   function memoDirectExportControls(memo){
     if(!canReviewMemos()||memo.isTrashed)return '';
     const id=esc(memo.id);
@@ -483,9 +491,9 @@
     finally{repairPumpBusy=false;}
   }
   function memoActionControls(memo){
-    const review=canReviewMemos(),hasText=memoHasOutput(memo)&&memo.status!=='running';
+    const review=canReviewMemos(),hasText=memoHasOutput(memo)&&memo.status!=='running',lawyerNotesAvailable=review&&/^[A-Za-z0-9_-]+$/.test(memo.id)&&memo.source!=='official';
     const action=(name,label,enabled=true)=>`<button type="button" data-memo-row-id="${esc(memo.id)}" data-memo-row-action="${name}"${enabled?'':' disabled'}>${label}</button>`;
-    return `<div class="memo-action-grid">${action('view','عرض المذكرة والطلب')}${canLinkMemoJudgments(memo)?action('judgments','ربط حكم تمييز'):''}${review?[
+    return `<div class="memo-action-grid">${lawyerNotesAvailable?action('lawyer-notes','ملاحظات المحامي'):''}${action('view','عرض المذكرة والطلب')}${canLinkMemoJudgments(memo)?action('judgments','ربط حكم تمييز'):''}${review?[
       canSaveOfficeDraft(memo)?action('office-draft','حفظ مسودة للمراجعة'):action('edit','تعديل وحفظ',hasText&&memo.edit?.editable),
       action('text','حفظ نسخة نصية',hasText),action('word','تصدير Word',hasText),
       action('print','طباعة / حفظ PDF',hasText),memoSmartRepairButton(memo),action('share','مشاركة',hasText),
@@ -694,7 +702,7 @@
   async function handleMemoRowAction(button){
     const id=button.dataset.memoRowId,action=button.dataset.memoRowAction;
     if(action==='repair'){await runSmartMemoRepair(id);return;}
-    if(['view','edit','history','judgments','office-draft'].includes(action)){await openMemo(id,action);return;}
+    if(['view','edit','history','judgments','office-draft','lawyer-notes'].includes(action)){await openMemo(id,action);return;}
     if(!canReviewMemos())throw Error('هذا الإجراء متاح للمشرف فقط.');
     const session=token,account=manager,revision=++memoOpenRevision;
     const memo=action==='file'?await fullMemoFile(id):(await api('memos?id='+encodeURIComponent(id))).memo;
@@ -743,6 +751,70 @@
     const linked=new Set(saved.links.map(row=>row.judgmentId));
     const candidates=catalogue.judgments.filter(row=>row.status==='reviewed'&&Number.isSafeInteger(row.id)&&!linked.has(row.id));
     openDetail(`<header class="record-heading"><h2 id="memo-detail-title" class="detail-title">أحكام التمييز — ${esc(memo.client_name||'طلب مذكرة')}</h2><p>الربط يحفظ المرجع مع هذه المذكرة؛ لا يغيّر نصها أو يعتمد انطباق الحكم عليها.</p></header><div class="record-scroll"><h3>الأحكام المرتبطة</h3>${saved.links.map(row=>memoJudgmentCard(row)).join('')||'<p>لم تُربط أحكام بهذه المذكرة بعد.</p>'}<h3>ابحث في الأحكام المراجعة</h3><form data-form="memo-judgment-search"><div class="form-grid">${input('appealNumber','رقم الطعن',filters.appealNumber,'inputmode="numeric" maxlength="12"')}${input('appealYear','سنة الطعن',filters.appealYear,'inputmode="numeric" maxlength="4"')}</div><button type="submit">بحث</button></form>${catalogue.hasMore?'<p>تظهر أحدث النتائج المطابقة فقط؛ ابحث برقم الطعن والسنة لإظهار حكم آخر.</p>':''}${candidates.map(row=>memoJudgmentCard(row,`<p class="record-prose">${esc(row.quote)}</p><button type="button" data-memo-link-judgment="${row.id}" data-memo-link-id="${esc(memo.id)}">ربط بهذا الطلب</button>`)).join('')||'<p>لا توجد أحكام مراجعة متاحة للربط ضمن النتائج.</p>'}<button type="button" data-memo-current="true">العودة إلى المذكرة</button></div>`,true);
+  }
+  let lawyerNotesRecorder=null,lawyerNotesStream=null,lawyerNotesChunks=[];
+  const lawyerNotesStatusLabel=status=>({processing:'قيد المعالجة',applied:'طُبقت على نسخة جديدة',waiting_for_draft:'بانتظار المسودة',failed:'تعذر التطبيق'}[status]||status||'مسجلة');
+  function discardLawyerNotesRecording(){
+    const recorder=lawyerNotesRecorder,stream=lawyerNotesStream;
+    lawyerNotesRecorder=null;lawyerNotesStream=null;lawyerNotesChunks=[];
+    if(recorder){recorder.ondataavailable=null;recorder.onerror=null;recorder.onstop=null;try{if(recorder.state!=='inactive')recorder.stop();}catch{}}
+    stream?.getTracks().forEach(track=>track.stop());
+  }
+  async function toggleLawyerNotesRecording(button){
+    const form=button.closest('form'),id=form?.dataset.memoId;
+    if(!form||!id||currentMemo?.id!==id)throw Error('افتح ملاحظات المذكرة المطلوبة قبل التسجيل.');
+    const status=form.querySelector('[data-lawyer-notes-recording-status]');
+    if(lawyerNotesRecorder?.state==='recording'){
+      button.textContent='جارٍ إيقاف التسجيل…';button.disabled=true;lawyerNotesRecorder.stop();return;
+    }
+    if(!globalThis.navigator?.mediaDevices?.getUserMedia||!globalThis.MediaRecorder)throw Error('التسجيل الصوتي غير متاح في هذا المتصفح. اكتب الملاحظة في الخانة.');
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    const candidates=['audio/webm;codecs=opus','audio/webm','audio/mp4'];
+    const mime=candidates.find(value=>MediaRecorder.isTypeSupported?.(value))||'';
+    let recorder;
+    try{recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);}catch{stream.getTracks().forEach(track=>track.stop());throw Error('تعذر تشغيل التسجيل الصوتي. اكتب الملاحظة في الخانة.');}
+    lawyerNotesRecorder=recorder;lawyerNotesStream=stream;lawyerNotesChunks=[];
+    button.textContent='إيقاف التسجيل';button.setAttribute('aria-pressed','true');if(status)status.textContent='جارٍ التسجيل… اضغط لإيقافه';
+    recorder.ondataavailable=event=>{if(event.data?.size)lawyerNotesChunks.push(event.data);};
+    recorder.onerror=()=>{try{if(recorder.state!=='inactive')recorder.stop();}catch{}};
+    recorder.onstop=async()=>{
+      const chunks=lawyerNotesChunks.slice(),activeStream=lawyerNotesStream;
+      lawyerNotesRecorder=null;lawyerNotesStream=null;lawyerNotesChunks=[];
+      activeStream?.getTracks().forEach(track=>track.stop());
+      button.disabled=false;button.textContent='تسجيل صوتي';button.setAttribute('aria-pressed','false');
+      if(!form.isConnected||form.dataset.memoId!==id||currentMemo?.id!==id)return;
+      if(!chunks.length){if(status)status.textContent='لم يصل تسجيل صالح.';toast('لم يلتقط التسجيل كلاماً.');return;}
+      try{
+        if(status)status.textContent='جارٍ استخراج الكلام…';
+        const type=recorder.mimeType||'audio/webm';
+        const extension=type.includes('mp4')?'m4a':'webm';
+        const formData=new FormData();
+        formData.append('audio',new Blob(chunks,{type}), 'lawyer-memo-note.'+extension);
+        formData.append('language','ar');formData.append('memoId',id);
+        const result=await apiMultipart('memo-lawyer-notes-transcribe',formData);
+        const transcript=String(result.text||'').trim();
+        if(!transcript)throw Error('لم يصل تفريغ نصي صالح.');
+        const field=form.querySelector('[name="noteText"]'),hidden=form.querySelector('[name="transcriptText"]');
+        if(!field)throw Error('تعذر العثور على خانة ملاحظات المحامي.');
+        field.value=field.value.trim()?field.value.trim()+'\n\n'+transcript:transcript;
+        if(hidden)hidden.value=hidden.value.trim()?hidden.value.trim()+'\n\n'+transcript:transcript;
+        field.dispatchEvent(new Event('input',{bubbles:true}));field.focus();
+        if(status)status.textContent='أُضيف التفريغ إلى خانة الدردشة ويمكنك مراجعته قبل الإرسال.';
+        toast('أُضيف التفريغ الصوتي إلى خانة الملاحظات.');
+      }catch(error){if(status)status.textContent='تعذر التفريغ؛ يمكنك الكتابة أو المحاولة مجدداً.';toast(error.message||'تعذر تفريغ التسجيل.');}
+    };
+    recorder.start(250);
+  }
+  async function openLawyerMemoNotes(memo){
+    if(!canReviewMemos()||!memo?.id||!/^[A-Za-z0-9_-]+$/.test(memo.id)||memo.source==='official')throw Error('ملاحظات المحامي متاحة للمذكرات المستضافة القابلة للتعديل فقط.');
+    const revision=++memoOpenRevision,session=token,account=manager;
+    const data=await api('memo-lawyer-notes?id='+encodeURIComponent(memo.id));
+    if(revision!==memoOpenRevision||session!==token||account!==manager||currentMemo?.id!==memo.id)return;
+    if(data.requestId!==memo.id||!Array.isArray(data.notes))throw Error('لم تتطابق ملاحظات المحامي مع المذكرة المختارة.');
+    const messages=data.notes.map(note=>'<article class="lawyer-notes-message '+esc(note.status||'')+'"><div class="lawyer-notes-message-meta"><span>ملاحظة المحامي</span><time>'+esc(date(note.created_at))+'</time><b>'+esc(lawyerNotesStatusLabel(note.status))+'</b></div><p>'+esc(note.combined_text||'')+'</p></article>').join('');
+    const empty='<p class="lawyer-notes-empty">لا توجد ملاحظات سابقة. اكتب أول ملاحظة أو سجّلها صوتياً.</p>';
+    const hash=currentMemo.edit?.hash||'',memoRevision=Number(currentMemo.edit?.revision||0);
+    openDetail('<header class="record-heading"><h2 id="memo-detail-title" class="detail-title">ملاحظات المحامي حول توليد المذكرة</h2><p>'+esc(memo.client_name||'طلب مذكرة')+' · <bdi>'+esc(memo.case_number||memo.id)+'</bdi></p><p class="service-status">اكتب التصحيح أو النقاط التي تريد تجاوزها. إذا سجّلت صوتاً سيُفرّغ داخل الخانة نفسها، ويمكنك تعديله قبل الإرسال.</p></header><div class="record-scroll"><section class="lawyer-notes-chat" aria-label="محادثة ملاحظات المحامي"><div class="lawyer-notes-thread">'+(messages||empty)+'</div><form data-form="memo-lawyer-notes" data-memo-id="'+esc(memo.id)+'" data-memo-hash="'+esc(hash)+'" data-memo-revision="'+memoRevision+'"><label class="field lawyer-notes-composer"><span>ملاحظة التصحيح أو التجاوز</span><textarea name="noteText" dir="rtl" lang="ar" rows="6" maxlength="20000" required minlength="3" placeholder="اكتب ملاحظتك هنا… أو سجّلها بالصوت ثم راجع التفريغ قبل الإرسال"></textarea></label><input type="hidden" name="transcriptText" value=""><div class="lawyer-notes-composer-tools"><button type="button" class="secondary" data-lawyer-notes-record aria-pressed="false">تسجيل صوتي</button><span class="service-status" data-lawyer-notes-recording-status>التفريغ الصوتي سيُضاف إلى الخانة نفسها ولا يُحفظ قبل الإرسال.</span></div><p class="service-status">سيطبّق النظام الملاحظات على هذه المذكرة فقط. عند نجاح التصحيح تُحفظ النسخة السابقة ويُترك الناتج بانتظار المراجعة القانونية.</p><div class="actions"><button class="primary" type="submit">إرسال الملاحظات وتصحيح المذكرة</button><button type="button" data-memo-current="true">العودة إلى المذكرة</button></div></form></section></div>',true);
   }
   function editMemo(text,officeDraft=false) {
     if(officeDraft?!canSaveOfficeDraft(currentMemo):!canReviewMemos()||!currentMemo?.edit?.editable||!memoHasOutput(currentMemo)||currentMemo.status==='running')throw Error(officeDraft?'حفظ مسودة المكتب غير متاح لهذا السجل.':'تعديل النص متاح للمشرف على الطلبات ذات النص المحفوظ فقط.');
@@ -814,6 +886,7 @@
     currentMemo=data.memo;
     if(mode==='edit')editMemo();
     else if(mode==='office-draft')editMemo(undefined,true);
+    else if(mode==='lawyer-notes')await openLawyerMemoNotes(currentMemo);
     else if(mode==='judgments')await openMemoJudgments(currentMemo);
     else if(mode==='history'){
       if(!canReviewMemos()||!currentMemo.edit?.editable)throw Error('سجل النسخ غير متاح لهذا السجل.');
@@ -827,13 +900,14 @@
   }
   async function handleClick(event){const button=event.target.closest('button');if(!button)return;
     if(button.disabled)return;
+    if(button.hasAttribute?.('data-lawyer-notes-record')||button.dataset.lawyerNotesRecord){try{await toggleLawyerNotesRecording(button);}catch(error){toast(error.message||'تعذر تشغيل التسجيل الصوتي.');}return;}
     if(memoTrashBusy&&!['logout','close-dialog'].includes(button.dataset.action))return;
     if(button.dataset.memoTrashCancel){memoTrashEpoch++;memoTrashConfirmation=null;dialog.close();updateMemoSelectionControls();return;}
     if(button.dataset.memoTrashClear){resetMemoSelection();updateMemoSelectionControls();return;}
     if(button.dataset.memoTrashView){if(!canManageMemoTrash())return;resetMemoSelection();memoView=button.dataset.memoTrashView==='trash'?'trash':'all';offset=0;query='';memoStatus='';await load();return;}
-    if(button.dataset.section){if(busy||!canSection(button.dataset.section))return;resetMemoSelection();pendingMemoId='';sessionStorage.removeItem(RECORD);globalThis.SabeqControl?.leave();globalThis.SabeqProgrammer?.leave();globalThis.SabeqLegislation?.leave();section=button.dataset.section;sessionStorage.setItem('sabeq-admin-section',section);history.replaceState(null,'',location.pathname+'#'+section);offset=0;query='';memoStatus='';memoView='all';document.querySelectorAll('[data-section]').forEach(b=>{b.classList.toggle('active',b.dataset.section===section);if(b.closest('nav')){if(b.dataset.section===section)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}});document.getElementById('section-title').textContent=labels[section];document.querySelector('.sidebar').classList.remove('open');document.querySelector('.scrim').classList.remove('open');document.querySelector('.mobile-menu').setAttribute('aria-expanded','false');await load();return;}
+    if(button.dataset.section){if(busy||!canSection(button.dataset.section))return;discardLawyerNotesRecording();resetMemoSelection();pendingMemoId='';sessionStorage.removeItem(RECORD);globalThis.SabeqControl?.leave();globalThis.SabeqProgrammer?.leave();globalThis.SabeqLegislation?.leave();section=button.dataset.section;sessionStorage.setItem('sabeq-admin-section',section);history.replaceState(null,'',location.pathname+'#'+section);offset=0;query='';memoStatus='';memoView='all';document.querySelectorAll('[data-section]').forEach(b=>{b.classList.toggle('active',b.dataset.section===section);if(b.closest('nav')){if(b.dataset.section===section)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}});document.getElementById('section-title').textContent=labels[section];document.querySelector('.sidebar').classList.remove('open');document.querySelector('.scrim').classList.remove('open');document.querySelector('.mobile-menu').setAttribute('aria-expanded','false');await load();return;}
     if(button.dataset.action==='menu'){const open=document.querySelector('.sidebar').classList.toggle('open');document.querySelector('.scrim').classList.toggle('open',open);document.querySelector('.mobile-menu').setAttribute('aria-expanded',String(open));return;}
-    if(button.dataset.action==='close-dialog'){memoTrashEpoch++;memoTrashConfirmation=null;memoOpenRevision++;preparedMemoShare=null;dialog.close();detail.replaceChildren();if(section==='memos')history.replaceState(null,'',location.pathname+'#memos');return;}
+    if(button.dataset.action==='close-dialog'){discardLawyerNotesRecording();memoTrashEpoch++;memoTrashConfirmation=null;memoOpenRevision++;preparedMemoShare=null;dialog.close();detail.replaceChildren();if(section==='memos')history.replaceState(null,'',location.pathname+'#memos');return;}
 
     if(['sign-in','switch-account'].includes(button.dataset.action)){button.disabled=true;try{await signIn(button.dataset.action==='switch-account');}catch{button.disabled=false;toast('يلزم السماح بتخزين الجلسة لإكمال الدخول.');}return;}
     if(button.dataset.action==='refresh'){globalThis.SabeqControl?.leave();globalThis.SabeqProgrammer?.leave();globalThis.SabeqLegislation?.leave();await load();return;}
@@ -879,7 +953,7 @@
       if(button.hasAttribute('data-verification-check')){verificationMail=await api('verification-email',{action:'check'});if(section==='mail'&&manager)renderMail();return;}
       if(button.dataset.action==='forgot-password'){recoveryRequestScreen();return;}
        if(button.dataset.action==='back-login'){loginScreen();return;}
-       if(button.dataset.action==='logout'){globalThis.SabeqControl?.leave();globalThis.SabeqProgrammer?.clear();globalThis.SabeqLegislation?.leave();await api('logout',{});token='';manager=null;sessionStorage.removeItem(SESSION);sessionStorage.removeItem(RECORD);pendingMemoId='';snapshot=null;rows=[];detail.replaceChildren();if(dialog.open)dialog.close();loginScreen('تم تسجيل الخروج.');}
+       if(button.dataset.action==='logout'){discardLawyerNotesRecording();globalThis.SabeqControl?.leave();globalThis.SabeqProgrammer?.clear();globalThis.SabeqLegislation?.leave();await api('logout',{});token='';manager=null;sessionStorage.removeItem(SESSION);sessionStorage.removeItem(RECORD);pendingMemoId='';snapshot=null;rows=[];detail.replaceChildren();if(dialog.open)dialog.close();loginScreen('تم تسجيل الخروج.');}
       if(button.dataset.userEdit){const u=rows.find(row=>row.id===button.dataset.userEdit);if(!u)throw Error('لم يعد الحساب في الصفحة الحالية.');openDetail(`<h2 class="detail-title">إدارة حساب المستخدم</h2><p class="detail-meta"><bdi>${esc(u.email)}</bdi></p><form data-form="user-edit"><input type="hidden" name="id" value="${esc(u.id)}">${input('name','الاسم',u.name,'required minlength="2" maxlength="120"')}${input('phone','الهاتف',u.phone,'dir="ltr" maxlength="40"')}<label class="field"><span>حالة الحساب</span><select name="status"><option value="active" ${u.status==='active'?'selected':''}>نشط</option><option value="suspended" ${u.status==='suspended'?'selected':''}>موقوف</option></select></label><div class="form-grid">${input('memoLimit','حد المذكرات الشهري',u.memo_limit,'required type="number" min="-1" max="500" step="1"')}${input('assistantLimit','حد استخدام المساعد الشهري',u.assistant_limit,'required type="number" min="-1" max="5000" step="1"')}</div><p class="service-status">القيمة 0 تمنع الاستخدام، و−1 تعني غير محدود. إيقاف الحساب ينهي جلساته دون حذف سجلاته.</p><button class="primary" type="submit">حفظ بيانات الحساب</button></form>`);}
       if(button.dataset.sadadReconcile){openDetail(`<h2 class="detail-title">مطابقة فاتورة سداد</h2><p>أدخل معرف الفاتورة من حساب سداد. يتحقق الخادم من مرجع الطلب والمبلغ والعملة قبل ربطها. هذه العملية لا تنشئ فاتورة أو تسحب رسوماً.</p><form data-form="sadad-reconcile"><input type="hidden" name="paymentId" value="${esc(button.dataset.sadadReconcile)}">${input('invoiceId','معرف فاتورة سداد','','required inputmode="numeric" pattern="[0-9]+" dir="ltr"')}<button class="primary" type="submit">تحقق وطابق الفاتورة</button></form>`);}
       if(button.hasAttribute('data-sadad-test')){paymentsData=await api('payments',{action:'test'});renderPayments();toast('نجحت مصادقة سداد. لم تنشأ فاتورة ولم تُسحب رسوم.');}
@@ -898,7 +972,7 @@
       if(button.dataset.memoReviewed){const id=currentMemo.id;await api('memo-review',{id,expectedHash:currentMemo.edit.hash});await openMemo(id);await load();toast('سُجّلت مراجعة المكتب لهذه النسخة؛ لا يعني ذلك اعتمادها للإيداع.');}
       if(button.dataset.memoHistory)await memoHistory();
       if(button.dataset.memoVersion)await showMemoVersion(Number(button.dataset.memoVersion));
-      if(button.dataset.memoCurrent)await openMemo(currentMemo.id);
+      if(button.dataset.memoCurrent){discardLawyerNotesRecording();await openMemo(currentMemo.id);}
       if(button.dataset.memoRestore){const data=await api('memo-revision?id='+encodeURIComponent(currentMemo.id)+'&revision='+encodeURIComponent(button.dataset.memoRestore));editMemo(editableMemoText(data.revision.before_text));}
       if(button.dataset.memo)await openMemo(button.dataset.memo);
       if(button.dataset.message!==undefined){const m=rows[Number(button.dataset.message)];openDetail(`<h2 class="detail-title">${esc(m.subject)}</h2><p class="detail-meta">${esc(m.sender)} · <bdi>${esc(m.email||'')}</bdi> · ${date(m.received_at)}</p><div class="mail-preview">${esc(m.body_text||'لا يوجد نص محفوظ.')}</div>${m.source!=='official'?`<div class="actions"><button data-message-read="${esc(m.id)}">تحديد كمقروء</button><button data-message-archive="${esc(m.id)}">أرشفة</button></div>`:''}`);}
@@ -934,6 +1008,15 @@
         if(currentMemo===memo)await openMemo(id);offset=0;await load();
         toast(officeDraft?'حُفظت مسودة المكتب في الطلب نفسه — بانتظار المراجعة.':result.unchanged?'لم يتغير النص المحفوظ.':'حُفظت النسخة المصححة مع الاحتفاظ بالأصل. تبقى بانتظار المراجعة القانونية.');
       }
+      if(kind==='memo-lawyer-notes'){
+        const id=form.dataset.memoId,expectedHash=form.dataset.memoHash,expectedRevision=Number(form.dataset.memoRevision);
+        if(!canReviewMemos()||!id||currentMemo?.id!==id||currentMemo?.edit?.hash!==expectedHash||currentMemo.edit.revision!==expectedRevision)throw Error('تغيّرت المذكرة منذ فتح ملاحظاتها. أعد فتح النسخة الأحدث ثم أرسل من جديد.');
+        const session=token,memo=currentMemo;
+        const result=await api('memo-lawyer-notes',{id,noteText:values.noteText,transcriptText:values.transcriptText||'',expectedHash,expectedRevision});
+        if(session!==token||result.requestId!==id)throw Error('لم تتطابق نتيجة الملاحظات مع المذكرة المختارة.');
+        if(currentMemo===memo)await openMemo(id);offset=0;await load();
+        toast(result.status==='waiting_for_draft'?'حُفظت ملاحظات المحامي بانتظار إنشاء المسودة؛ لم يُخترع نص من دون أصل.':'طُبقت ملاحظات المحامي على نسخة جديدة وحُفظ الأصل — المذكرة بانتظار المراجعة.');
+      }
       if(kind==='user-search'){query=String(values.q||'');memoStatus=String(values.status||'');offset=0;await load();}
       if(kind==='user-edit'){await api('users',values);dialog.close();await load();toast('حُفظت بيانات المستخدم وحدود خدماته.');}
       if(kind==='mailbox-config'){mailboxData=await api('mailboxes',{...values,action:'save'});renderMailboxes();toast('حُفظ التفويض. اختبر الربط لجلب الحسابات.');}
@@ -958,8 +1041,8 @@
     }catch(error){if(kind==='password-login')loginScreen(error.message);else toast(error.message);}finally{if(kind==='password-login')form.elements.password.value='';button.disabled=false;}
   });
   document.addEventListener('change',async event=>{const node=event.target;if(node.dataset?.memoSelect!==undefined||node.dataset?.memoSelectPage!==undefined){changeMemoSelection(node);return;}if(node.name==='publicCheckoutEnabled'){const required=node.form.elements.required;required.disabled=!node.checked;if(!node.checked)required.checked=false;return;}if(!node.dataset.commandStatus)return;node.disabled=true;try{await api('commands',{id:node.dataset.commandStatus,status:node.value});toast('تم تحديث حالة الأمر.');}catch(error){toast(error.message);await load();}finally{node.disabled=false;}});
-  dialog.addEventListener('cancel',()=>{memoTrashEpoch++;memoTrashConfirmation=null;});
-  dialog.addEventListener('close',()=>{memoTrashEpoch++;memoTrashConfirmation=null;memoOpenRevision++;preparedMemoShare=null;officeReportPreview=null;detail.replaceChildren();currentMemo=null;});
+  dialog.addEventListener('cancel',()=>{discardLawyerNotesRecording();memoTrashEpoch++;memoTrashConfirmation=null;});
+  dialog.addEventListener('close',()=>{discardLawyerNotesRecording();memoTrashEpoch++;memoTrashConfirmation=null;memoOpenRevision++;preparedMemoShare=null;officeReportPreview=null;detail.replaceChildren();currentMemo=null;});
   async function boot(){
     try{
       const url=new URL(location.href),code=url.searchParams.get('code'),state=url.searchParams.get('state'),loginError=url.searchParams.get('login_error');

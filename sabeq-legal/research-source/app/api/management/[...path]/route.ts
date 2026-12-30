@@ -14,6 +14,7 @@ import { getD1 } from "@/db";
 import { assertManagementOrigin, assertManagerAction, exchangeManagerCode, managementJson, managementCorsResponse, managerLogin, managerProfile, passwordManagerLogin, requireManager } from "@/lib/management-auth";
 import { bridgeKeys, managerInbox, managerMemos, managerSnapshot, managerUpdates } from "@/lib/management-data";
 import { readMemoRevision, saveMemoRevision } from "@/lib/management-memo-revisions";
+import { applyLawyerMemoNotes, readLawyerMemoNotes, transcribeLawyerMemoNote } from "@/lib/management-lawyer-memo-notes";
 import { mailAction, operationEvent, whatsappAction } from "@/lib/management-integrations";
 import { verificationEmailAction } from "@/lib/verification-email-settings";
 import { metaProviderAction } from "@/lib/text-provider-settings";
@@ -57,6 +58,7 @@ async function managementGet(request: Request) {
     if (action === "ready-forms") return managementJson({ forms: await listReadyForms() });
     if (action === "memos") return managementJson(await managerMemos(url));
     if (action === "memo-revision") return managementJson(await readMemoRevision(url));
+    if (action === "memo-lawyer-notes") return managementJson(await readLawyerMemoNotes(url));
     if (action === "inbox") return managementJson(await managerInbox(url));
     if (action === "updates") return managementJson(await managerUpdates());
     if (action === "whatsapp") return managementJson(await whatsappAction(null, manager.email));
@@ -68,7 +70,14 @@ async function managementGet(request: Request) {
 async function managementPost(request: Request) {
   try {
     assertManagementOrigin(request);
-    const action = actionPath(request), data = await readJsonObject(request, action === "password-login" ? 4_096 : action === "memo-revision" ? 500_000 : action === "site" ? 200_000 : 20_000);
+    const action = actionPath(request);
+    if (action === "memo-lawyer-notes-transcribe") {
+      const manager = await requireManager(request);
+      assertManagerAction(manager, action, "POST");
+      await enforceRateLimit(request, "management-lawyer-memo-transcribe", 30);
+      return managementJson(await transcribeLawyerMemoNote(request));
+    }
+    const data = await readJsonObject(request, action === "password-login" ? 4_096 : action === "memo-revision" ? 500_000 : action === "memo-lawyer-notes" ? 60_000 : action === "site" ? 200_000 : 20_000);
     if (action === "exchange") { await enforceRateLimit(request, "management-exchange", 30); return managementJson(await exchangeManagerCode(data)); }
     if (action === "password-login") return managementJson(await passwordManagerLogin(request, data));
     if (action === "password-recovery-request") {
@@ -87,6 +96,10 @@ async function managementPost(request: Request) {
       return managementJson(await metaProviderAction(data, manager.email, request.signal));
     }
     if (action === "memo-revision") return managementJson(await saveMemoRevision(data, manager.email));
+    if (action === "memo-lawyer-notes") {
+      await enforceRateLimit(request, "management-lawyer-memo-notes", 20);
+      return managementJson(await applyLawyerMemoNotes(data, manager.email, request.signal));
+    }
     if (action === "gmail") {
       await enforceRateLimit(request, data.action === "send-test" ? "gmail-test" : "gmail-management", data.action === "send-test" ? 5 : 30);
       return managementJson(await gmailAction(data, manager.email, request));

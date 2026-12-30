@@ -78,6 +78,21 @@ html:has(dialog.memo-detail[open]){overflow:hidden}
 .memo-action-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-block:12px 24px}
 .memo-action-grid button{text-align:start;min-height:52px}
 .memo-action-grid button:disabled{cursor:not-allowed}
+.lawyer-notes-chat{display:grid;gap:18px;max-inline-size:920px;margin-inline:auto}
+.lawyer-notes-thread{display:grid;gap:12px;max-block-size:430px;overflow:auto;padding:18px;border:1px solid var(--line);border-radius:18px;background:linear-gradient(180deg,#f7fbfc,#eef5f6)}
+.lawyer-notes-message{padding:14px 16px;border:1px solid var(--line);border-inline-start:4px solid var(--accent,#17677a);border-radius:14px;background:#fff;box-shadow:0 3px 12px rgb(23 103 122 / 7%);white-space:pre-wrap;overflow-wrap:anywhere}
+.lawyer-notes-message.applied{border-inline-start-color:#2d7d46}
+.lawyer-notes-message.failed{border-inline-start-color:#ad3f3f}
+.lawyer-notes-message.waiting_for_draft{border-inline-start-color:#b78322}
+.lawyer-notes-message-meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-block-end:8px;color:var(--muted);font-size:13px}
+.lawyer-notes-message-meta b{color:var(--accent,#17677a);font-weight:700}
+.lawyer-notes-message p{margin:0;line-height:1.9}
+.lawyer-notes-empty{margin:0;padding:22px;text-align:center;color:var(--muted)}
+.lawyer-notes-composer{padding:16px;border:1px solid var(--line);border-radius:18px;background:#fff;box-shadow:0 5px 18px rgb(13 54 67 / 8%)}
+.lawyer-notes-composer textarea{min-block-size:150px;border:0;outline:0;box-shadow:none;border-radius:12px;background:#fbfdfe}
+.lawyer-notes-composer-tools{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-block-start:10px}
+.lawyer-notes-composer-tools .service-status{flex:1;min-inline-size:220px;margin:0;padding:0;border:0}
+@media(max-width:560px){.lawyer-notes-composer-tools{align-items:stretch;flex-direction:column}.lawyer-notes-composer-tools .service-status{min-inline-size:0}.lawyer-notes-message-meta{align-items:flex-start;flex-direction:column}}
 .memo-print-frame{position:fixed;inset:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none}
 @media(max-width:480px){.memo-action-grid{grid-template-columns:minmax(0,1fr)}.memo-row-action{min-width:112px;padding-inline:10px}}
 
