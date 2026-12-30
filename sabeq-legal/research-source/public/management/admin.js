@@ -894,7 +894,7 @@
   }
   async function handleClick(event){const button=event.target.closest('button');if(!button)return;
     if(button.disabled)return;
-    if(button.hasAttribute('data-lawyer-notes-record')){try{await toggleLawyerNotesRecording(button);}catch(error){toast(error.message||'تعذر تشغيل التسجيل الصوتي.');}return;}
+    if(button.hasAttribute?.('data-lawyer-notes-record')||button.dataset.lawyerNotesRecord){try{await toggleLawyerNotesRecording(button);}catch(error){toast(error.message||'تعذر تشغيل التسجيل الصوتي.');}return;}
     if(memoTrashBusy&&!['logout','close-dialog'].includes(button.dataset.action))return;
     if(button.dataset.memoTrashCancel){memoTrashEpoch++;memoTrashConfirmation=null;dialog.close();updateMemoSelectionControls();return;}
     if(button.dataset.memoTrashClear){resetMemoSelection();updateMemoSelectionControls();return;}
