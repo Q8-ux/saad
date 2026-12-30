@@ -752,6 +752,64 @@
     const candidates=catalogue.judgments.filter(row=>row.status==='reviewed'&&Number.isSafeInteger(row.id)&&!linked.has(row.id));
     openDetail(`<header class="record-heading"><h2 id="memo-detail-title" class="detail-title">أحكام التمييز — ${esc(memo.client_name||'طلب مذكرة')}</h2><p>الربط يحفظ المرجع مع هذه المذكرة؛ لا يغيّر نصها أو يعتمد انطباق الحكم عليها.</p></header><div class="record-scroll"><h3>الأحكام المرتبطة</h3>${saved.links.map(row=>memoJudgmentCard(row)).join('')||'<p>لم تُربط أحكام بهذه المذكرة بعد.</p>'}<h3>ابحث في الأحكام المراجعة</h3><form data-form="memo-judgment-search"><div class="form-grid">${input('appealNumber','رقم الطعن',filters.appealNumber,'inputmode="numeric" maxlength="12"')}${input('appealYear','سنة الطعن',filters.appealYear,'inputmode="numeric" maxlength="4"')}</div><button type="submit">بحث</button></form>${catalogue.hasMore?'<p>تظهر أحدث النتائج المطابقة فقط؛ ابحث برقم الطعن والسنة لإظهار حكم آخر.</p>':''}${candidates.map(row=>memoJudgmentCard(row,`<p class="record-prose">${esc(row.quote)}</p><button type="button" data-memo-link-judgment="${row.id}" data-memo-link-id="${esc(memo.id)}">ربط بهذا الطلب</button>`)).join('')||'<p>لا توجد أحكام مراجعة متاحة للربط ضمن النتائج.</p>'}<button type="button" data-memo-current="true">العودة إلى المذكرة</button></div>`,true);
   }
+  let lawyerNotesRecorder=null,lawyerNotesStream=null,lawyerNotesChunks=[];
+  const lawyerNotesStatusLabel=status=>({processing:'قيد المعالجة',applied:'طُبقت على نسخة جديدة',waiting_for_draft:'بانتظار المسودة',failed:'تعذر التطبيق'}[status]||status||'مسجلة');
+  async function toggleLawyerNotesRecording(button){
+    const form=button.closest('form'),id=form?.dataset.memoId;
+    if(!form||!id||currentMemo?.id!==id)throw Error('افتح ملاحظات المذكرة المطلوبة قبل التسجيل.');
+    const status=form.querySelector('[data-lawyer-notes-recording-status]');
+    if(lawyerNotesRecorder?.state==='recording'){
+      button.textContent='جارٍ إيقاف التسجيل…';button.disabled=true;lawyerNotesRecorder.stop();return;
+    }
+    if(!globalThis.navigator?.mediaDevices?.getUserMedia||!globalThis.MediaRecorder)throw Error('التسجيل الصوتي غير متاح في هذا المتصفح. اكتب الملاحظة في الخانة.');
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    const candidates=['audio/webm;codecs=opus','audio/webm','audio/mp4'];
+    const mime=candidates.find(value=>MediaRecorder.isTypeSupported?.(value))||'';
+    let recorder;
+    try{recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);}catch{stream.getTracks().forEach(track=>track.stop());throw Error('تعذر تشغيل التسجيل الصوتي. اكتب الملاحظة في الخانة.');}
+    lawyerNotesRecorder=recorder;lawyerNotesStream=stream;lawyerNotesChunks=[];
+    button.textContent='إيقاف التسجيل';button.setAttribute('aria-pressed','true');if(status)status.textContent='جارٍ التسجيل… اضغط لإيقافه';
+    recorder.ondataavailable=event=>{if(event.data?.size)lawyerNotesChunks.push(event.data);};
+    recorder.onerror=()=>{try{if(recorder.state!=='inactive')recorder.stop();}catch{}};
+    recorder.onstop=async()=>{
+      const chunks=lawyerNotesChunks.slice(),activeStream=lawyerNotesStream;
+      lawyerNotesRecorder=null;lawyerNotesStream=null;lawyerNotesChunks=[];
+      activeStream?.getTracks().forEach(track=>track.stop());
+      button.disabled=false;button.textContent='تسجيل صوتي';button.setAttribute('aria-pressed','false');
+      if(!form.isConnected||form.dataset.memoId!==id||currentMemo?.id!==id)return;
+      if(!chunks.length){if(status)status.textContent='لم يصل تسجيل صالح.';toast('لم يلتقط التسجيل كلاماً.');return;}
+      try{
+        if(status)status.textContent='جارٍ استخراج الكلام…';
+        const type=recorder.mimeType||'audio/webm';
+        const extension=type.includes('mp4')?'m4a':'webm';
+        const formData=new FormData();
+        formData.append('audio',new Blob(chunks,{type}), 'lawyer-memo-note.'+extension);
+        formData.append('language','ar');formData.append('memoId',id);
+        const result=await apiMultipart('memo-lawyer-notes-transcribe',formData);
+        const transcript=String(result.text||'').trim();
+        if(!transcript)throw Error('لم يصل تفريغ نصي صالح.');
+        const field=form.querySelector('[name="noteText"]'),hidden=form.querySelector('[name="transcriptText"]');
+        if(!field)throw Error('تعذر العثور على خانة ملاحظات المحامي.');
+        field.value=field.value.trim()?field.value.trim()+'\n\n'+transcript:transcript;
+        if(hidden)hidden.value=hidden.value.trim()?hidden.value.trim()+'\n\n'+transcript:transcript;
+        field.dispatchEvent(new Event('input',{bubbles:true}));field.focus();
+        if(status)status.textContent='أُضيف التفريغ إلى خانة الدردشة ويمكنك مراجعته قبل الإرسال.';
+        toast('أُضيف التفريغ الصوتي إلى خانة الملاحظات.');
+      }catch(error){if(status)status.textContent='تعذر التفريغ؛ يمكنك الكتابة أو المحاولة مجدداً.';toast(error.message||'تعذر تفريغ التسجيل.');}
+    };
+    recorder.start(250);
+  }
+  async function openLawyerMemoNotes(memo){
+    if(!canReviewMemos()||!memo?.id)throw Error('ملاحظات المحامي متاحة للمشرف على المذكرات فقط.');
+    const revision=++memoOpenRevision,session=token,account=manager;
+    const data=await api('memo-lawyer-notes?id='+encodeURIComponent(memo.id));
+    if(revision!==memoOpenRevision||session!==token||account!==manager||currentMemo?.id!==memo.id)return;
+    if(data.requestId!==memo.id||!Array.isArray(data.notes))throw Error('لم تتطابق ملاحظات المحامي مع المذكرة المختارة.');
+    const messages=data.notes.map(note=>'<article class="lawyer-notes-message '+esc(note.status||'')+'"><div class="lawyer-notes-message-meta"><span>ملاحظة المحامي</span><time>'+esc(date(note.created_at))+'</time><b>'+esc(lawyerNotesStatusLabel(note.status))+'</b></div><p>'+esc(note.combined_text||'')+'</p></article>').join('');
+    const empty='<p class="lawyer-notes-empty">لا توجد ملاحظات سابقة. اكتب أول ملاحظة أو سجّلها صوتياً.</p>';
+    const hash=currentMemo.edit?.hash||'',memoRevision=Number(currentMemo.edit?.revision||0);
+    openDetail('<header class="record-heading"><h2 id="memo-detail-title" class="detail-title">ملاحظات المحامي حول توليد المذكرة</h2><p>'+esc(memo.client_name||'طلب مذكرة')+' · <bdi>'+esc(memo.case_number||memo.id)+'</bdi></p><p class="service-status">اكتب التصحيح أو النقاط التي تريد تجاوزها. إذا سجّلت صوتاً سيُفرّغ داخل الخانة نفسها، ويمكنك تعديله قبل الإرسال.</p></header><div class="record-scroll"><section class="lawyer-notes-chat" aria-label="محادثة ملاحظات المحامي"><div class="lawyer-notes-thread">'+(messages||empty)+'</div><form data-form="memo-lawyer-notes" data-memo-id="'+esc(memo.id)+'" data-memo-hash="'+esc(hash)+'" data-memo-revision="'+memoRevision+'"><label class="field lawyer-notes-composer"><span>ملاحظة التصحيح أو التجاوز</span><textarea name="noteText" dir="rtl" lang="ar" rows="6" maxlength="20000" required minlength="3" placeholder="اكتب ملاحظتك هنا… أو سجّلها بالصوت ثم راجع التفريغ قبل الإرسال"></textarea></label><input type="hidden" name="transcriptText" value=""><div class="lawyer-notes-composer-tools"><button type="button" class="secondary" data-lawyer-notes-record aria-pressed="false">تسجيل صوتي</button><span class="service-status" data-lawyer-notes-recording-status>التفريغ الصوتي سيُضاف إلى الخانة نفسها ولا يُحفظ قبل الإرسال.</span></div><p class="service-status">سيطبّق النظام الملاحظات على هذه المذكرة فقط. عند نجاح التصحيح تُحفظ النسخة السابقة ويُترك الناتج بانتظار المراجعة القانونية.</p><div class="actions"><button class="primary" type="submit">إرسال الملاحظات وتصحيح المذكرة</button><button type="button" data-memo-current="true">العودة إلى المذكرة</button></div></form></section></div>',true);
+  }
   function editMemo(text,officeDraft=false) {
     if(officeDraft?!canSaveOfficeDraft(currentMemo):!canReviewMemos()||!currentMemo?.edit?.editable||!memoHasOutput(currentMemo)||currentMemo.status==='running')throw Error(officeDraft?'حفظ مسودة المكتب غير متاح لهذا السجل.':'تعديل النص متاح للمشرف على الطلبات ذات النص المحفوظ فقط.');
     const title=officeDraft?'حفظ مسودة للمراجعة':'تعديل المذكرة المحفوظة';
