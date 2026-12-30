@@ -13,7 +13,7 @@
     "setup:verification": "bash scripts/setup-verification.sh",
     "build:github": "vite build --config vite.github.config.ts",
     "start": "WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext start",
-    "test": "npm run build && node --test tests/rendered-html.test.mjs",
+    "test": "npm run build && node --test tests/rendered-html.test.mjs tests/management-lawyer-memo-notes-contract.test.mjs",
     "lint": "bash scripts/sites-env.sh -- eslint . --ignore-pattern dist --ignore-pattern .next",
     "validate:engineering": "node scripts/validate-engineering-path.mjs",
     "db:generate": "bash scripts/sites-env.sh -- drizzle-kit generate",
