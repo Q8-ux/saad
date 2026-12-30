@@ -754,6 +754,12 @@
   }
   let lawyerNotesRecorder=null,lawyerNotesStream=null,lawyerNotesChunks=[];
   const lawyerNotesStatusLabel=status=>({processing:'قيد المعالجة',applied:'طُبقت على نسخة جديدة',waiting_for_draft:'بانتظار المسودة',failed:'تعذر التطبيق'}[status]||status||'مسجلة');
+  function discardLawyerNotesRecording(){
+    const recorder=lawyerNotesRecorder,stream=lawyerNotesStream;
+    lawyerNotesRecorder=null;lawyerNotesStream=null;lawyerNotesChunks=[];
+    if(recorder){recorder.ondataavailable=null;recorder.onerror=null;recorder.onstop=null;try{if(recorder.state!=='inactive')recorder.stop();}catch{}}
+    stream?.getTracks().forEach(track=>track.stop());
+  }
   async function toggleLawyerNotesRecording(button){
     const form=button.closest('form'),id=form?.dataset.memoId;
     if(!form||!id||currentMemo?.id!==id)throw Error('افتح ملاحظات المذكرة المطلوبة قبل التسجيل.');
@@ -899,9 +905,9 @@
     if(button.dataset.memoTrashCancel){memoTrashEpoch++;memoTrashConfirmation=null;dialog.close();updateMemoSelectionControls();return;}
     if(button.dataset.memoTrashClear){resetMemoSelection();updateMemoSelectionControls();return;}
     if(button.dataset.memoTrashView){if(!canManageMemoTrash())return;resetMemoSelection();memoView=button.dataset.memoTrashView==='trash'?'trash':'all';offset=0;query='';memoStatus='';await load();return;}
-    if(button.dataset.section){if(busy||!canSection(button.dataset.section))return;resetMemoSelection();pendingMemoId='';sessionStorage.removeItem(RECORD);globalThis.SabeqControl?.leave();globalThis.SabeqProgrammer?.leave();globalThis.SabeqLegislation?.leave();section=button.dataset.section;sessionStorage.setItem('sabeq-admin-section',section);history.replaceState(null,'',location.pathname+'#'+section);offset=0;query='';memoStatus='';memoView='all';document.querySelectorAll('[data-section]').forEach(b=>{b.classList.toggle('active',b.dataset.section===section);if(b.closest('nav')){if(b.dataset.section===section)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}});document.getElementById('section-title').textContent=labels[section];document.querySelector('.sidebar').classList.remove('open');document.querySelector('.scrim').classList.remove('open');document.querySelector('.mobile-menu').setAttribute('aria-expanded','false');await load();return;}
+    if(button.dataset.section){if(busy||!canSection(button.dataset.section))return;discardLawyerNotesRecording();resetMemoSelection();pendingMemoId='';sessionStorage.removeItem(RECORD);globalThis.SabeqControl?.leave();globalThis.SabeqProgrammer?.leave();globalThis.SabeqLegislation?.leave();section=button.dataset.section;sessionStorage.setItem('sabeq-admin-section',section);history.replaceState(null,'',location.pathname+'#'+section);offset=0;query='';memoStatus='';memoView='all';document.querySelectorAll('[data-section]').forEach(b=>{b.classList.toggle('active',b.dataset.section===section);if(b.closest('nav')){if(b.dataset.section===section)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}});document.getElementById('section-title').textContent=labels[section];document.querySelector('.sidebar').classList.remove('open');document.querySelector('.scrim').classList.remove('open');document.querySelector('.mobile-menu').setAttribute('aria-expanded','false');await load();return;}
     if(button.dataset.action==='menu'){const open=document.querySelector('.sidebar').classList.toggle('open');document.querySelector('.scrim').classList.toggle('open',open);document.querySelector('.mobile-menu').setAttribute('aria-expanded',String(open));return;}
-    if(button.dataset.action==='close-dialog'){memoTrashEpoch++;memoTrashConfirmation=null;memoOpenRevision++;preparedMemoShare=null;dialog.close();detail.replaceChildren();if(section==='memos')history.replaceState(null,'',location.pathname+'#memos');return;}
+    if(button.dataset.action==='close-dialog'){discardLawyerNotesRecording();memoTrashEpoch++;memoTrashConfirmation=null;memoOpenRevision++;preparedMemoShare=null;dialog.close();detail.replaceChildren();if(section==='memos')history.replaceState(null,'',location.pathname+'#memos');return;}
 
     if(['sign-in','switch-account'].includes(button.dataset.action)){button.disabled=true;try{await signIn(button.dataset.action==='switch-account');}catch{button.disabled=false;toast('يلزم السماح بتخزين الجلسة لإكمال الدخول.');}return;}
     if(button.dataset.action==='refresh'){globalThis.SabeqControl?.leave();globalThis.SabeqProgrammer?.leave();globalThis.SabeqLegislation?.leave();await load();return;}
@@ -947,7 +953,7 @@
       if(button.hasAttribute('data-verification-check')){verificationMail=await api('verification-email',{action:'check'});if(section==='mail'&&manager)renderMail();return;}
       if(button.dataset.action==='forgot-password'){recoveryRequestScreen();return;}
        if(button.dataset.action==='back-login'){loginScreen();return;}
-       if(button.dataset.action==='logout'){globalThis.SabeqControl?.leave();globalThis.SabeqProgrammer?.clear();globalThis.SabeqLegislation?.leave();await api('logout',{});token='';manager=null;sessionStorage.removeItem(SESSION);sessionStorage.removeItem(RECORD);pendingMemoId='';snapshot=null;rows=[];detail.replaceChildren();if(dialog.open)dialog.close();loginScreen('تم تسجيل الخروج.');}
+       if(button.dataset.action==='logout'){discardLawyerNotesRecording();globalThis.SabeqControl?.leave();globalThis.SabeqProgrammer?.clear();globalThis.SabeqLegislation?.leave();await api('logout',{});token='';manager=null;sessionStorage.removeItem(SESSION);sessionStorage.removeItem(RECORD);pendingMemoId='';snapshot=null;rows=[];detail.replaceChildren();if(dialog.open)dialog.close();loginScreen('تم تسجيل الخروج.');}
       if(button.dataset.userEdit){const u=rows.find(row=>row.id===button.dataset.userEdit);if(!u)throw Error('لم يعد الحساب في الصفحة الحالية.');openDetail(`<h2 class="detail-title">إدارة حساب المستخدم</h2><p class="detail-meta"><bdi>${esc(u.email)}</bdi></p><form data-form="user-edit"><input type="hidden" name="id" value="${esc(u.id)}">${input('name','الاسم',u.name,'required minlength="2" maxlength="120"')}${input('phone','الهاتف',u.phone,'dir="ltr" maxlength="40"')}<label class="field"><span>حالة الحساب</span><select name="status"><option value="active" ${u.status==='active'?'selected':''}>نشط</option><option value="suspended" ${u.status==='suspended'?'selected':''}>موقوف</option></select></label><div class="form-grid">${input('memoLimit','حد المذكرات الشهري',u.memo_limit,'required type="number" min="-1" max="500" step="1"')}${input('assistantLimit','حد استخدام المساعد الشهري',u.assistant_limit,'required type="number" min="-1" max="5000" step="1"')}</div><p class="service-status">القيمة 0 تمنع الاستخدام، و−1 تعني غير محدود. إيقاف الحساب ينهي جلساته دون حذف سجلاته.</p><button class="primary" type="submit">حفظ بيانات الحساب</button></form>`);}
       if(button.dataset.sadadReconcile){openDetail(`<h2 class="detail-title">مطابقة فاتورة سداد</h2><p>أدخل معرف الفاتورة من حساب سداد. يتحقق الخادم من مرجع الطلب والمبلغ والعملة قبل ربطها. هذه العملية لا تنشئ فاتورة أو تسحب رسوماً.</p><form data-form="sadad-reconcile"><input type="hidden" name="paymentId" value="${esc(button.dataset.sadadReconcile)}">${input('invoiceId','معرف فاتورة سداد','','required inputmode="numeric" pattern="[0-9]+" dir="ltr"')}<button class="primary" type="submit">تحقق وطابق الفاتورة</button></form>`);}
       if(button.hasAttribute('data-sadad-test')){paymentsData=await api('payments',{action:'test'});renderPayments();toast('نجحت مصادقة سداد. لم تنشأ فاتورة ولم تُسحب رسوم.');}
@@ -966,7 +972,7 @@
       if(button.dataset.memoReviewed){const id=currentMemo.id;await api('memo-review',{id,expectedHash:currentMemo.edit.hash});await openMemo(id);await load();toast('سُجّلت مراجعة المكتب لهذه النسخة؛ لا يعني ذلك اعتمادها للإيداع.');}
       if(button.dataset.memoHistory)await memoHistory();
       if(button.dataset.memoVersion)await showMemoVersion(Number(button.dataset.memoVersion));
-      if(button.dataset.memoCurrent)await openMemo(currentMemo.id);
+      if(button.dataset.memoCurrent){discardLawyerNotesRecording();await openMemo(currentMemo.id);}
       if(button.dataset.memoRestore){const data=await api('memo-revision?id='+encodeURIComponent(currentMemo.id)+'&revision='+encodeURIComponent(button.dataset.memoRestore));editMemo(editableMemoText(data.revision.before_text));}
       if(button.dataset.memo)await openMemo(button.dataset.memo);
       if(button.dataset.message!==undefined){const m=rows[Number(button.dataset.message)];openDetail(`<h2 class="detail-title">${esc(m.subject)}</h2><p class="detail-meta">${esc(m.sender)} · <bdi>${esc(m.email||'')}</bdi> · ${date(m.received_at)}</p><div class="mail-preview">${esc(m.body_text||'لا يوجد نص محفوظ.')}</div>${m.source!=='official'?`<div class="actions"><button data-message-read="${esc(m.id)}">تحديد كمقروء</button><button data-message-archive="${esc(m.id)}">أرشفة</button></div>`:''}`);}
@@ -1035,8 +1041,8 @@
     }catch(error){if(kind==='password-login')loginScreen(error.message);else toast(error.message);}finally{if(kind==='password-login')form.elements.password.value='';button.disabled=false;}
   });
   document.addEventListener('change',async event=>{const node=event.target;if(node.dataset?.memoSelect!==undefined||node.dataset?.memoSelectPage!==undefined){changeMemoSelection(node);return;}if(node.name==='publicCheckoutEnabled'){const required=node.form.elements.required;required.disabled=!node.checked;if(!node.checked)required.checked=false;return;}if(!node.dataset.commandStatus)return;node.disabled=true;try{await api('commands',{id:node.dataset.commandStatus,status:node.value});toast('تم تحديث حالة الأمر.');}catch(error){toast(error.message);await load();}finally{node.disabled=false;}});
-  dialog.addEventListener('cancel',()=>{memoTrashEpoch++;memoTrashConfirmation=null;});
-  dialog.addEventListener('close',()=>{memoTrashEpoch++;memoTrashConfirmation=null;memoOpenRevision++;preparedMemoShare=null;officeReportPreview=null;detail.replaceChildren();currentMemo=null;});
+  dialog.addEventListener('cancel',()=>{discardLawyerNotesRecording();memoTrashEpoch++;memoTrashConfirmation=null;});
+  dialog.addEventListener('close',()=>{discardLawyerNotesRecording();memoTrashEpoch++;memoTrashConfirmation=null;memoOpenRevision++;preparedMemoShare=null;officeReportPreview=null;detail.replaceChildren();currentMemo=null;});
   async function boot(){
     try{
       const url=new URL(location.href),code=url.searchParams.get('code'),state=url.searchParams.get('state'),loginError=url.searchParams.get('login_error');
