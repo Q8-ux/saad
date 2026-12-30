@@ -85,6 +85,14 @@
     if(trashList){if(!Array.isArray(data.requests))throw Error('لم تصل سلة محذوفات قابلة للقراءة.');return {...data,memos:data.requests.map(row=>({...row,source:'hosted',isTrashed:true})),officialAvailable:false,officialError:''};}
     return data;
   }
+  async function apiMultipart(path,formData,signal) {
+    const requestToken=token;
+    const response=await fetch(API+path,{method:'POST',headers:requestToken?{Authorization:'Bearer '+requestToken}:{},body:formData,credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(80_000)]):AbortSignal.timeout(80_000)});
+    const data=await response.json().catch(()=>({error:'لم تصل استجابة قابلة للقراءة.'}));
+    if(response.status===401&&token===requestToken){token='';manager=null;sessionStorage.removeItem(SESSION);loginScreen('انتهت الجلسة. سجّل الدخول للمتابعة.');}
+    if(!response.ok)throw Object.assign(Error(data.error||'تعذر تحويل التسجيل إلى نص.'),{status:response.status});
+    return data;
+  }
   async function managementFile(path,signal) {
     if(!/^legislation-(?:report|asset)\?/.test(path))throw Error('مسار ملف غير صحيح.');
     const response=await fetch(API+path,{headers:{Authorization:'Bearer '+token},credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:AbortSignal.any([signal,AbortSignal.timeout(60_000)])});
