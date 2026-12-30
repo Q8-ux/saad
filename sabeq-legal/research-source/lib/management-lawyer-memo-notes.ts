@@ -181,18 +181,19 @@ export async function applyLawyerMemoNotes(data: Record<string, unknown>, actor:
     if (!outputPassesSafetyChecks(row.output_text, revised)) throw new RequestError("لم يجتز التصحيح فحص الحفاظ على أصل المذكرة ومراجعها.", 422);
     const afterHash = await digest(revised);
     const revision = currentRevision + 1;
+    const changeId = crypto.randomUUID();
     const result = await db.batch([
       db.prepare(
         "INSERT INTO management_memo_revisions (id, request_id, revision, before_text, after_text, before_status, before_error_code, created_by) SELECT ?, id, ?, output_text, ?, status, error_code, ? FROM management_memo_requests WHERE id = ? AND output_text = ? AND status = ? AND error_code = ? AND (SELECT COALESCE(MAX(revision), 0) FROM management_memo_revisions WHERE request_id = ?) = ?",
-      ).bind(crypto.randomUUID(), revision, revised, actor, id, row.output_text, row.status, row.error_code, id, currentRevision),
+      ).bind(changeId, revision, revised, actor, id, row.output_text, row.status, row.error_code, id, currentRevision),
       db.prepare(
         "UPDATE management_memo_requests SET output_text = ?, status = 'needs_review', error_code = 'lawyer_notes_revision', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND output_text = ? AND EXISTS (SELECT 1 FROM management_memo_revisions WHERE request_id = ? AND revision = ?)",
       ).bind(revised, id, row.output_text, id, revision),
-      db.prepare(
-        "UPDATE management_memo_lawyer_notes SET status = 'applied', after_hash = ?, completed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'processing'",
-      ).bind(afterHash, noteId),
     ]);
-    if (result[0].meta.changes !== 1 || result[1].meta.changes !== 1 || result[2].meta.changes !== 1) {
+    const noteResult = await db.prepare(
+      "UPDATE management_memo_lawyer_notes SET status = 'applied', after_hash = ?, completed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'processing' AND EXISTS (SELECT 1 FROM management_memo_revisions WHERE id = ? AND request_id = ? AND revision = ? AND after_text = ?) AND EXISTS (SELECT 1 FROM management_memo_requests WHERE id = ? AND output_text = ? AND status = 'needs_review' AND error_code = 'lawyer_notes_revision')",
+    ).bind(afterHash, noteId, changeId, id, revision, revised, id, revised).run();
+    if (result[0].meta.changes !== 1 || result[1].meta.changes !== 1 || noteResult.meta.changes !== 1) {
       throw new RequestError("تغيرت المذكرة أثناء تطبيق الملاحظات. لم يُستبدل الأصل.", 409);
     }
     return { ok: true, requestId: id, noteId, revision, status: "needs_review", ready: true, humanReviewRequired: true, originalPreserved: true };
