@@ -433,7 +433,7 @@
   }
   function memoListHTML(){visibleMemoSelection();return memoSelectionToolbar()+(memoView==='trash'?'<div class="banner" role="status">سلة المحذوفات — الطلبات محفوظة للاستعادة، ولم تمح أصولها نهائياً.</div>':`<div class="banner ok" role="status">فحص الطلبات الجديدة كل ٥ ثوانٍ. مصدر الطلبات الحالي: قاعدة بيانات الموقع الرسمية المشتركة. المعروض ${n(rows.length)} طلبًا في الصفحة الحالية. <button type="button" data-action="refresh">مزامنة الطلبات الآن</button></div>`)+(memoView==='trash'?'':connectionNotice(memoArchiveAvailable,memoArchiveError))+panel(memoView==='trash'?'سلة المحذوفات':memoView==='generated'?'المذكرات المولدة':'سجل طلبات التوليد',rows.length?`<div class="table-scroll" tabindex="0" role="region" aria-label="جدول السجلات — مرر أفقياً على الجوال"><table><thead><tr>${memoSelectionHeader()}<th>العميل / الطلب</th><th>القضية</th><th>صيغة المستند</th><th>الحالة</th><th>آخر تعديل</th><th class="memo-row-action">الإجراءات</th></tr></thead><tbody>${rows.map(row=>`<tr>${memoSelectionCell(row)}<td>${row.isTrashed?`<strong>${esc(row.client_name||'طلب مذكرة')}</strong>`:`<button class="text-button" data-memo="${esc(row.id)}">${esc(row.client_name||'طلب مذكرة')}</button>`}</td><td>${esc(row.case_type||'غير محدد')}<small>${esc(row.case_number||'بدون رقم قضية')} · ${esc(memoOrigin(row))} · ${esc(states[row.visitor_type]||'سجل محفوظ')}</small></td><td>${memoDocumentLabel(row)}</td><td>${row.isTrashed?badge('في سلة المحذوفات','warning'):memoStatusBadge(row)}${row.isTrashed?'':memoFailureSummary(row)}</td><td>${date(row.updated_at||row.created_at)}</td><td class="memo-row-action">${row.isTrashed?'<span class="muted">استخدم الاستعادة المحددة</span>':memoRowControls(row)}</td></tr>`).join('')}</tbody></table></div>`:empty(memoView==='trash'?'سلة المحذوفات فارغة.':memoView==='generated'?'لا توجد مذكرات مولدة تطابق البحث.':'لا توجد طلبات مطابقة في المصادر المتاحة.'))+pager();}
   function memoDocumentLabel(row){const result=row.documentClassification;return `<strong>${esc(result?.label||'غير محدد')}</strong>${result?.needsReview?'<small>تعارض مع الصيغة المطلوبة — يحتاج مراجعة</small>':''}`;}
-  function memoRowControls(row){return `<div class="memo-row-controls"><button type="button" class="secondary" data-memo-actions="${esc(row.id)}" aria-label="إجراءات مذكرة ${esc(row.client_name||row.case_number||'الطلب')}">الإجراءات</button>${memoDirectExportControls(row)}</div>`;}
+  function memoRowControls(row){return `<div class="memo-row-controls">${canReviewMemos()&&!row.isTrashed?`<button type="button" class="secondary" data-memo-row-id="${esc(row.id)}" data-memo-row-action="lawyer-notes">ملاحظات المحامي</button>`:""}<button type="button" class="secondary" data-memo-actions="${esc(row.id)}" aria-label="إجراءات مذكرة ${esc(row.client_name||row.case_number||'الطلب')}">الإجراءات</button>${memoDirectExportControls(row)}</div>`;}
   function memoDirectExportControls(memo){
     if(!canReviewMemos()||memo.isTrashed)return '';
     const id=esc(memo.id);
@@ -493,7 +493,7 @@
   function memoActionControls(memo){
     const review=canReviewMemos(),hasText=memoHasOutput(memo)&&memo.status!=='running';
     const action=(name,label,enabled=true)=>`<button type="button" data-memo-row-id="${esc(memo.id)}" data-memo-row-action="${name}"${enabled?'':' disabled'}>${label}</button>`;
-    return `<div class="memo-action-grid">${action('view','عرض المذكرة والطلب')}${canLinkMemoJudgments(memo)?action('judgments','ربط حكم تمييز'):''}${review?[
+    return `<div class="memo-action-grid">${action('lawyer-notes','ملاحظات المحامي')}${action('view','عرض المذكرة والطلب')}${canLinkMemoJudgments(memo)?action('judgments','ربط حكم تمييز'):''}${review?[
       canSaveOfficeDraft(memo)?action('office-draft','حفظ مسودة للمراجعة'):action('edit','تعديل وحفظ',hasText&&memo.edit?.editable),
       action('text','حفظ نسخة نصية',hasText),action('word','تصدير Word',hasText),
       action('print','طباعة / حفظ PDF',hasText),memoSmartRepairButton(memo),action('share','مشاركة',hasText),
@@ -702,7 +702,7 @@
   async function handleMemoRowAction(button){
     const id=button.dataset.memoRowId,action=button.dataset.memoRowAction;
     if(action==='repair'){await runSmartMemoRepair(id);return;}
-    if(['view','edit','history','judgments','office-draft'].includes(action)){await openMemo(id,action);return;}
+    if(['view','edit','history','judgments','office-draft','lawyer-notes'].includes(action)){await openMemo(id,action);return;}
     if(!canReviewMemos())throw Error('هذا الإجراء متاح للمشرف فقط.');
     const session=token,account=manager,revision=++memoOpenRevision;
     const memo=action==='file'?await fullMemoFile(id):(await api('memos?id='+encodeURIComponent(id))).memo;
@@ -880,6 +880,7 @@
     currentMemo=data.memo;
     if(mode==='edit')editMemo();
     else if(mode==='office-draft')editMemo(undefined,true);
+    else if(mode==='lawyer-notes')await openLawyerMemoNotes(currentMemo);
     else if(mode==='judgments')await openMemoJudgments(currentMemo);
     else if(mode==='history'){
       if(!canReviewMemos()||!currentMemo.edit?.editable)throw Error('سجل النسخ غير متاح لهذا السجل.');
@@ -893,6 +894,7 @@
   }
   async function handleClick(event){const button=event.target.closest('button');if(!button)return;
     if(button.disabled)return;
+    if(button.dataset.lawyerNotesRecord){try{await toggleLawyerNotesRecording(button);}catch(error){toast(error.message||'تعذر تشغيل التسجيل الصوتي.');}return;}
     if(memoTrashBusy&&!['logout','close-dialog'].includes(button.dataset.action))return;
     if(button.dataset.memoTrashCancel){memoTrashEpoch++;memoTrashConfirmation=null;dialog.close();updateMemoSelectionControls();return;}
     if(button.dataset.memoTrashClear){resetMemoSelection();updateMemoSelectionControls();return;}
@@ -999,6 +1001,15 @@
         if(officeDraft&&(result.requestId!==id||result.status!=='needs_review'||result.humanReviewRequired!==true))throw Error('تعذر تأكيد حفظ المسودة في هذا السجل. احتفظ بالنص وتحقق من حالة الطلب قبل إعادة المحاولة.');
         if(currentMemo===memo)await openMemo(id);offset=0;await load();
         toast(officeDraft?'حُفظت مسودة المكتب في الطلب نفسه — بانتظار المراجعة.':result.unchanged?'لم يتغير النص المحفوظ.':'حُفظت النسخة المصححة مع الاحتفاظ بالأصل. تبقى بانتظار المراجعة القانونية.');
+      }
+      if(kind==='memo-lawyer-notes'){
+        const id=form.dataset.memoId,expectedHash=form.dataset.memoHash,expectedRevision=Number(form.dataset.memoRevision);
+        if(!canReviewMemos()||!id||currentMemo?.id!==id||currentMemo?.edit?.hash!==expectedHash||currentMemo.edit.revision!==expectedRevision)throw Error('تغيّرت المذكرة منذ فتح ملاحظاتها. أعد فتح النسخة الأحدث ثم أرسل من جديد.');
+        const session=token,memo=currentMemo;
+        const result=await api('memo-lawyer-notes',{id,noteText:values.noteText,transcriptText:values.transcriptText||'',expectedHash,expectedRevision});
+        if(session!==token||result.requestId!==id)throw Error('لم تتطابق نتيجة الملاحظات مع المذكرة المختارة.');
+        if(currentMemo===memo)await openMemo(id);offset=0;await load();
+        toast(result.status==='waiting_for_draft'?'حُفظت ملاحظات المحامي بانتظار إنشاء المسودة؛ لم يُخترع نص من دون أصل.':'طُبقت ملاحظات المحامي على نسخة جديدة وحُفظ الأصل — المذكرة بانتظار المراجعة.');
       }
       if(kind==='user-search'){query=String(values.q||'');memoStatus=String(values.status||'');offset=0;await load();}
       if(kind==='user-edit'){await api('users',values);dialog.close();await load();toast('حُفظت بيانات المستخدم وحدود خدماته.');}
