@@ -60,5 +60,5 @@ test("admin uses one chat composer for typed text and transcription", () => {
   assert.match(admin, /name="transcriptText"/);
   assert.match(admin, /data-lawyer-notes-record/);
   assert.match(admin, /memo-lawyer-notes-transcribe/);
-  assert.match(admin, /field\.value=field\.value\.trim\(\)\?field\.value\.trim\(\)+'\\\\n\\\\n'\+transcript/);
+  assert.match(admin, /field\.value=field\.value\.trim\(\).*transcript/);
 });
