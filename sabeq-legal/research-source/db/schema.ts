@@ -331,6 +331,14 @@ export const managementMemoRevisions = sqliteTable("management_memo_revisions", 
   beforeStatus: text("before_status").notNull(), beforeErrorCode: text("before_error_code").notNull(),
   createdBy: text("created_by").notNull(), createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, t => [uniqueIndex("management_memo_revision_idx").on(t.requestId, t.revision)]);
+export const managementMemoLawyerNotes = sqliteTable("management_memo_lawyer_notes", {
+  id: text("id").primaryKey(), requestId: text("request_id").notNull().references(() => managementMemoRequests.id),
+  combinedText: text("combined_text").notNull(), transcriptText: text("transcript_text").notNull().default(""),
+  beforeHash: text("before_hash").notNull(), beforeRevision: integer("before_revision").notNull(),
+  afterHash: text("after_hash").notNull().default(""), status: text("status").notNull(),
+  errorCode: text("error_code").notNull().default(""), createdBy: text("created_by").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`), completedAt: text("completed_at"),
+}, t => [index("management_memo_lawyer_notes_request_idx").on(t.requestId, t.createdAt)]);
 export const managementVault = sqliteTable("management_vault", {
   integration: text("integration").primaryKey(), sealed: text("sealed").notNull(), updatedBy: text("updated_by").notNull(),
   updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
