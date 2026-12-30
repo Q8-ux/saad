@@ -147,7 +147,7 @@ export async function applyLawyerMemoNotes(data: Record<string, unknown>, actor:
   const noteId = crypto.randomUUID();
   if (!(row.output_text || "").trim() || row.status === "running") {
     await db.prepare(
-      "INSERT INTO management_memo_lawyer_notes (id, request_id, combined_text, transcript_text, before_hash, before_revision, status, created_by) VALUES (?, ?, ?, ?, ?, ?, 'waiting_for_draft', ?, ?)",
+      "INSERT INTO management_memo_lawyer_notes (id, request_id, combined_text, transcript_text, before_hash, before_revision, status, created_by) VALUES (?, ?, ?, ?, ?, ?, 'waiting_for_draft', ?)",
     ).bind(noteId, id, noteText, transcriptText, currentHash, currentRevision, actor).run();
     return { ok: true, requestId: id, noteId, status: "waiting_for_draft", ready: false, humanReviewRequired: true, originalPreserved: true };
   }
@@ -158,7 +158,7 @@ export async function applyLawyerMemoNotes(data: Record<string, unknown>, actor:
   if (active) throw new RequestError("توجد ملاحظات قيد المعالجة لهذه المذكرة. انتظر نتيجتها قبل الإرسال مرة أخرى.", 409);
 
   await db.prepare(
-    "INSERT INTO management_memo_lawyer_notes (id, request_id, combined_text, transcript_text, before_hash, before_revision, status, created_by) VALUES (?, ?, ?, ?, ?, ?, 'processing', ?, ?)",
+    "INSERT INTO management_memo_lawyer_notes (id, request_id, combined_text, transcript_text, before_hash, before_revision, status, created_by) VALUES (?, ?, ?, ?, ?, ?, 'processing', ?)",
   ).bind(noteId, id, noteText, transcriptText, currentHash, currentRevision, actor).run();
 
   try {
@@ -184,7 +184,7 @@ export async function applyLawyerMemoNotes(data: Record<string, unknown>, actor:
     const result = await db.batch([
       db.prepare(
         "INSERT INTO management_memo_revisions (id, request_id, revision, before_text, after_text, before_status, before_error_code, created_by) SELECT ?, id, ?, output_text, ?, status, error_code, ? FROM management_memo_requests WHERE id = ? AND output_text = ? AND status = ? AND error_code = ? AND (SELECT COALESCE(MAX(revision), 0) FROM management_memo_revisions WHERE request_id = ?) = ?",
-      ).bind(crypto.randomUUID(), id, revision, revised, actor, id, row.output_text, row.status, row.error_code, id, currentRevision),
+      ).bind(crypto.randomUUID(), revision, revised, actor, id, row.output_text, row.status, row.error_code, id, currentRevision),
       db.prepare(
         "UPDATE management_memo_requests SET output_text = ?, status = 'needs_review', error_code = 'lawyer_notes_revision', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND output_text = ? AND EXISTS (SELECT 1 FROM management_memo_revisions WHERE request_id = ? AND revision = ?)",
       ).bind(revised, id, row.output_text, id, revision),
