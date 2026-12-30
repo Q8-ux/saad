@@ -3,9 +3,11 @@
 const endpointValue = process.env.HERETIC_CHAT_COMPLETIONS_URL;
 const token = process.env.HERETIC_API_KEY;
 const model = process.env.HERETIC_MODEL || "heretic-9b-q4";
+
 if (!endpointValue || !token) {
-  console.error("Missing HERETIC_CHAT_COMPLETIONS_URL or HERETIC_API_KEY");
-  process.exitCode = 2;
+  // Heretic is optional. A generic repository test must not fail or make a
+  // network request merely because this separately approved provider is off.
+  console.log(JSON.stringify({ ready: null, skipped: "heretic_not_configured", syntheticDataOnly: true }));
 } else {
   let endpoint;
   try {
