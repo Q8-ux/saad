@@ -28,7 +28,7 @@ export function managerProfile(manager: Manager) {
 }
 export function assertManagerAction(manager: Manager, action: string, method: "GET" | "POST") {
   if (manager.role === "administrator") return;
-  const allowed = method === "GET" ? ["session", "memos", "memo-revision", "bookings", "inbox"] : ["logout", "memo-revision", "bookings", "inbox"];
+  const allowed = method === "GET" ? ["session", "memos", "memo-revision", "memo-lawyer-notes", "bookings", "inbox"] : ["logout", "memo-revision", "memo-lawyer-notes", "memo-lawyer-notes-transcribe", "bookings", "inbox"];
   if (manager.role !== "memo_supervisor" || !allowed.includes(action)) throw new RequestError("لا يملك هذا الحساب صلاحية الوصول إلى هذا القسم.", 403);
 }
 type Runtime = { AUTH_SECRET?: string; MANAGEMENT_ALLOWED_EMAILS?: string; MANAGEMENT_OWNER_EMAIL?: string };

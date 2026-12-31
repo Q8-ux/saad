@@ -33,7 +33,7 @@ function fixture(options={}){
   vm.runInContext(documents,context);
   vm.runInContext(source.replace('void boot();',`manager={role:'administrator'};token='synthetic-session';section='memos';globalThis.actions={openMemo,handleMemoRowAction,memoActionControls,memoRowControls,sharePreparedMemo,editMemo,handleClick,setRole:role=>manager={role},logout:()=>{token='';manager=null;},getCurrent:()=>currentMemo};`),context);
   const button=(id,action)=>({dataset:{memoRowId:id,memoRowAction:action}});
-  const form=(id,text,options={})=>({dataset:{form:'memo-revision',memoId:id,memoHash:id+'-hash',memoRevision:'2',...options.dataset},values:{text,...options.values},matches:()=>true,querySelector:()=>({disabled:false})});
+  const form=(id,text,options={})=>({dataset:{form:options.kind||'memo-revision',memoId:id,memoHash:id+'-hash',memoRevision:'2',...options.dataset},values:{text,...options.values},matches:()=>true,querySelector:()=>({disabled:false})});
   return {api:context.actions,context,memos,node,calls,downloads,blobs,shared,copied,
     action:(id,action)=>context.actions.handleMemoRowAction(button(id,action)),
     submit:(id,text,options)=>events.get('submit')({target:form(id,text,options),preventDefault(){}})};
@@ -43,8 +43,37 @@ test('every row has an ID-bound accessible actions button and supervisor control
   const f=fixture();assert.match(f.api.memoRowControls(f.memos['case-A']),/data-memo-actions="case-A"/);
   assert.match(f.api.memoRowControls(f.memos['case-B']),/aria-label="إجراءات مذكرة طرف اصطناعي case-B"/);
   f.api.setRole('memo_supervisor');const html=f.api.memoActionControls(f.memos['case-A']);
-  for(const name of ['edit','text','word','print','share','history','file'])assert.match(html,new RegExp('data-memo-row-action="'+name+'"'));
+  for(const name of ['lawyer-notes','edit','text','word','print','share','history','file'])assert.match(html,new RegExp('data-memo-row-action="'+name+'"'));
   assert.doesNotMatch(html,/case-B/);
+});
+test('lawyer notes open a chat composer and submit the exact memo with typed text plus transcript',async()=>{
+  const transcript='راجع الطلبات ولا توقف المسودة بسبب نقص بيانات غير جوهري.';
+  const note='تصحيح اصطناعي للمذكرة\n\n'+transcript;
+  const f=fixture({respond(url,init){
+    const parsed=new URL(url),path=parsed.pathname,requestId=parsed.searchParams.get('id')||'case-A';
+    if(path.includes('/memo-lawyer-notes')){
+      if(init?.method==='POST'){
+        assert.deepEqual(JSON.parse(init.body),{id:'case-A',noteText:note,transcriptText:transcript,expectedHash:'case-A-hash',expectedRevision:2});
+        return Response.json({requestId:'case-A',status:'needs_review',ready:true});
+      }
+      return Response.json({requestId,notes:[]});
+    }
+  }});
+  await f.action('case-A','lawyer-notes');
+  const html=f.node('detail-content').innerHTML;
+  assert.match(f.api.memoRowControls(f.memos['case-A']),/data-memo-row-action="lawyer-notes"/);
+  assert.match(html,/data-form="memo-lawyer-notes"/);
+  assert.match(html,/name="noteText"/);
+  assert.match(html,/name="transcriptText"/);
+  assert.match(html,/data-lawyer-notes-record/);
+  await f.submit('case-A','',{kind:'memo-lawyer-notes',values:{noteText:note,transcriptText:transcript}});
+  const writes=f.calls.filter(call=>call.init.method==='POST');
+  assert.equal(writes.length,1);
+  assert.match(f.node('detail-content').innerHTML,/المذكرة المحفوظة/);
+  await f.api.openMemo('case-B','lawyer-notes');
+  await f.submit('case-A','',{kind:'memo-lawyer-notes',values:{noteText:note,transcriptText:''}});
+  assert.equal(f.calls.filter(call=>call.init.method==='POST').length,1);
+  assert.match(f.node('notice').textContent,/تغيّرت المذكرة/);
 });
 test('administrator links only reviewed judgments to the opened memo using the memo and judgment IDs',async()=>{
   const memoId='memo-synthetic-a',reviewed={id:2,appealNumber:200,appealYear:2020,chamber:'إداري',decisionDate:'2021-01-01',status:'reviewed',quote:'مقتطف اختبار مراجع',sourceUrl:'https://example.invalid/synthetic.pdf'};
@@ -205,4 +234,16 @@ test('saved memos expose Word and print/PDF directly in row and expanded record 
   }
   f.memos['case-A']=sample('case-A');f.api.setRole('reviewer');await f.api.openMemo('case-A');
   for(const html of [f.api.memoRowControls(f.memos['case-A']),f.node('detail-content').innerHTML])assert.doesNotMatch(html,/data-memo-row-action="(?:word|print)"/);
+});
+
+test('lawyer notes are hidden for official, legacy, trashed and unauthorized records',()=>{
+  const f=fixture();
+  for(const row of [{source:'official'},{id:'legacy:test'},{status:'deleted'},{isTrashed:true}]){
+    const memo={...sample('case-A'),...row};
+    assert.doesNotMatch(f.api.memoRowControls(memo),/lawyer-notes/);
+    assert.doesNotMatch(f.api.memoActionControls(memo),/lawyer-notes/);
+  }
+  f.api.setRole('operator');
+  assert.doesNotMatch(f.api.memoRowControls(sample('case-B')),/lawyer-notes/);
+  assert.doesNotMatch(f.api.memoActionControls(sample('case-B')),/lawyer-notes/);
 });
