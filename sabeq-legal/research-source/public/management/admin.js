@@ -9,7 +9,7 @@
   const detail = document.getElementById('detail-content');
   const labels = { forms:'الصيغ الجاهزة', paths:'المسارات والربط', site:'محتوى الموقع', services:'خدمات الموقع', bookings:'طلبات الاستشارة', legislation:'التشريعات', programmer:'المبرمج الاقتصادي', payments:'دفع سداد', overview:'نظرة عامة', memos:'مشروع المذكرات', inbox:'البريد والرسائل', notifications:'التنبيهات', users:'إدارة المستخدمين', mailboxes:'إدارة البريد', commands:'أوامر المتابعة', updates:'تحديثات النظام', whatsapp:'واتساب المكتب', mail:'ربط البريد' };
   const descriptions = { forms:'مسودات مفرغة مصنفة حسب نوع المستند، بحقول تستكمل لقضية جديدة.', paths:'حالة المسارات والربط مع مصدر بيانات سابق.', site:'تحرير محتوى الموقع وهويته.', services:'تفعيل وإيقاف خدمات الموقع.', bookings:'متابعة طلبات الاستشارة.', legislation:'أرشيف التشريعات ومراجعات الصور والسريان ومصادر الاستناد.', programmer:'تشخيص الأخطاء ومراجعة الكود واقتراح اختبارات من داخل لوحة الإدارة.', payments:'إعداد بوابة سداد ورسوم المذكرات ومتابعة المدفوعات المتحققة.', overview:'متابعة أعمال المكتب وطلبات الموقع من مركز مستقل.',memos:'ملف مستقل لكل طلب، يجمع المدخلات والردود المحفوظة ونسخ التعديل، مع إشعارات المتابعة.',inbox:'رسائل نموذج الموقع والبريد الوارد المتصل.',notifications:'أحداث العملاء والتكاملات، مع حفظ حالة القراءة.',users:'حسابات مستخدمي الموقع وحالتها وحدود الخدمات.',mailboxes:'صناديق بريد المكتب المستقلة وإنشاؤها وإدارة حالتها.',commands:'سجّل التكليفات وتابع حالة تنفيذها داخل المكتب.',updates:'سجل التغييرات المنشورة وحالة مصادر البيانات.',whatsapp:'ضبط OpenWA وربط رقم المكتب واستقبال أحداث الاتصال.',mail:'متابعة البريد الوارد وربطه بالمكتب.' };
-  const states = { deleted:'في سلة المحذوفات', draft:'مسودة مفرغة', retryable:'أعد المحاولة — لم تنشأ فاتورة',sandbox_closed:'اختبار مؤرشف', paid:'مدفوع ومتحقق',consumed:'مذكرة مكتملة',generating:'جارٍ توليد المذكرة',creating:'إنشاء الفاتورة',uncertain:'يحتاج تحققاً — لا تدفع مجدداً', new:'جديد',read:'مقروء',archived:'مؤرشف',running:'قيد التنفيذ',pending:'بانتظار التنفيذ',completed:'مكتمل',blocked:'متعثر',generated:'تم الإنشاء',needs_review:'بانتظار المراجعة',needs_information:'يحتاج بيانات إضافية',failed:'تعذر التنفيذ',cancelled:'ملغي',ready:'متصل',created:'أُنشئت الجلسة',initializing:'جارٍ الاتصال',qr_ready:'بانتظار مسح QR',authenticating:'جارٍ الربط',disconnected:'غير متصل',action_required:'يحتاج تدخلاً',active:'نشط',suspended:'موقوف',unconfigured:'غير مهيأ',untested:'لم يُختبر',gateway_reachable:'البوابة متاحة',guest:'ضيف',user:'مستخدم مسجل' };
+  const states = { deleted:'في سلة المحذوفات', draft:'مسودة مفرغة', retryable:'أعد المحاولة — لم تنشأ فاتورة',sandbox_closed:'اختبار مؤرشف', paid:'مدفوع ومتحقق',consumed:'مذكرة مكتملة',generating:'جارٍ توليد المذكرة',creating:'إنشاء الفاتورة',uncertain:'يحتاج تحققاً — لا تدفع مجدداً', new:'جديد',read:'مقروء',archived:'مؤرشف',running:'قيد التنفيذ',pending:'بانتظار التنفيذ',completed:'مكتمل',blocked:'متعثر',generated:'تم الإنشاء',needs_review:'بانتظار المراجعة',needs_information:'قيد إعداد المذكرة',failed:'تعذر التنفيذ',cancelled:'ملغي',ready:'متصل',created:'أُنشئت الجلسة',initializing:'جارٍ الاتصال',qr_ready:'بانتظار مسح QR',authenticating:'جارٍ الربط',disconnected:'غير متصل',action_required:'يحتاج تدخلاً',active:'نشط',suspended:'موقوف',unconfigured:'غير مهيأ',untested:'لم يُختبر',gateway_reachable:'البوابة متاحة',guest:'ضيف',user:'مستخدم مسجل' };
   const paths = {legislation:'M4 3h7v18H4z M14 3h6v18h-6z M6 7h3 M16 7h2',programmer:'M8 5l-6 7 6 7 M16 5l6 7-6 7 M14 3l-4 18',users:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M17 3a4 4 0 0 1 0 8 M22 21v-2a4 4 0 0 0-3-3.8',mailboxes:'M3 5h18v15H3z M3 6l9 7 9-7 M7 3h10',logout:'M9 4H4v16h5 M14 8l4 4-4 4 M8 12h10',overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',memos:'M7 3h7l4 4v14H7z M14 3v5h5 M10 12h5 M10 16h5',inbox:'M3 5h18v14H3z M3 6l9 7 9-7',notifications:'M6 17h12l-2-3V9a4 4 0 0 0-8 0v5z M10 21h4',commands:'M9 5h11v16H4V5h2 M8 3h8v4H8z M8 12h8 M8 16h5',updates:'M3 12a9 9 0 1 0 3-6 M3 3v6h6 M12 7v6l4 2',whatsapp:'M21 11a9 9 0 0 1-13 8l-5 2 1-5A9 9 0 1 1 21 11z M8 7c0 5 3 8 8 8 M8 7l2 3-1 1 M16 15l-3-2-1 1',mail:'M4 4h16v16H4z M4 6l8 6 8-6',refresh:'M20 7v5h-5 M4 17v-5h5 M6 7a7 7 0 0 1 12-1l2 3 M18 17a7 7 0 0 1-12 1l-2-3',menu:'M3 6h18 M3 12h18 M3 18h18',shield:'M12 3l8 3v6c0 5-8 9-8 9s-8-4-8-9V6z M8 12l3 3 5-6'};
   Object.assign(labels,{analytics:'تحليلات الموقع'});
   Object.assign(descriptions,{analytics:'إحصاءات الزيارات الفعلية المجمعة من الخادم ومؤشرات أعمال التصحيح.'});
@@ -35,7 +35,7 @@
   const memoHasOutput = (memo) => memo.has_output===1||memo.has_output===true||Boolean(String(memo.output_text||'').trim());
   const memoWithoutDraft = (memo) => memo.status==='needs_review'&&!memoHasOutput(memo);
   const memoHasCheckpoint = (memo) => memo.has_checkpoint===1||memo.has_checkpoint===true||Boolean(memo.generationCheckpoint&&memo.generationCheckpoint.kind!=='intake_working_copy');
-  const memoStatusBadge = (memo) => !memoHasOutput(memo)&&memoHasCheckpoint(memo)?badge('نص أولي غير معتمد','warning'):memoWithoutDraft(memo)?badge('محفوظ بلا مسودة','warning'):badge(memo.status);
+  const memoStatusBadge = (memo) => memo.status==='needs_information'?badge(memoHasOutput(memo)?'needs_review':'needs_information'):!memoHasOutput(memo)&&memoHasCheckpoint(memo)?badge('نص أولي غير معتمد','warning'):memoWithoutDraft(memo)?badge('محفوظ بلا مسودة','warning'):badge(memo.status);
   function memoFailureReason(memo) {
     if(!memoHasOutput(memo)&&memoHasCheckpoint(memo))return {title:'نص أولي محفوظ للاسترداد — لم تكتمل الفحوص',explanation:'حُفظت نسخة خاصة من كتابة المحرك. لم تُعتمد كمذكرة مكتملة، ولم تُرسل أو تُصرف عليها الدفعة. بيانات الطلب الأصلية لم تتغير.',action:'افتح نسخة الاسترداد أسفل الطلب وراجع السبب والمرحلة قبل إعادة التوليد. وجود النص لا يثبت صحة أسانيده أو اكتمال الدفوع.'};
     if(memoWithoutDraft(memo)){
@@ -77,7 +77,7 @@
     const requestToken=token;
     const listParams=path.startsWith('memos?')?new URLSearchParams(path.slice(6)):null,trashList=listParams?.get('view')==='trash'&&!listParams.has('id');
     const endpoint=trashList?'memo-trash?'+new URLSearchParams({offset:listParams.get('offset')||'0'}):path;
-    const timeout=path==='memo-repair'&&body?.action==='advance'?100_000:path.startsWith('memo-repair')?15_000:path==='memo-generation'?300_000:path==='office-report'?60_000:35_000;
+    const timeout=path.startsWith('memo-repair')?15_000:path==='memo-generation'?300_000:path==='office-report'?60_000:35_000;
     const response=await fetch(API+endpoint,{method:method || (body?'POST':'GET'),headers:{...(requestToken?{Authorization:'Bearer '+requestToken}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout)});
     const data=await response.json().catch(()=>({error:'لم تصل استجابة قابلة للقراءة.'}));
     if(response.status===401 && token===requestToken && !['exchange','password-login','password-recovery-request','password-recovery-confirm'].includes(path)) {token='';manager=null;sessionStorage.removeItem(SESSION);loginScreen('انتهت الجلسة. سجّل الدخول للمتابعة.');}
@@ -462,24 +462,34 @@
   async function repairPump(){
     if(!token||manager?.role!=='administrator'||repairPumpBusy)return;
     resetRepairSession();
-    const session=token;repairPumpBusy=true;
+    if(Date.now()-repairDiscovery<20_000)return;
+    repairDiscovery=Date.now();
+    const session=token,before=new Map(smartMemoRepairs);
+    repairPumpBusy=true;
     try{
-      if(Date.now()-repairDiscovery>=20_000){
-        const data=await api('memo-repair');
-        if(token!==session)return;
-        for(const job of data.jobs||[])if(job.requestId&&job.jobId&&!['starting'].includes(smartMemoRepairs.get(job.requestId)?.status))smartMemoRepairs.set(job.requestId,job);
-        repairDiscovery=Date.now();
+      // The server owns the lease. Listed jobs can belong to the public intake worker.
+      const data=await api('memo-repair');
+      if(token!==session||!Array.isArray(data.jobs))return;
+      const seen=new Set();
+      let changed=false;
+      for(const job of data.jobs){
+        if(!job?.requestId||!job.jobId)continue;
+        const id=job.requestId,old=before.get(id);
+        seen.add(id);
+        if(old!==smartMemoRepairs.get(id)||old?.status==='starting')continue;
+        smartMemoRepairs.set(id,job);
+        if(old?.status!==job.status||old?.stage!==job.stage||old?.jobId!==job.jobId||old?.completedSteps!==job.completedSteps)changed=true;
+        if(old?.jobId!==job.jobId||!activeRepairStatuses.has(old.status)||activeRepairStatuses.has(job.status))continue;
+        if(job.code==='defense_review_pending')toast('النص محفوظ، وتدقيق الدفوع لم يكتمل.');
+        else if(job.saved)toast(job.code==='meta_review_pending'||job.code==='source_review_pending'?'حُفظت المسودة وبقيت مراجعة الأسانيد أو التدقيق المستقل.':'حُفظ التصحيح في المذكرة نفسها. افتح السجل لمراجعتها وتصديرها.');
+        else toast(job.status==='paused'?'حُفظت المراحل؛ يمكن استئناف التصحيح.':'لم يكتمل التصحيح؛ الأصل محفوظ.');
       }
-      const job=[...smartMemoRepairs.values()].find(j=>j.jobId&&activeRepairStatuses.has(j.status));
-      if(!job)return;
-      const updated=await api('memo-repair',{id:job.requestId,jobId:job.jobId,action:'advance'});
-      if(token!==session||updated.requestId!==job.requestId||updated.jobId!==job.jobId)return;
-      smartMemoRepairs.set(updated.requestId,updated);
-      if(!activeRepairStatuses.has(updated.status)){
-        toast(updated.saved?(updated.code==='meta_review_pending'?'حُفظت المسودة المصححة في سجلها، والمراجعة المستقلة ما زالت معلقة.':'حُفظ التصحيح في المذكرة نفسها. افتح السجل لمراجعتها وتصديرها.'):updated.status==='paused'?'حُفظت المراحل؛ يمكن استئناف التصحيح.':'لم يجتز التصحيح الفحوص؛ الأصل محفوظ.');
+      // The status list is capped; a full page does not prove an older job is gone.
+      if(data.jobs.length<30)for(const [id,old] of before){
+        if(!seen.has(id)&&old.status!=='starting'&&smartMemoRepairs.get(id)===old){smartMemoRepairs.delete(id);changed=true;}
       }
-      if(section==='memos')void refreshLive();
-    }catch{/* The durable lease/checkpoints are recovered by the next poll. */}
+      if(changed&&section==='memos')void refreshLive();
+    }catch{/* Keep the last confirmed state until the next status read. */}
     finally{repairPumpBusy=false;}
   }
   function memoActionControls(memo){

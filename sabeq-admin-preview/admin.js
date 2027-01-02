@@ -35,7 +35,7 @@
   const memoHasOutput = (memo) => memo.has_output===1||memo.has_output===true||Boolean(String(memo.output_text||'').trim());
   const memoWithoutDraft = (memo) => memo.status==='needs_review'&&!memoHasOutput(memo);
   const memoHasCheckpoint = (memo) => memo.has_checkpoint===1||memo.has_checkpoint===true||Boolean(memo.generationCheckpoint&&memo.generationCheckpoint.kind!=='intake_working_copy');
-  const memoStatusBadge = (memo) => memo.status==='needs_information'?badge(memoHasOutput(memo)?'needs_review':'needs_information'):!memoHasOutput(memo)&&memoHasCheckpoint(memo)?badge('قيد استكمال المسودة','warning'):memoWithoutDraft(memo)?badge('قيد إعداد المذكرة','warning'):badge(memo.status);
+  const memoStatusBadge = (memo) => memo.status==='needs_information'?badge(memoHasOutput(memo)?'needs_review':'needs_information'):!memoHasOutput(memo)&&memoHasCheckpoint(memo)?badge('نص أولي غير معتمد','warning'):memoWithoutDraft(memo)?badge('محفوظ بلا مسودة','warning'):badge(memo.status);
   function memoFailureReason(memo) {
     if(!memoHasOutput(memo)&&memoHasCheckpoint(memo))return {title:'نص أولي محفوظ للاسترداد — لم تكتمل الفحوص',explanation:'حُفظت نسخة خاصة من كتابة المحرك. لم تُعتمد كمذكرة مكتملة، ولم تُرسل أو تُصرف عليها الدفعة. بيانات الطلب الأصلية لم تتغير.',action:'افتح نسخة الاسترداد أسفل الطلب وراجع السبب والمرحلة قبل إعادة التوليد. وجود النص لا يثبت صحة أسانيده أو اكتمال الدفوع.'};
     if(memoWithoutDraft(memo)){
@@ -77,7 +77,7 @@
     const requestToken=token;
     const listParams=path.startsWith('memos?')?new URLSearchParams(path.slice(6)):null,trashList=listParams?.get('view')==='trash'&&!listParams.has('id');
     const endpoint=trashList?'memo-trash?'+new URLSearchParams({offset:listParams.get('offset')||'0'}):path;
-    const timeout=path==='memo-repair'&&body?.action==='advance'?100_000:path.startsWith('memo-repair')?15_000:path==='memo-generation'?300_000:path==='office-report'?60_000:35_000;
+    const timeout=path.startsWith('memo-repair')?15_000:path==='memo-generation'?300_000:path==='office-report'?60_000:35_000;
     const response=await fetch(API+endpoint,{method:method || (body?'POST':'GET'),headers:{...(requestToken?{Authorization:'Bearer '+requestToken}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout)});
     const data=await response.json().catch(()=>({error:'لم تصل استجابة قابلة للقراءة.'}));
     if(response.status===401 && token===requestToken && !['exchange','password-login','password-recovery-request','password-recovery-confirm'].includes(path)) {token='';manager=null;sessionStorage.removeItem(SESSION);loginScreen('انتهت الجلسة. سجّل الدخول للمتابعة.');}
@@ -462,24 +462,34 @@
   async function repairPump(){
     if(!token||manager?.role!=='administrator'||repairPumpBusy)return;
     resetRepairSession();
-    const session=token;repairPumpBusy=true;
+    if(Date.now()-repairDiscovery<20_000)return;
+    repairDiscovery=Date.now();
+    const session=token,before=new Map(smartMemoRepairs);
+    repairPumpBusy=true;
     try{
-      if(Date.now()-repairDiscovery>=20_000){
-        const data=await api('memo-repair');
-        if(token!==session)return;
-        for(const job of data.jobs||[])if(job.requestId&&job.jobId&&!['starting'].includes(smartMemoRepairs.get(job.requestId)?.status))smartMemoRepairs.set(job.requestId,job);
-        repairDiscovery=Date.now();
+      // The server owns the lease. Listed jobs can belong to the public intake worker.
+      const data=await api('memo-repair');
+      if(token!==session||!Array.isArray(data.jobs))return;
+      const seen=new Set();
+      let changed=false;
+      for(const job of data.jobs){
+        if(!job?.requestId||!job.jobId)continue;
+        const id=job.requestId,old=before.get(id);
+        seen.add(id);
+        if(old!==smartMemoRepairs.get(id)||old?.status==='starting')continue;
+        smartMemoRepairs.set(id,job);
+        if(old?.status!==job.status||old?.stage!==job.stage||old?.jobId!==job.jobId||old?.completedSteps!==job.completedSteps)changed=true;
+        if(old?.jobId!==job.jobId||!activeRepairStatuses.has(old.status)||activeRepairStatuses.has(job.status))continue;
+        if(job.code==='defense_review_pending')toast('النص محفوظ، وتدقيق الدفوع لم يكتمل.');
+        else if(job.saved)toast(job.code==='meta_review_pending'||job.code==='source_review_pending'?'حُفظت المسودة وبقيت مراجعة الأسانيد أو التدقيق المستقل.':'حُفظ التصحيح في المذكرة نفسها. افتح السجل لمراجعتها وتصديرها.');
+        else toast(job.status==='paused'?'حُفظت المراحل؛ يمكن استئناف التصحيح.':'لم يكتمل التصحيح؛ الأصل محفوظ.');
       }
-      const job=[...smartMemoRepairs.values()].find(j=>j.jobId&&activeRepairStatuses.has(j.status));
-      if(!job)return;
-      const updated=await api('memo-repair',{id:job.requestId,jobId:job.jobId,action:'advance'});
-      if(token!==session||updated.requestId!==job.requestId||updated.jobId!==job.jobId)return;
-      smartMemoRepairs.set(updated.requestId,updated);
-      if(!activeRepairStatuses.has(updated.status)){
-        toast(updated.saved?(updated.code==='meta_review_pending'?'حُفظت المسودة المصححة في سجلها، والمراجعة المستقلة ما زالت معلقة.':'حُفظ التصحيح في المذكرة نفسها. افتح السجل لمراجعتها وتصديرها.'):updated.status==='paused'?'حُفظت المراحل؛ يمكن استئناف التصحيح.':'لم يجتز التصحيح الفحوص؛ الأصل محفوظ.');
+      // The status list is capped; a full page does not prove an older job is gone.
+      if(data.jobs.length<30)for(const [id,old] of before){
+        if(!seen.has(id)&&old.status!=='starting'&&smartMemoRepairs.get(id)===old){smartMemoRepairs.delete(id);changed=true;}
       }
-      if(section==='memos')void refreshLive();
-    }catch{/* The durable lease/checkpoints are recovered by the next poll. */}
+      if(changed&&section==='memos')void refreshLive();
+    }catch{/* Keep the last confirmed state until the next status read. */}
     finally{repairPumpBusy=false;}
   }
   function memoActionControls(memo){
