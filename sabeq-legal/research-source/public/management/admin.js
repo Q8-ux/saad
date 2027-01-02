@@ -35,7 +35,7 @@
   const memoHasOutput = (memo) => memo.has_output===1||memo.has_output===true||Boolean(String(memo.output_text||'').trim());
   const memoWithoutDraft = (memo) => memo.status==='needs_review'&&!memoHasOutput(memo);
   const memoHasCheckpoint = (memo) => memo.has_checkpoint===1||memo.has_checkpoint===true||Boolean(memo.generationCheckpoint&&memo.generationCheckpoint.kind!=='intake_working_copy');
-  const memoStatusBadge = (memo) => memo.status==='needs_information'?badge(memoHasOutput(memo)?'needs_review':'needs_information'):!memoHasOutput(memo)&&memoHasCheckpoint(memo)?badge('قيد استكمال المسودة','warning'):memoWithoutDraft(memo)?badge('قيد إعداد المذكرة','warning'):badge(memo.status);
+  const memoStatusBadge = (memo) => memo.status==='needs_information'?badge(memoHasOutput(memo)?'needs_review':'needs_information'):!memoHasOutput(memo)&&memoHasCheckpoint(memo)?badge('نص أولي غير معتمد','warning'):memoWithoutDraft(memo)?badge('محفوظ بلا مسودة','warning'):badge(memo.status);
   function memoFailureReason(memo) {
     if(!memoHasOutput(memo)&&memoHasCheckpoint(memo))return {title:'نص أولي محفوظ للاسترداد — لم تكتمل الفحوص',explanation:'حُفظت نسخة خاصة من كتابة المحرك. لم تُعتمد كمذكرة مكتملة، ولم تُرسل أو تُصرف عليها الدفعة. بيانات الطلب الأصلية لم تتغير.',action:'افتح نسخة الاسترداد أسفل الطلب وراجع السبب والمرحلة قبل إعادة التوليد. وجود النص لا يثبت صحة أسانيده أو اكتمال الدفوع.'};
     if(memoWithoutDraft(memo)){
